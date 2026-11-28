@@ -133,7 +133,8 @@ const ouvrir = async (mobile, nb, type) => {
     DB.lots = [{ id: 'L1', nom: 'Lot essai', type: 'recherche', membres: [], dateCreation: '2026-12-01' }];
     lotsPcEtat = lotsPcEtatInitial(); lotsPcEtat.F = filtresLotsVides();
     const l = lignesLotsPc(DB.lots[0]);
-    return { lait: l[0].lait.length, an: l[0].anomalie.length, tri: cleTriLotsPc(l[0], 'lait7'), tri3: cleTriLotsPc(l[0], 'lait3') };
+    const C = new Map(colonnesLotsPc(DB.lots[0], l).map(c => [c.cle, c]));
+    return { lait: l[0].lait.length, an: l[0].anomalie.length, tri: C.get('lait7').tri(l[0]), tri3: C.get('lait3').tri(l[0]) };
   });
   eq([lot.lait, lot.an, lot.tri, lot.tri3], [7, 7, 900, 1300], 'Lots PC : lait et anomalies C1 à C7, tri par colonne');
   await p.context().close();

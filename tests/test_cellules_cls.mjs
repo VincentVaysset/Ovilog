@@ -107,10 +107,10 @@ await p.evaluate(() => { DB.lots = []; DB.evenementsLots = []; lotsPcEtat = null
 await p.click('#lt-type .opt-btn[data-val="recherche"]');
 await p.fill('#lt-nom', 'Lot classique'); await p.waitForTimeout(400);
 await p.click('#lt-creer'); await p.waitForSelector('#lt-table');
-await p.click('#lt-onglets .opt-btn[data-val="controles"]');
-await p.waitForSelector('#lt-cel-min');
-await p.fill('#lt-cel-min', '1 000 000'); await p.waitForTimeout(500);
-eq(await p.evaluate(() => [...document.querySelectorAll('td.lt-cellules')].map(td => td.closest('tr').querySelector('.num-fixe').textContent + ' ' + td.textContent.replace(/ /g, ' '))), ['574 1 850 000', '6087 1 250 000'], 'Lots PC › Contrôles : filtre « Cellules au-dessus de » et colonne « Cellules »');
+await p.click('.lt-groupe[data-k="controles"]'); await p.waitForTimeout(150);
+await p.click('.fe-btn[data-fe-col="cellules"]'); await p.selectOption('#fe-op', 'supEg'); await p.waitForTimeout(100);
+await p.fill('#fe-v', '1000000'); await p.click('#fe-filtrer'); await p.waitForTimeout(200);
+eq(await p.evaluate(() => [...document.querySelectorAll('td.lt-cellules')].map(td => td.closest('tr').querySelector('.num-fixe').textContent + ' ' + td.textContent.replace(/ /g, ' '))), ['574 1 850 000', '6087 1 250 000'], 'Lots PC › groupe Contrôles : entonnoir de la colonne « Cellules » (≥ 1 000 000) et colonne « Cellules »');
 console.log('OK 3 : fiche, seuil de compte, Contrôle laitier PC (colonne, filtre, seuil du tri), exports, Lots PC.');
 await p.context().close();
 

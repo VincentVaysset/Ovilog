@@ -99,15 +99,21 @@ const poserMobile = async (c) => {
   for (const k of c.cas || []) await mob.click(`#echo-cas-list [data-val="${k}"]`);
   return mob.evaluate(() => [...document.querySelectorAll('.sp-check:checked')].map(x => x.dataset.id).map(id => DB.brebis.find(b => b.id === id).eid.slice(-5)).sort());
 };
+// PC : mêmes critères posés en filtres d'entonnoir sur les colonnes Échos du panneau d'affectation (valeurs = clés des critères communs)
 const poserPc = async (c) => {
-  await pc.evaluate(() => { DB.lots = [{ id: 'LP', nom: 'Parité', dateCreation: '2026-10-03', membres: [], journal: 1, membresEmpreinte: empreinteMembresLot([]), journalN: 0 }]; lotsPcEtat = lotsPcEtatInitial(); lotsPcEtat.lotId = 'LP'; lotsPcEtat.onglet = 'echos'; render('lots'); });
+  await pc.evaluate(c => {
+    DB.lots = [{ id: 'LP', nom: 'Parité', dateCreation: '2026-10-03', membres: [], journal: 1, membresEmpreinte: empreinteMembresLot([]), journalN: 0 }];
+    lotsPcEtat = lotsPcEtatInitial(); lotsPcEtat.lotId = 'LP'; lotsPcEtat.F = filtresLotsVides(); if (c.campagne) lotsPcEtat.F.echo.campagne = c.campagne;
+    effacerEntonnoir('lots'); lotsPcEtat.entonnoirLot = 'LP'; lotsPcEtat.groupes = new Set(['echos']);
+    const f = [];
+    if (c.type) f.push({ cle: 'echoType', op: 'parmi', valeurs: [c.type] });
+    if (c.stades) f.push({ cle: 'echoStade', op: 'parmi', valeurs: c.stades });
+    if (c.agneaux) f.push({ cle: 'echoAgn', op: 'parmi', valeurs: c.agneaux });
+    if (c.cas) f.push({ cle: 'echoCas', op: 'parmi', valeurs: c.cas });
+    etatEntonnoir('lots').filtres = f;
+    render('lots');
+  }, c);
   await pc.waitForSelector('#lt-table');
-  if (c.stadesAvant) for (const s of c.stades) await pc.click(`.lt-echo-stade[data-val="${s}"]`);
-  if (c.type) await pc.click(`#lt-echo-type .opt-btn[data-val="${c.type}"]`);
-  if (c.campagne) await pc.selectOption('#lt-echo-campagne', String(c.campagne));
-  for (const s of c.stadesAvant ? [] : (c.stades || [])) await pc.click(`.lt-echo-stade[data-val="${s}"]`);
-  for (const a of c.agneaux || []) await pc.click(`.lt-echo-agn[data-val="${a}"]`);
-  for (const k of c.cas || []) await pc.click(`.lt-echo-cas-chip[data-val="${k}"]`);
   return pc.evaluate(() => [...document.querySelectorAll('#lt-table tr[data-eid]')].map(r => r.children[1].textContent.trim()).sort());
 };
 await jeu(mob);
