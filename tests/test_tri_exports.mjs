@@ -36,7 +36,7 @@ for (const bureau of [true, false]) {
   await p.evaluate(() => { window.__xl = []; window.__f = []; buildXlsxWorkbook = async (f) => { window.__xl.push(JSON.parse(JSON.stringify(f))); return new Uint8Array([1]); }; saveOrShareBinaryFile = async (n, b) => { window.__f.push({ n, b: Array.from(b) }); }; });
   for (const onglet of ['aTrier', 'gardees', 'ecartees']) {
     await p.evaluate((o) => { if (isDesktopMode()) { triPcEtat = null; render('agnelles'); triPcEtat.onglet = o; } else triMobileOnglet = o; render('agnelles'); window.__xl = []; window.__f = []; }, onglet);
-    const ids = bureau ? (onglet === 'aTrier' ? ['#tc-export', '#tc-export-pdf'] : ['#ta-export', '#ta-export-pdf']) : ['#tm-export-xlsx', '#tm-export-pdf'];   // PC À trier : tri par critères
+    const ids = bureau ? ['#ta-export', '#ta-export-pdf'] : ['#tm-export-xlsx', '#tm-export-pdf'];
     const actif = await p.evaluate((i) => !document.querySelector(i[0]).disabled && !document.querySelector(i[1]).disabled, ids);
     if (onglet === 'ecartees') { check(!actif, nom + ' : aucune écartée, exports inactifs'); continue; }
     check(actif, nom + ' : exports présents et actifs (' + onglet + ')');
@@ -46,8 +46,8 @@ for (const bureau of [true, false]) {
   await p.context().close();
 }
 const T = tables.mobileaTrier, G = tables.PCgardees;
-// PC À trier : tri par critères (colonnes affichées, ordre de l'écran)
-eq([tables.PCaTrier.feuille, tables.PCaTrier.noms, tables.PCaTrier.rows[0]], ['Tri des agnelles', ['tri-agnelles-criteres_2026-11-20.xlsx', 'tri-agnelles-criteres_2026-11-20.pdf'], ['Agnelle', 'Née le', 'Portée', 'Repro', 'Mère', 'Classe', 'Lact. mère', 'Résultat', 'Décision']], 'PC À trier : export du tri par critères');
+// PC À trier (sans pré-tri) : même feuille de tri que sur mobile
+eq([tables.PCaTrier.feuille, tables.PCaTrier.noms, tables.PCaTrier.rows, tables.PCaTrier.pdf], [T.feuille, T.noms, T.rows, T.pdf], 'PC À trier : même feuille de tri que sur mobile (Excel et PDF)');
 eq([T.feuille, T.noms], ['Feuille de tri', ['feuille-de-tri-agnelles_2026-11-20.xlsx', 'feuille-de-tri-agnelles_2026-11-20.pdf']], 'À trier : feuille « Feuille de tri », fichiers');
 eq(T.rows, [["N° d'ordre", 'Naissance', 'Mode repro', 'Portée', 'Mère n° de travail', 'Mère classe', 'Mère lact. N-1 (L)', 'Père code IA', 'ISOL père', 'Garder', 'Écarter', 'Notes'],
   ['71024', '05\/10\/2026', 'IA', '2', '902', '—', '—', '12345', '112', '', '', ''],

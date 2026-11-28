@@ -40,23 +40,23 @@ for (const [mode, vp] of [['PC', { width: 1400, height: 950 }], ['mobile', { wid
     for (const f of fichiers.filter(f => /\.pdf$/.test(f.n))) { const mots = lirePdfMots(f.b).mots.join(' '); const m = TIRET.exec(mots); if (m) trouves.push('PDF ' + f.n + ' : ' + mots.slice(Math.max(0, m.index - 30), m.index + 20)); }
     const xl = JSON.stringify(await page.evaluate(() => window.__xl)); const mx = TIRET.exec(xl); if (mx) trouves.push('Excel : ' + xl.slice(Math.max(0, mx.index - 40), mx.index + 20));
     check(fichiers.length >= 1 || exports.length, 'au moins un export produit : ' + JSON.stringify(exports));
-    // une date ne se coupe jamais : panneau des critères à 1200 px
+    // une date ne se coupe jamais : bandeau de l'entonnoir (pré-tri des agnelles) à 1200 px
     await page.setViewportSize({ width: 1200, height: 950 });
-    await page.evaluate(() => { ecrireCriteresTri(2026, { regles: [{ id: 'r1', conditions: [{ critere: 'naissance', op: 'entre', valeur: '2026-11-15', valeur2: '2026-12-31' }], exceptions: [{ id: 'e1', conditions: [{ critere: 'naissance', op: 'apres', valeur: '2026-11-20' }] }] }], decisions: {} }); triPcEtat = null; render('agnelles'); });
+    await page.evaluate(() => { triPcEtat = null; render('agnelles'); etatEntonnoir('pretri').filtres = [{ cle: 'date', op: 'entre', v: '2026-11-15', v2: '2026-12-31' }]; render('agnelles'); });
     const coupees = await page.evaluate(() => {
       const res = [];
-      document.querySelectorAll('#tc-panneau .tc-lib').forEach(el => {
+      document.querySelectorAll('.fe-bandeau .fe-chip').forEach(el => {
         const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n;
         while ((n = w.nextNode())) { const re = /\d{2}\/\d{2}\/\d{4}/g; let m; while ((m = re.exec(n.data))) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + 10); if (r.getClientRects().length > 1) res.push(m[0]); } }
       });
-      return [res, document.getElementById('tc-panneau').innerText.match(/\d{2}\/\d{2}\/\d{4}/g)];
+      return [res, document.querySelector('.fe-bandeau').innerText.match(/\d{2}\/\d{2}\/\d{4}/g)];
     });
     panneau = coupees;
   }
 }
 check(!trouves.length, 'dates encore écrites avec des tirets :\n  ' + trouves.join('\n  '));
 check(panneau[0].length === 0, 'aucune date coupée en fin de ligne : ' + panneau[0]);
-check((panneau[1] || []).length >= 3, 'dates du panneau en jj/mm/aaaa : ' + panneau[1]);
+check((panneau[1] || []).length >= 2, 'dates du bandeau de filtres en jj/mm/aaaa : ' + panneau[1]);
 check(!erreurs.length, 'aucune erreur JS ' + erreurs.join(' | '));
 await browser.close();
 console.log('test_format_dates : OK');

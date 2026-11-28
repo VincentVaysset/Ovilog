@@ -63,8 +63,7 @@ for (const [nom, code] of VUES_EXPORTS) {
   for (const b of r) {
     check(!/\.xlsx|^Exporter/.test(b.t), nom + ' : libellé d\'export à l\'ancienne « ' + b.t + ' »');
     if (/excel|xlsx/i.test(b.id + b.t) && !/pdf/i.test(b.id + b.t)) check(b.bg === BLANC && /^Export Excel$/.test(b.t), nom + ' : « ' + b.t + ' » doit être « Export Excel » en blanc (' + b.bg + ')');
-    // EXCEPTION VOULUE (Tri des agnelles par critères, onglet « À trier ») : Export PDF blanc, « Valider le tri » est le seul bouton vert
-    else if (/pdf/i.test(b.id + b.t) && !/ce lot|bilan par âge/i.test(b.t) && b.id !== 'tc-export-pdf') check(b.bg === VERT, nom + ' : « ' + b.t + ' » doit être un bouton PDF vert (' + b.bg + ')');
+    else if (/pdf/i.test(b.id + b.t) && !/ce lot|bilan par âge/i.test(b.t) ) check(b.bg === VERT, nom + ' : « ' + b.t + ' » doit être un bouton PDF vert (' + b.bg + ')');
     nExp++;
   }
   const xl = r.find(b => /^Export Excel$/.test(b.t)), pdf = r.find(b => /^Export PDF$/.test(b.t));

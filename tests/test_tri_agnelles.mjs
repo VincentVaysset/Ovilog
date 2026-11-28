@@ -59,9 +59,9 @@ check(/1 triées sur 4 femelles nées actives/.test(await $t('#ta-compteur')), '
 const tuilesPc = await page.evaluate(() => [...document.querySelectorAll('.tri-pc-tuiles .tuile-pc')].map(t => [t.className.replace(/brd-kpi|tuile-pc/g, '').trim(), t.innerText.replace(/\s+/g, ' ').trim()]));
 check(JSON.stringify(tuilesPc) === JSON.stringify([['ambre', 'À trier 2'], ['vert', 'Gardées 2 dont 1 achetée'], ['neutre', 'Écartées 1']]), 'tuiles PC : ' + JSON.stringify(tuilesPc));
 const th1 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-atrier th')].map(x => x.textContent).join('|'));
-check(th1 === '|Agnelle|Née le|Portée|Repro|Mère|Classe|Lact. mère|Résultat|Décision', 'colonnes À trier (tri par critères, Motif masquée) : ' + th1);
+check(th1 === '|Agnelle|Née le|Portée|Repro|Mère|Classe mère|Lact. mère|ISOL père|Proposition|Action', 'colonnes À trier (pré-tri) : ' + th1);
 const r1 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-atrier tr[data-eid]')].map(r => [...r.children].slice(1, -1).map(c => c.textContent.replace(/\s+/g, ' ').trim()).join('|')));
-check(r1[0] === '60001|14\/01\/2026|Triple|IA|n°80133|1|452 L|Acceptée' && r1[1] === '60004|19\/01\/2026|Simple|MN|n°90059|—|—|Acceptée', 'lignes À trier (portée, mère, origine = code de la mise bas de la mère, classe et lactation de la mère, « — » sans donnée) : ' + JSON.stringify(r1));
+check(r1[0] === '60001|14\/01\/2026|Triple|IA|n°80133|1|452 L|—|—' && r1[1] === '60004|19\/01\/2026|Simple|MN|n°90059|—|—|—|—', 'lignes À trier (portée, mère, origine = code de la mise bas de la mère, classe et lactation de la mère, « — » sans donnée) : ' + JSON.stringify(r1));
 check(await page.evaluate(() => document.querySelectorAll('#pc-tri-agnelles .pc-t td')[0].getBoundingClientRect().height) >= 47, 'lignes du tableau de 48 px');
 check(/Incohérences à trancher/.test(await $t('#ta-incoherences')) && /n°60007/.test(await $t('#ta-incoherences')) && await page.evaluate(() => document.getElementById('ta-incoherences').classList.contains('alerte')), 'incohérence affichée en ambre, non corrigée');
 // onglets : Gardées (Reconsidérer sauf achetée) et Écartées
@@ -83,16 +83,14 @@ check(/Gardées/.test(await $t('.tri-onglet.active')) && await page.evaluate(() 
 await page.fill('#ta-q', '99999'); await page.press('#ta-q', 'Enter'); check(/Aucune agnelle correspondante/.test(await $t('#ta-q-err')), 'n° inconnu : message');
 await page.fill('#ta-q', ''); await page.press('#ta-q', 'Enter');
 await page.click('.tri-onglet[data-onglet="aTrier"]');
-// Valider le tri (aucune règle : toutes gardées) : message de la charte, fiches d'agnelles créées, bandeau Annuler = état exact d'avant
+// Garder sur la ligne : un geste, fiche d'agnelle créée, bandeau Annuler = état exact d'avant
 confirms.length = 0;
-await page.click('#tc-valider');
-check(await page.isVisible('#question-charte') && /2 agnelles gardées, 0 écartée/.test(await $t('#question-charte')) && await page.evaluate(() => !DB.agnelles.some(x => x.eid === E(6, 1))), 'Valider : message de la charte, rien avant la réponse');
-await page.click('#qc-oui');
-const g = await page.evaluate(() => { const a = DB.agnelles.find(x => x.eid === E(6, 1)); const l = findLambByEid(E(6, 1)); return { fiche: !!a, mere: a && a.motherEid === E(8, 133), mv: a && a.mouvements.map(m => m.type).join(), tri: l.triStatut, tri4: findLambByEid(E(6, 4)).triStatut }; });
-check(confirms.length === 0 && g.fiche && g.mere && g.mv === 'Naissance,Entrée' && g.tri === 'gardée' && g.tri4 === 'gardée', 'Valider : fiches d\'agnelles (Naissance + Entrée), agneaux marqués gardés : ' + JSON.stringify(g));
-check(/3 triées sur 4 femelles nées actives/.test(await $t('#ta-compteur')), 'compteur mis à jour (3 sur 4) : ' + await $t('#ta-compteur'));
-await page.click('#sup-snack-annuler');
-check(await page.evaluate(() => !DB.agnelles.some(x => x.eid === E(6, 1) || x.eid === E(6, 4)) && !findLambByEid(E(6, 1)).triStatut && !findLambByEid(E(6, 4)).triStatut) && /1 triées sur 4/.test(await $t('#ta-compteur')), 'Annuler : retour à trier, fiches retirées, compteur 1 sur 4');
+await page.click('.ta-garder[data-eid="' + await page.evaluate(() => E(6, 1)) + '"]');
+const g = await page.evaluate(() => { const a = DB.agnelles.find(x => x.eid === E(6, 1)); const l = findLambByEid(E(6, 1)); return { fiche: !!a, mere: a && a.motherEid === E(8, 133), mv: a && a.mouvements.map(m => m.type).join(), tri: l.triStatut, tri4: findLambByEid(E(6, 4)).triStatut || null }; });
+check(confirms.length === 0 && g.fiche && g.mere && g.mv === 'Naissance,Entrée' && g.tri === 'gardée' && g.tri4 === null, 'Garder : fiche d\'agnelle (Naissance + Entrée), seule cette agnelle marquée gardée : ' + JSON.stringify(g));
+check(/2 triées sur 4 femelles nées actives/.test(await $t('#ta-compteur')), 'compteur mis à jour (2 sur 4) : ' + await $t('#ta-compteur'));
+await page.click('#tri-toast-annuler');
+check(await page.evaluate(() => !DB.agnelles.some(x => x.eid === E(6, 1)) && !findLambByEid(E(6, 1)).triStatut) && /1 triées sur 4/.test(await $t('#ta-compteur')), 'Annuler : retour à trier, fiche retirée, compteur 1 sur 4');
 // Reconsidérer une écartée / une gardée (un geste ; confirmation seulement si la fiche porte des saisies)
 await page.click('.tri-onglet[data-onglet="ecartees"]');
 await page.click('.ta-reconsiderer[data-eid="' + await page.evaluate(() => E(6, 5)) + '"]');
@@ -117,8 +115,8 @@ await page.click('.tri-onglet[data-onglet="gardees"]');
 await page.click('#ta-ajout'); check(await page.evaluate(() => currentView) === 'add-agnelle', '« Ajouter une agnelle » conservé');
 await page.evaluate(() => { triPcEtat = null; render('agnelles'); });
 await page.evaluate(() => { window.__xl = []; window.__noms = []; buildXlsxWorkbook = async (f) => { window.__xl.push(f); return new Uint8Array([1]); }; saveOrShareBinaryFile = async (nom) => { window.__noms.push(nom); }; });
-await page.click('#tc-export'); await page.waitForTimeout(100);
-check(await page.evaluate(() => window.__noms[0]) === 'tri-agnelles-criteres_2026-10-03.xlsx' && await page.evaluate(() => window.__xl[0][0].rows[0].join()) === 'Agnelle,Née le,Portée,Repro,Mère,Classe,Lact. mère,Résultat,Décision' && await page.evaluate(() => window.__xl[0][0].rows.length) === 3, 'Export Excel de l\'onglet À trier = tri par critères : colonnes affichées, 2 lignes');
+await page.click('#ta-export'); await page.waitForTimeout(100);
+check(await page.evaluate(() => window.__noms[0]) === 'feuille-de-tri-agnelles_2026-10-03.xlsx' && await page.evaluate(() => window.__xl[0][0].rows.length) === 3, 'Export Excel de l\'onglet À trier = feuille de tri, 2 lignes : ' + await page.evaluate(() => window.__noms[0]));
 await page.click('.tri-onglet[data-onglet="gardees"]'); await page.click('#ta-export'); await page.waitForTimeout(100);
 check(await page.evaluate(() => window.__noms[1]) === 'agnelles-gardees-sieol_2026-10-03.xlsx' && await page.evaluate(() => window.__xl[1][0].rows[0].join()) === "N° d'ordre,N° officiel,Naissance,Mode repro,Portée,Mère n° de travail," + 'Mère n° officiel,Père code IA,Père n° officiel', 'Export Excel de l\'onglet Gardées = liste SIEOL (9 colonnes)');
 await page.evaluate(() => { pendingHighlightLambEid = E(5, 42); render('agnelles'); });
