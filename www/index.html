@@ -18036,11 +18036,18 @@ function renderListeSerie() {
       playBeepTrouve();
       feedback.textContent = '';
       DB.listeSerie = DB.listeSerie || [];   // saisies sans perte : la liste de la base, jamais une copie gardée à l'écran
-      if (!DB.listeSerie.some(entry => entry.eid === val)) DB.listeSerie.push({ eid: val, espece: trouverAnimal(val) });
+      const ajoute = !DB.listeSerie.some(entry => entry.eid === val);
+      if (ajoute) DB.listeSerie.push({ eid: val, espece: trouverAnimal(val) });
       saveData(DB);
       let stocke = true;
       if (saveData.ecritStockage) { try { stocke = (JSON.parse(localStorage.getItem(DB_KEY) || '{}').listeSerie || []).some(e => e && e.eid === val); } catch (e) { stocke = false; } }
-      if (!DB.listeSerie.some(e => e.eid === val) || !stocke) { alerteSaisieNonEnregistree('Animal NON ajouté à la liste', numeroAnimal(val) + ' n\'a pas été enregistré. Bipez-le de nouveau.', () => scanInput.focus()); return; }
+      if (!DB.listeSerie.some(e => e.eid === val) || !stocke) {
+        // non enregistré : retiré de la liste en mémoire, comme si le bip n'avait pas eu lieu (le bip suivant l'enregistre, jamais « déjà dans la liste »)
+        if (ajoute) DB.listeSerie = DB.listeSerie.filter(e => e.eid !== val);
+        draw();
+        alerteSaisieNonEnregistree('Animal NON ajouté à la liste', numeroAnimal(val) + ' n\'a pas été enregistré. Bipez-le de nouveau.', () => { const n = document.getElementById('scan-liste-serie'); if (n) n.focus(); });
+        return;
+      }
       vibrerConfirmation();
       draw();
     });
@@ -19157,10 +19164,11 @@ function agneauDansBaseRelue(b, eid) {
 }
 // Saisies sans perte : l'agneau est relu dans la fiche de sa mère au moment du geste ; rend la fiche d'agnelle seulement si l'écriture est
 // vérifiée (null sinon : message bloquant « NON enregistrée », Réessayer). Un 2e geste sur une agnelle déjà gardée rend sa fiche, jamais deux.
-function garderAgnelleTri(c) {
+// ensuite(résultat) : la suite de l'écran (bandeau, redessin), appelée UNE fois l'écriture vérifiée, tout de suite ou après « Réessayer » (jamais un écran resté à l'état d'avant).
+function garderAgnelleTri(c, ensuite) {
   c.lamb = agneauVivant(c.lamb);
   const deja = (DB.agnelles || []).find(a => a && a.eid && cleanEid(a.eid) === cleanEid(c.lamb.eid));
-  if (deja && c.lamb.triStatut === 'gardée') return enregistrerVerifie(null, 'Tri', [[deja.id, 1]]) ? deja : null;
+  if (deja && c.lamb.triStatut === 'gardée') return enregistrerVerifie(ensuite ? () => ensuite(deja) : null, 'Tri', [[deja.id, 1]]) ? deja : null;
   c.lamb.triStatut = 'gardée';
   const dateEntree = jourAujourdhuiISO();
   // Deux mouvements posés dès la création (naissance + entrée par tri) : sert au Registre PAC et reste exploitable même après suppression de la fiche.
@@ -19172,7 +19180,7 @@ function garderAgnelleTri(c) {
   if (c.lamb.pere && c.lamb.pereIa) { ag.pere = c.lamb.pere; ag.pereIa = Object.assign({}, c.lamb.pereIa); }   // le père de l'IA suit l'agnelle gardée
   DB.agnelles = DB.agnelles || [];
   DB.agnelles.push(ag);
-  return enregistrerVerifie(null, 'Tri', [[ag.id, 1]]) ? ag : null;
+  return enregistrerVerifie(ensuite ? () => ensuite(ag) : null, 'Tri', [[ag.id, 1]]) ? ag : null;
 }
 // Revenir sur le tri d'une gardée : retourne de quoi la remettre EXACTEMENT (la fiche telle qu'elle était, sa place, l'état de l'agneau), pour « Annuler ».
 function revenirSurTriAgnelle(ag) {
@@ -19199,13 +19207,13 @@ function ficheAgnelleASaisies(ag) {
   return (ag.mouvements || []).some(m => m && !(m.type === 'Naissance' || (m.type === 'Entrée' && (!m.cause || m.cause === 'Tri (renouvellement)'))));
 }
 function numTri(x) { return x.court || x.numero; }
-function ecarterAgnelleTri(c) {
+function ecarterAgnelleTri(c, ensuite) {
   c.lamb = agneauVivant(c.lamb); c.lamb.triStatut = 'écartée';
-  return enregistrerVerifie(null, 'Tri', b => { const l = agneauDansBaseRelue(b, c.lamb.eid); return !!l && l.triStatut === 'écartée'; });
+  return enregistrerVerifie(ensuite || null, 'Tri', b => { const l = agneauDansBaseRelue(b, c.lamb.eid); return !!l && l.triStatut === 'écartée'; });
 }
-function reconsidererEcarteeTri(c) {
+function reconsidererEcarteeTri(c, ensuite) {
   c.lamb = agneauVivant(c.lamb); delete c.lamb.triStatut;
-  return enregistrerVerifie(null, 'Tri', b => { const l = agneauDansBaseRelue(b, c.lamb.eid); return !!l && !l.triStatut; });
+  return enregistrerVerifie(ensuite || null, 'Tri', b => { const l = agneauDansBaseRelue(b, c.lamb.eid); return !!l && !l.triStatut; });
 }
 /* « Changer d'avis » (pré-tri, écran de bip mobile) : une agnelle née ici déjà confirmée bascule gardée ↔ écartée en UN geste, relue dans la base au moment
    du geste (agneau dans la fiche de sa mère, fiche d'agnelle par son EID), écriture vérifiée (enregistrerVerifie). Gardée → écartée : la fiche d'agnelle est
@@ -19227,9 +19235,8 @@ function changerAvisTriAgnelle(eid, ensuite) {
     const c = getEcartees().find(x => x.lamb && cleanEid(x.lamb.eid) === k);
     if (!c) return null;
     delete c.lamb.triStatut;
-    const ag = garderAgnelleTri(c), snap = ag ? { de: 'écartée', eid, agId: ag.id } : null;
-    if (snap && ensuite) ensuite(snap);
-    return snap;
+    const ag = garderAgnelleTri(c, ensuite ? a => ensuite({ de: 'écartée', eid, agId: a.id }) : null);
+    return ag ? { de: 'écartée', eid, agId: ag.id } : null;
   }
   return null;
 }
@@ -19506,11 +19513,11 @@ function renderTriAgnellesPc() {
   const trouver = (b, eid) => liste(b).find(x => cleanEid(x.eid) === cleanEid(eid));
   if ($('tri-toast-annuler')) $('tri-toast-annuler').onclick = () => { const f = E.toast && E.toast.annuler; E.toast = null; if (f) f(); redessiner(); };
   if (onglet === 'aTrier') brancherPreTriPc(E, P, redessiner, retour);
-  document.querySelectorAll('.ta-garder').forEach(b => { b.onclick = () => { const x = trouver('aTrier', b.dataset.eid); if (!x) return; const ag = garderAgnelleTri(x); if (!ag) return; retour(nom(x) + ' gardée', () => { revenirSurTriAgnelle(ag); }); }; });
-  document.querySelectorAll('.ta-ecarter').forEach(b => { b.onclick = () => { const x = trouver('aTrier', b.dataset.eid); if (!x) return; if (!ecarterAgnelleTri(x)) return; retour(nom(x) + ' écartée', () => { reconsidererEcarteeTri(x); }); }; });
+  document.querySelectorAll('.ta-garder').forEach(b => { b.onclick = () => { const x = trouver('aTrier', b.dataset.eid); if (!x) return; garderAgnelleTri(x, ag => retour(nom(x) + ' gardée', () => { revenirSurTriAgnelle(ag); })); }; });
+  document.querySelectorAll('.ta-ecarter').forEach(b => { b.onclick = () => { const x = trouver('aTrier', b.dataset.eid); if (!x) return; ecarterAgnelleTri(x, () => retour(nom(x) + ' écartée', () => { reconsidererEcarteeTri(x, redessiner); })); }; });
   document.querySelectorAll('.ta-reconsiderer').forEach(b => { b.onclick = () => {
     const x = trouver(onglet, b.dataset.eid); if (!x) return;
-    if (onglet === 'ecartees') { if (!reconsidererEcarteeTri(x)) return; retour(nom(x) + ' remise à trier', () => { ecarterAgnelleTri(x); }); return; }
+    if (onglet === 'ecartees') { reconsidererEcarteeTri(x, () => retour(nom(x) + ' remise à trier', () => { ecarterAgnelleTri(x, redessiner); })); return; }
     // Gardée : un seul geste ; confirmation seulement si la fiche porte des saisies. « Annuler » remet la fiche EXACTE (soins, notes, mouvements) et l'agneau « gardé ».
     const revenir = () => { const snap = revenirSurTriAgnelle(x.ag); retour(nom(x) + ' remise à trier', () => { restaurerAgnelleGardeeTri(snap); }); };
     if (ficheAgnelleASaisies(x.ag)) { questionCharte('Revenir sur le tri de la n°' + numTri(x) + ' ?', 'Sa fiche contient des saisies (soins, notes ou mouvements) : elle quitte la liste des gardées ; « Annuler » la remet telle quelle.', 'Revenir sur le tri', 'Garder la fiche', revenir); return; }   // message de la charte, jamais confirm()
@@ -19628,18 +19635,15 @@ function renderAgnelles() {
 
   document.querySelectorAll('.btn-garder').forEach(btn => { btn.onclick = () => {
     const x = trouverTri('aTrier', btn.dataset.eid); if (!x) return;
-    const ag = garderAgnelleTri(x);
-    if (!ag) return;
-    retour(nom(x) + ' gardée', () => { revenirSurTriAgnelle(ag); });
+    garderAgnelleTri(x, ag => retour(nom(x) + ' gardée', () => { revenirSurTriAgnelle(ag); }));
   }; });
   document.querySelectorAll('.btn-ecarter').forEach(btn => { btn.onclick = () => {
     const x = trouverTri('aTrier', btn.dataset.eid); if (!x) return;
-    if (!ecarterAgnelleTri(x)) return;
-    retour(nom(x) + ' écartée', () => { reconsidererEcarteeTri(x); });
+    ecarterAgnelleTri(x, () => retour(nom(x) + ' écartée', () => { reconsidererEcarteeTri(x, () => render('agnelles')); }));
   }; });
   document.querySelectorAll('.btn-reconsiderer').forEach(btn => { btn.onclick = () => {
     const x = trouverTri(btn.dataset.bloc, btn.dataset.eid); if (!x) return;
-    if (btn.dataset.bloc === 'ecartees') { if (!reconsidererEcarteeTri(x)) return; retour(nom(x) + ' remise à trier', () => { ecarterAgnelleTri(x); }); return; }
+    if (btn.dataset.bloc === 'ecartees') { reconsidererEcarteeTri(x, () => retour(nom(x) + ' remise à trier', () => { ecarterAgnelleTri(x, () => render('agnelles')); })); return; }
     // Gardée : un seul geste ; confirmation seulement si la fiche porte des saisies. « Annuler » remet la fiche EXACTE (soins, notes, mouvements) et l'agneau « gardé ».
     const revenir = () => { const snap = revenirSurTriAgnelle(x.ag); retour(nom(x) + ' remise à trier', () => { restaurerAgnelleGardeeTri(snap); }); };
     if (ficheAgnelleASaisies(x.ag)) { questionCharte('Revenir sur le tri de la n°' + numTri(x) + ' ?', 'Sa fiche contient des saisies (soins, notes ou mouvements) : elle quitte la liste des gardées ; « Annuler » la remet telle quelle.', 'Revenir sur le tri', 'Garder la fiche', revenir); return; }   // message de la charte, jamais confirm()
@@ -19667,7 +19671,7 @@ function renderAgnelles() {
    Bip ou toucher : fiche courte (n°, née le, mère avec sa classe et sa lactation de la campagne précédente) + la proposition + deux gros boutons
    Garder / Écarter qui ENREGISTRENT (garderAgnelleTri / ecarterAgnelleTri), même à l'inverse de la proposition ; bandeau « … · Annuler » = fiche exacte
    d'avant. Une agnelle confirmée sort de « À trier » ; rebipée : « Déjà gardée / écartée » + « Changer d'avis » (question de la charte, bascule la décision,
-   bandeau Annuler, changerAvisTriAgnelle) ; Reconsidérer (onglets Gardées / Écartées) la remet « à confirmer ». Contrôle : test_pretri_mobile. */
+   bandeau Annuler, changerAvisTriAgnelle) ; Reconsidérer (onglets Gardées / Écartées) la remet « à confirmer ». Contrôles : test_pretri_mobile, test_pretri_mobile_charge. */
 let preTriMobile = { sens: 'garder', sel: null, toast: null };
 function boutonsPreTriMobileHtml(D) {
   return ['garder', 'ecarter'].map(s => { const L = lotPreTri(s, D); return L.total ? `<button type="button" class="btn btn-secondary pt-ouvrir" data-sens="${s}"><span class="pastille-pt ${s === 'garder' ? 'g' : 'e'}" aria-hidden="true"></span>${SENS_PRETRI[s]} (${L.total})</button>` : ''; }).join('');
@@ -19724,8 +19728,8 @@ function renderPreTriMobile() {
   const retour = (texte, annuler) => { P.sel = null; P.toast = { texte, annuler, t: Date.now() }; renderPreTriMobile(); setTimeout(() => { const t = document.getElementById('pt-toast'); if (t) t.remove(); }, 6000); };
   if (document.getElementById('pt-toast-annuler')) document.getElementById('pt-toast-annuler').onclick = () => { const f = P.toast && P.toast.annuler; P.toast = null; if (f) f(); renderPreTriMobile(); };
   const trouverATrier = eid => D.aTrier.find(x => cleanEid(x.eid) === cleanEid(eid));
-  document.querySelectorAll('.pt-garder').forEach(b => b.onclick = () => { const x = trouverATrier(b.dataset.eid); if (!x) return; const ag = garderAgnelleTri(x); if (!ag) return; retour('<b>n°' + echapperHtml(numTri(x)) + '</b> gardée', () => { revenirSurTriAgnelle(ag); }); });
-  document.querySelectorAll('.pt-ecarter').forEach(b => b.onclick = () => { const x = trouverATrier(b.dataset.eid); if (!x) return; if (!ecarterAgnelleTri(x)) return; retour('<b>n°' + echapperHtml(numTri(x)) + '</b> écartée', () => { reconsidererEcarteeTri(x); }); });
+  document.querySelectorAll('.pt-garder').forEach(b => b.onclick = () => { const x = trouverATrier(b.dataset.eid); if (!x) return; garderAgnelleTri(x, ag => retour('<b>n°' + echapperHtml(numTri(x)) + '</b> gardée', () => { revenirSurTriAgnelle(ag); })); });
+  document.querySelectorAll('.pt-ecarter').forEach(b => b.onclick = () => { const x = trouverATrier(b.dataset.eid); if (!x) return; ecarterAgnelleTri(x, () => retour('<b>n°' + echapperHtml(numTri(x)) + '</b> écartée', () => { reconsidererEcarteeTri(x, renderPreTriMobile); })); });
   document.querySelectorAll('.pt-changer').forEach(b => b.onclick = () => {
     const eid = b.dataset.eid, vers = b.dataset.vers, w = parEid.get(cleanEid(eid)), n = w ? numTri(w.x) : numeroVisuel(eid);
     const texte = vers === 'écartée' ? (w && w.x.ag && ficheAgnelleASaisies(w.x.ag) ? 'Sa fiche d\'agnelle contient des saisies (soins, notes ou mouvements) : elle est retirée ; « Annuler » la remet telle quelle.' : 'Sa fiche d\'agnelle est retirée ; « Annuler » la remet telle quelle.')
