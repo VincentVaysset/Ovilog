@@ -19207,6 +19207,46 @@ function reconsidererEcarteeTri(c) {
   c.lamb = agneauVivant(c.lamb); delete c.lamb.triStatut;
   return enregistrerVerifie(null, 'Tri', b => { const l = agneauDansBaseRelue(b, c.lamb.eid); return !!l && !l.triStatut; });
 }
+/* « Changer d'avis » (pré-tri, écran de bip mobile) : une agnelle née ici déjà confirmée bascule gardée ↔ écartée en UN geste, relue dans la base au moment
+   du geste (agneau dans la fiche de sa mère, fiche d'agnelle par son EID), écriture vérifiée (enregistrerVerifie). Gardée → écartée : la fiche d'agnelle est
+   retirée (gardée telle quelle pour « Annuler ») ; écartée → gardée : fiche créée par garderAgnelleTri (jamais deux). Rend de quoi annuler, null si rien. */
+function changerAvisTriAgnelle(eid, ensuite) {
+  const lamb = findLambByEid(eid), k = cleanEid(eid);
+  if (!lamb) return null;
+  const nbFiches = b => (b.agnelles || []).filter(a => a && a.eid && cleanEid(a.eid) === k).length;
+  if (lamb.triStatut === 'gardée') {
+    DB.agnelles = DB.agnelles || [];
+    const index = DB.agnelles.findIndex(a => a && a.eid && cleanEid(a.eid) === k), fiche = index >= 0 ? DB.agnelles[index] : null;
+    if (fiche && fiche.origine !== 'née') return null;
+    if (fiche) DB.agnelles.splice(index, 1);
+    lamb.triStatut = 'écartée';
+    const snap = { de: 'gardée', eid, fiche, index };
+    return enregistrerVerifie(ensuite ? () => ensuite(snap) : null, 'Tri', b => { const l = agneauDansBaseRelue(b, eid); return !!l && l.triStatut === 'écartée' && nbFiches(b) === 0; }) ? snap : null;
+  }
+  if (lamb.triStatut === 'écartée') {
+    const c = getEcartees().find(x => x.lamb && cleanEid(x.lamb.eid) === k);
+    if (!c) return null;
+    delete c.lamb.triStatut;
+    const ag = garderAgnelleTri(c), snap = ag ? { de: 'écartée', eid, agId: ag.id } : null;
+    if (snap && ensuite) ensuite(snap);
+    return snap;
+  }
+  return null;
+}
+// « Annuler » d'un Changer d'avis : décision et fiche d'agnelle EXACTES d'avant, écriture vérifiée
+function annulerChangerAvisTri(snap, ensuite) {
+  const lamb = findLambByEid(snap.eid), k = cleanEid(snap.eid);
+  DB.agnelles = DB.agnelles || [];
+  if (snap.de === 'gardée') {
+    if (snap.fiche && !DB.agnelles.some(a => a && cleanEid(a.eid || '') === k)) DB.agnelles.splice(Math.min(Math.max(snap.index, 0), DB.agnelles.length), 0, snap.fiche);
+    if (lamb) lamb.triStatut = 'gardée';
+  } else {
+    DB.agnelles = DB.agnelles.filter(a => !(a && a.eid && cleanEid(a.eid) === k));
+    if (lamb) lamb.triStatut = 'écartée';
+  }
+  return enregistrerVerifie(ensuite || null, 'Tri', b => { const l = agneauDansBaseRelue(b, snap.eid); const n = (b.agnelles || []).filter(a => a && a.eid && cleanEid(a.eid) === k).length;
+    return !!l && (snap.de === 'gardée' ? l.triStatut === 'gardée' && n === (snap.fiche ? 1 : 0) : l.triStatut === 'écartée' && n === 0); });
+}
 
 /* ---------- Tri des agnelles, version PC (maquette « Chantier de tri » PC) ----------
    Même logique que le mobile : tuiles (À trier ambre, Gardées vert, Écartées gris), une ligne « N triées sur M », trois onglets segmentés, un tableau charte (lignes de 48 px) par onglet,
@@ -19626,7 +19666,8 @@ function renderAgnelles() {
    hors de ce lot ou hors pré-tri = pas trouvé (« Pas dans le pré-tri », Garder / Écarter quand même possibles), inconnue = pas trouvé.
    Bip ou toucher : fiche courte (n°, née le, mère avec sa classe et sa lactation de la campagne précédente) + la proposition + deux gros boutons
    Garder / Écarter qui ENREGISTRENT (garderAgnelleTri / ecarterAgnelleTri), même à l'inverse de la proposition ; bandeau « … · Annuler » = fiche exacte
-   d'avant. Une agnelle confirmée sort de « À trier » ; Reconsidérer (onglets Gardées / Écartées) la remet « à confirmer ». Contrôle : test_pretri_mobile. */
+   d'avant. Une agnelle confirmée sort de « À trier » ; rebipée : « Déjà gardée / écartée » + « Changer d'avis » (question de la charte, bascule la décision,
+   bandeau Annuler, changerAvisTriAgnelle) ; Reconsidérer (onglets Gardées / Écartées) la remet « à confirmer ». Contrôle : test_pretri_mobile. */
 let preTriMobile = { sens: 'garder', sel: null, toast: null };
 function boutonsPreTriMobileHtml(D) {
   return ['garder', 'ecarter'].map(s => { const L = lotPreTri(s, D); return L.total ? `<button type="button" class="btn btn-secondary pt-ouvrir" data-sens="${s}"><span class="pastille-pt ${s === 'garder' ? 'g' : 'e'}" aria-hidden="true"></span>${SENS_PRETRI[s]} (${L.total})</button>` : ''; }).join('');
@@ -19647,7 +19688,9 @@ function renderPreTriMobile() {
     const mere = x.mereEid ? 'Mère ' + numeroAnimal(x.mereEid) + ' · classe ' + (x.classeMere === null || x.classeMere === undefined ? '-' : x.classeMere) + ' · lact. ' + libCampagneAffichee(DB.campagneDebut - 1) + ' ' + (x.lactMere === null || x.lactMere === undefined ? '-' : fmtDecimal(x.lactMere, 0) + ' L') : 'Mère inconnue';
     const etat = w.bloc === 'gardees' ? cartePastille('Déjà gardée', 'vert') : w.bloc === 'ecartees' ? cartePastille('Déjà écartée') : '';
     const hors = w.bloc === 'aTrier' && prop !== sens ? `<div class="prm-alerte" id="pt-hors" style="margin:8px 0 0;">${prop ? 'Pas dans ce lot : elle est ' + (prop === 'garder' ? 'proposée à garder' : 'proposée à écarter') + '.' : 'Pas dans le pré-tri.'} Garder ou Écarter restent possibles.</div>` : '';
-    const acts = w.bloc === 'aTrier' ? `<div class="tri-acts pt-acts"><button type="button" class="btn btn-primary pt-garder" data-eid="${x.eid}">Garder</button><button type="button" class="btn btn-secondary pt-ecarter" data-eid="${x.eid}">Écarter</button></div>` : '';
+    const changeable = w.bloc === 'ecartees' || (w.bloc === 'gardees' && x.ag && x.ag.origine === 'née');   // une achetée n'a pas été triée : rien à changer
+    const acts = w.bloc === 'aTrier' ? `<div class="tri-acts pt-acts"><button type="button" class="btn btn-primary pt-garder" data-eid="${x.eid}">Garder</button><button type="button" class="btn btn-secondary pt-ecarter" data-eid="${x.eid}">Écarter</button></div>`
+      : changeable ? `<div class="tri-acts pt-acts"><button type="button" class="btn btn-secondary pt-changer" data-eid="${x.eid}" data-vers="${w.bloc === 'gardees' ? 'écartée' : 'gardée'}">Changer d'avis</button></div>` : '';
     return `<div class="card pt-fiche" id="pt-fiche"><div class="pt-fiche-l1"><b class="pt-fiche-n">n°${echapperHtml(numTri(x))}</b>${etat || propPastille(prop)}</div>
       <div class="pt-fiche-l2">${x.date ? 'Née le ' + formatDateFr(x.date) : 'Date de naissance inconnue'}${x.naissance ? ' · ' + echapperHtml(x.naissance) : ''}</div>
       <div class="pt-fiche-l2">${echapperHtml(mere)}</div>${hors}${acts}</div>`;
@@ -19683,6 +19726,16 @@ function renderPreTriMobile() {
   const trouverATrier = eid => D.aTrier.find(x => cleanEid(x.eid) === cleanEid(eid));
   document.querySelectorAll('.pt-garder').forEach(b => b.onclick = () => { const x = trouverATrier(b.dataset.eid); if (!x) return; const ag = garderAgnelleTri(x); if (!ag) return; retour('<b>n°' + echapperHtml(numTri(x)) + '</b> gardée', () => { revenirSurTriAgnelle(ag); }); });
   document.querySelectorAll('.pt-ecarter').forEach(b => b.onclick = () => { const x = trouverATrier(b.dataset.eid); if (!x) return; if (!ecarterAgnelleTri(x)) return; retour('<b>n°' + echapperHtml(numTri(x)) + '</b> écartée', () => { reconsidererEcarteeTri(x); }); });
+  document.querySelectorAll('.pt-changer').forEach(b => b.onclick = () => {
+    const eid = b.dataset.eid, vers = b.dataset.vers, w = parEid.get(cleanEid(eid)), n = w ? numTri(w.x) : numeroVisuel(eid);
+    const texte = vers === 'écartée' ? (w && w.x.ag && ficheAgnelleASaisies(w.x.ag) ? 'Sa fiche d\'agnelle contient des saisies (soins, notes ou mouvements) : elle est retirée ; « Annuler » la remet telle quelle.' : 'Sa fiche d\'agnelle est retirée ; « Annuler » la remet telle quelle.')
+      : 'Une fiche d\'agnelle est créée ; « Annuler » la retire.';
+    questionCharte('Passer n°' + n + ' en ' + vers + ' ?', texte, 'Passer en ' + vers, 'Revenir', () => {
+      const lamb = findLambByEid(eid);   // relue au moment de la réponse : la décision n'a pas changé entre-temps
+      if (!lamb || lamb.triStatut === vers) { renderPreTriMobile(); return; }
+      changerAvisTriAgnelle(eid, snap => retour('<b>n°' + echapperHtml(n) + '</b> ' + vers, () => { annulerChangerAvisTri(snap, renderPreTriMobile); }));
+    });
+  });
   document.querySelectorAll('#pt-liste .carte-liste.tri-selectionnable').forEach(c => {
     const choisir = () => { P.sel = P.sel && cleanEid(P.sel) === cleanEid(c.dataset.eid) ? null : c.dataset.eid; renderPreTriMobile(); window.scrollTo(0, 0); };
     c.onclick = choisir; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choisir(); } };

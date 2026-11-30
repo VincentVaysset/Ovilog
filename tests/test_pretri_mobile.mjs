@@ -1,7 +1,8 @@
 /* Pré-tri des agnelles : confirmation en bergerie (MOBILE). Boutons « Proposées à garder (n) » / « Proposées à écarter (n) » dans À trier, masqués
    quand le lot est vide ; écran de bip : compteurs Confirmées / À confirmer, bips de recherche (trouvé, déjà confirmée, hors pré-tri), fiche courte
    (n°, née le, mère, classe, lactation) + proposition, Garder / Écarter qui ENREGISTRENT (même à l'inverse), bandeau Annuler = fiche exacte ;
-   hors pré-tri : « Pas dans le pré-tri » + Garder / Écarter ; confirmée = sort de « À trier » ; Reconsidérer = de nouveau à confirmer ;
+   hors pré-tri : « Pas dans le pré-tri » + Garder / Écarter ; rebipée : « Déjà gardée / écartée » + « Changer d'avis » (question de la charte,
+   bascule, Annuler = fiche exacte) ; confirmée = sort de « À trier » ; Reconsidérer = de nouveau à confirmer ;
    sans pré-tri, À trier comme avant (Garder / Écarter au bip). Jeu fictif. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
@@ -55,7 +56,27 @@ eq(await m.evaluate(e => [DB.agnelles.map(a => a.eid), DB.brebis[0].agnelages[0]
 // 5. bip d'une confirmée : déjà, sans boutons
 const b2 = await biper(e1);
 eq(b2, [440], 'bip « déjà trouvé »');
-check(/Déjà gardée/.test(await m.textContent('#pt-fiche')) && !(await m.$('.pt-garder')), 'déjà confirmée : pas de boutons');
+check(/Déjà gardée/.test(await m.textContent('#pt-fiche')) && !(await m.$('.pt-garder')) && await m.isVisible('.pt-changer'), 'déjà confirmée : « Déjà gardée » + « Changer d\'avis », pas de Garder / Écarter');
+// « Changer d'avis » : question de la charte, « Revenir » ne change rien, « Passer en écartée » bascule (fiche d'agnelle retirée), Annuler = fiche exacte
+const ficheAvant = await m.evaluate(e => JSON.stringify(DB.agnelles.find(a => a.eid === e)), e1);
+await m.click('.pt-changer');
+eq(await m.textContent('#qc-titre'), 'Passer n°71003 en écartée ?', 'question de la charte');
+await m.click('#qc-non');
+eq(await m.evaluate(e => [DB.agnelles.filter(a => a.eid === e).length, DB.brebis[0].agnelages[0].lambs[0].triStatut], e1), [1, 'gardée'], '« Revenir » : rien de changé');
+await m.click('.pt-changer'); await m.click('#qc-oui');
+eq(await m.evaluate(e => [DB.agnelles.filter(a => a.eid === e).length, DB.brebis[0].agnelages[0].lambs[0].triStatut], e1), [0, 'écartée'], 'Changer d\'avis : passée en écartée, fiche d\'agnelle retirée');
+check(/n°71003<\/b> écartée/.test(await m.innerHTML('#pt-toast')), 'bandeau Annuler après Changer d\'avis');
+eq(await tuiles(), ['Confirmées:1', 'À confirmer:1'], 'compteurs inchangés (toujours confirmée)');
+await m.click('#pt-toast-annuler');
+eq(await m.evaluate(e => [JSON.stringify(DB.agnelles.find(a => a.eid === e)), DB.brebis[0].agnelages[0].lambs[0].triStatut], e1), [ficheAvant, 'gardée'], 'Annuler : fiche d\'agnelle exacte, gardée');
+// dans l'autre sens : écartée → gardée, une seule fiche
+await biper(e1); await m.click('.pt-changer'); await m.click('#qc-oui');
+await biper(e1);
+check(/Déjà écartée/.test(await m.textContent('#pt-fiche')), 'rebipée : « Déjà écartée »');
+await m.click('.pt-changer');
+eq(await m.textContent('#qc-titre'), 'Passer n°71003 en gardée ?', 'question dans l\'autre sens');
+await m.click('#qc-oui');
+eq(await m.evaluate(e => [DB.agnelles.filter(a => a.eid === e).length, DB.brebis[0].agnelages[0].lambs[0].triStatut], e1), [1, 'gardée'], 'écartée → gardée : une seule fiche');
 // 6. bip hors pré-tri : « Pas dans le pré-tri », Garder / Écarter possibles
 const b3 = await biper(e3);
 eq(b3, [220], 'bip « pas trouvé »');
