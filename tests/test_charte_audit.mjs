@@ -243,8 +243,32 @@ console.log('O OK');
   const e = await pc.evaluate(() => [...document.querySelectorAll('.cal-etiq')].filter(x => x.offsetParent).map(x => x.textContent.trim() + '|' + (x.scrollWidth > x.clientWidth + 1 ? 'COUPE' : 'entier')));
   check(e.length > 0 && e.every(x => x.endsWith('|entier')), 'P. Calendrier (PC) : étiquettes entières : ' + JSON.stringify(e));
   await ecran(mob, "render('produits-delais'); ouvrirFicheProduitModal({ categorieKey: 'antibiotiques' })");
-  const ph = await mob.evaluate(() => ['fp-viande', 'fp-lait'].map(id => { const i = document.getElementById(id), c = document.createElement('canvas').getContext('2d'), st = getComputedStyle(i, '::placeholder'); c.font = st.fontSize + ' ' + st.fontFamily; return c.measureText(i.placeholder).width <= i.clientWidth - parseFloat(getComputedStyle(i).paddingLeft) - parseFloat(getComputedStyle(i).paddingRight) + 1; }));
-  eq(ph, [true, true], 'P. fiche produit (mobile) : « 0 = aucune attente » entier');
+  // Place pour le texte = largeur RÉELLE de la case à l'écran − bordures − marges intérieures (getBoundingClientRect : même mesure dans toutes les
+  // versions de Chromium ; clientWidth d'un champ varie selon la version du navigateur et ne dit pas ce qui est affiché)
+  const textePlaceholderEntier = () => ['fp-viande', 'fp-lait'].map(id => {
+    const i = document.getElementById(id), cs = getComputedStyle(i), c = document.createElement('canvas').getContext('2d'), st = getComputedStyle(i, '::placeholder');
+    c.font = st.fontSize + ' ' + st.fontFamily;
+    const place = i.getBoundingClientRect().width - ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight'].reduce((a, k) => a + parseFloat(cs[k]), 0);
+    return c.measureText(i.placeholder).width <= place + 1;
+  });
+  eq(await mob.evaluate(textePlaceholderEntier), [true, true], 'P. fiche produit (mobile) : « 0 = aucune attente » entier');
+  // Champs nombre : petites flèches masquées dans toute l'appli (une seule règle CSS), PC compris, au survol ; la molette ne change pas la valeur
+  await ecran(pc, "render('produits-delais'); ouvrirFicheProduitModal({ categorieKey: 'antibiotiques' })");
+  eq(await pc.evaluate(textePlaceholderEntier), [true, true], 'P. fiche produit (PC) : « 0 = aucune attente » entier');
+  check(await pc.evaluate(() => [...document.styleSheets].some(f => { try { return [...f.cssRules].some(r => /input\[type=("?)number\1\]::-webkit-inner-spin-button/.test(r.selectorText || '') && r.style.webkitAppearance === 'none'); } catch (e) { return false; } })),
+    'P. règle CSS unique : flèches des champs nombre masquées');
+  const champ = pc.locator('#fp-viande'), boite = await champ.boundingBox();
+  await pc.mouse.move(boite.x - 40, boite.y - 40);
+  const auRepos = await champ.screenshot();
+  await pc.mouse.move(boite.x + boite.width - 12, boite.y + boite.height / 2);
+  await pc.waitForTimeout(150);
+  const auSurvol = await champ.screenshot();
+  check(auRepos.equals(auSurvol), 'P. fiche produit (PC) : aucune flèche au survol du champ nombre (image identique au repos et au survol)');
+  await champ.fill('3'); await champ.focus();
+  await pc.mouse.move(boite.x + boite.width / 2, boite.y + boite.height / 2);
+  await pc.mouse.wheel(0, 120); await pc.waitForTimeout(100); await pc.mouse.wheel(0, -240); await pc.waitForTimeout(100);
+  eq(await champ.inputValue(), '3', 'P. molette au-dessus d\'un champ nombre (PC) : valeur inchangée');
+  check(await pc.evaluate(() => document.activeElement !== document.getElementById('fp-viande')), 'P. molette au-dessus du champ nombre qui a le curseur : le champ le perd (la page défile, la valeur ne bouge pas)');
 }
 console.log('P OK');
 
