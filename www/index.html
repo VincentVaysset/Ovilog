@@ -8180,6 +8180,9 @@ let calendrierJourSelectionne = null; // 'YYYY-MM-JJ' du jour dont le détail es
 
 // Vues racines, accessibles directement depuis le menu hamburger : elles
 // affichent le hamburger (pas de flèche retour) dans l'en-tête.
+// Listes Brebis et Béliers : onglet présents / sorties de la campagne (renderOngletSorties), oublié en quittant l'écran (render)
+let ongletListeAnimaux = { brebis: 'actives', beliers: 'actifs' };
+let filtreMotifSorties = { brebis: '', beliers: '' };
 const ROOT_VIEWS = new Set(['reglementaire', 'home', 'list', 'beliers', 'agneaux', 'inventaire', 'inventaire-actifs', 'lots', 'agnelles', 'agnelles-inventaire', 'journal', 'parametres', 'registre', 'declaration-annuelle', 'sanitaire', 'echo-rapide', 'echographies', 'misebas-rapide', 'qualite', 'liste-serie', 'controle-laitier']);
 
 // Écrans redessinés en grille/tableau grand écran sur desktop (voir
@@ -8587,6 +8590,8 @@ function render(view, sheepId) {
   if (isDesktopMode() && (view === 'echo-rapide' || view === 'echographies' || view === 'passage-echo' || view === 'historique-echo')) { echosPcEtat.onglet = view === 'historique-echo' ? 'historique' : 'aujourdhui'; view = 'echo-rapide'; }
   if (isDesktopMode() && view === 'edit-lot') { if (!lotsPcEtat) lotsPcEtat = lotsPcEtatInitial(); lotsPcEtat.lotId = currentLotId; lotsPcEtat.selection = new Set(); lotsPcEtat.F = filtresLotsVides(); lotsPcEtat.entonnoirLot = null; lotsPcEtat.onglet = ongletParDefautLot((DB.lots || []).find(l => l.id === currentLotId)); view = 'lots'; }
   if (ROOT_VIEWS.has(currentView)) scrollPositions[currentView] = window.scrollY;
+  if (ROOT_VIEWS.has(view) && view !== 'list') { ongletListeAnimaux.brebis = 'actives'; filtreMotifSorties.brebis = ''; }   // onglet Sorties oublié en quittant l'écran (gardé pour le retour depuis la fiche)
+  if (ROOT_VIEWS.has(view) && view !== 'beliers') { ongletListeAnimaux.beliers = 'actifs'; filtreMotifSorties.beliers = ''; }
   if (currentView === 'agnelles' && view !== 'agnelles') effacerEntonnoir('pretri');   // pré-tri des agnelles : filtres éphémères, effacés en quittant l'écran
   currentView = view;
   if (sheepId !== undefined) currentSheepId = sheepId;
@@ -10163,10 +10168,111 @@ function champScanMobileHtml(id, idErr, placeholder) {
   return `<div class="al-scan">${ICON_SCAN_CHAMP}<input type="text" id="${id}" placeholder="${placeholder || "Scanner ou saisir l'EID"}" autofocus></div><div id="${idErr}" class="error-box hidden"></div>`;
 }
 
+/* ---------- Listes Brebis et Béliers : onglet « Sorties » / « Sortis » (mobile et PC) ----------
+   En complément de la liste des présents (onglet par défaut, inchangé) : animaux sortis PENDANT la campagne en cours (dernière sortie datée du début de
+   la campagne ou après : vente, vente pour l'élevage, mort, perte, autoconsommation, inventaire), consultables jusqu'au changement de campagne ; ensuite
+   seulement par le registre. Affichage seul, rien n'est écrit. Onglet choisi oublié en quittant l'écran (gardé pour le retour depuis la fiche). */
+const FILTRES_MOTIF_SORTIE = [['', 'Tous'], ['vendus', 'Vendus'], ['morts', 'Morts'], ['autres', 'Autres']];
+function animauxSortisCampagne(categorie) {
+  const debut = campagneDateDebutISO();
+  if (!debut) return [];
+  const pool = categorie === 'brebis' ? (DB.brebis || []) : (DB.beliers || []), actif = categorie === 'brebis' ? 'active' : 'actif';
+  return pool.filter(a => a && (a.statut || actif) !== actif).map(a => {
+    const mv = mouvementSortieAnimal(a);
+    if (!mv || String(mv.date).slice(0, 10) < debut) return null;
+    const t = typeMvt(mv.type);
+    return { a, mv, date: String(mv.date).slice(0, 10), motif: LIBELLE_STATUT_SORTIE[a.statut] || a.statut || '', famille: t === TYPE_MVT.VENTE || t === TYPE_MVT.VENTE_REPRO ? 'vendus' : t === TYPE_MVT.MORT ? 'morts' : 'autres',
+      acheteur: mv.acheteur || '', cause: mv.cause || '' };
+  }).filter(Boolean);
+}
+// Onglets « Actives | Sorties » (« Actifs | Sortis ») : segmenté de la charte
+function ongletsListeAnimauxHtml(categorie, nbActifs, nbSortis) {
+  const [k1, l1, k2, l2] = categorie === 'brebis' ? ['actives', 'Actives', 'sorties', 'Sorties'] : ['actifs', 'Actifs', 'sortis', 'Sortis'];
+  const o = ongletListeAnimaux[categorie];
+  return `<div class="tab-bar" id="onglets-liste-${categorie}"><button type="button" class="tab-btn${o === k1 ? ' active' : ''}" data-onglet="${k1}">${l1} (${nbActifs})</button><button type="button" class="tab-btn${o === k2 ? ' active' : ''}" data-onglet="${k2}">${l2} (${nbSortis})</button></div>`;
+}
+function brancherOngletsListeAnimaux(categorie, vue) {
+  document.querySelectorAll('#onglets-liste-' + categorie + ' .tab-btn').forEach(b => { b.onclick = () => { ongletListeAnimaux[categorie] = b.dataset.onglet; render(vue); }; });
+}
+/* Contenu de l'onglet Sorties (dans app) : champ n° (filtre en direct ; EID complet ou bip = fiche), puces de motif, liste triable (en-têtes PC,
+   « Trier par » mobile ; par défaut la sortie la plus récente en haut). ouvrirFiche(animal) ouvre la fiche. */
+function renderOngletSorties(categorie, ouvrirFiche) {
+  const tous = animauxSortisCampagne(categorie).sort((x, y) => y.date.localeCompare(x.date) || comparerAnimauxAgeNumero(x.a, y.a));
+  const pc = isDesktopMode(), cle = 'sorties-' + categorie, nomSing = categorie === 'brebis' ? 'brebis' : 'bélier';
+  const aRegulariser = categorie === 'brebis' ? (D => new Set(D.vide.concat(D.nonTraite).map(x => x.id)))(sortiesARegulariserData()) : new Set();
+  const COLS = [['num', categorie === 'brebis' ? 'Brebis' : 'Bélier'], ['age', 'Âge'], ['date', 'Sortie le'], ['motif', 'Motif'], ['qui', 'Acheteur ou cause']];
+  const val = (x, k) => k === 'num' ? numeroAnimal(x.a) : k === 'age' ? age(x.a.eid) : k === 'date' ? formatDateFr(x.date) : k === 'motif' ? x.motif : (x.acheteur || x.cause);
+  const ton = x => x.famille === 'vendus' ? 'bleu' : x.famille === 'morts' ? 'rouge' : 'gris';
+  const mbCampagne = x => { if (categorie !== 'brebis') return ''; const ag = agnelageCampagneActuelle(x.a); return ag ? `<span class="reg-pastille ambre">${dateCourteMobile(ag.date)} · ${ag.lambs.length} agn.</span>` : '<span class="reg-pastille gris">Aucun agnelage</span>'; };
+  const pastilles = x => `<span class="reg-pastille ${ton(x)}">${echapperHtml(x.motif)}</span>${mbCampagne(x)}${aRegulariser.has(x.a.id) ? '<span class="reg-pastille ambre">À régulariser</span>' : ''}`;
+  const detail = x => 'Sortie le ' + formatDateFr(x.date) + (x.acheteur ? ' · ' + x.acheteur : x.cause ? ' · ' + x.cause : '');
+  const champ = pc
+    ? `<div class="card"><label>Saisir un n° pour filtrer les sorties (ou un EID pour ouvrir la fiche)</label><input type="text" id="scan-sorties" placeholder="Saisir un n° / EID" autocomplete="off"><div id="scan-sorties-err" class="error-box hidden"></div></div>`
+    : `<div class="al-haut">${champScanMobileHtml('scan-sorties', 'scan-sorties-err', 'Scanner ou saisir un n°')}<div class="reg-info al-info" id="sorties-info">Sortis cette campagne ; ensuite, dans le registre. Touche une ligne pour ouvrir la fiche.</div></div>`;
+  const puces = `<div class="chip-list" id="sorties-motifs">${FILTRES_MOTIF_SORTIE.map(([k, l]) => `<button type="button" class="chip${filtreMotifSorties[categorie] === k ? ' selected' : ''}" data-motif="${k}">${l}</button>`).join('')}</div>`;
+  const zone = document.createElement('div');
+  zone.id = 'onglet-sorties';
+  zone.innerHTML = champ + puces + '<div id="sorties-liste"></div>';
+  app.appendChild(zone);
+  const liste = zone.querySelector('#sorties-liste'), input = zone.querySelector('#scan-sorties'), feedback = zone.querySelector('#scan-sorties-err');
+  let recherche = '';
+  const dessiner = () => {
+    const q = rechercheNumeroNormalisee(recherche);
+    const filtres = tous.filter(x => (!filtreMotifSorties[categorie] || x.famille === filtreMotifSorties[categorie]) && (!q || numerosRechercheAnimal(x.a, [numeroAnimal(x.a)]).some(n => n.includes(q))));
+    const visibles = trierDonneesTableau(cle, filtres, val);
+    if (!tous.length) { liste.innerHTML = `<div class="empty">Aucun${categorie === 'brebis' ? 'e brebis sortie' : ' bélier sorti'} cette campagne.</div>`; return; }
+    if (!visibles.length) { liste.innerHTML = `<div class="empty">Aucun${categorie === 'brebis' ? 'e' : ''} ${nomSing} ne correspond.</div>`; return; }
+    if (pc) {
+      const grille = 'grid-template-columns:1.6fr 0.8fr 1fr 1fr 1.4fr' + (categorie === 'brebis' ? ' 1.6fr' : '') + ';';
+      liste.innerHTML = `<div class="list-table-contain"><div class="list-table-wrap">
+        <div class="list-table-head" style="${grille}">${COLS.map(([k, l]) => `<span role="columnheader" aria-sort="${ariaSortTableau(cle, k)}">${enteteTriableInterieur(cle, k, l)}</span>`).join('')}${categorie === 'brebis' ? '<span>Campagne</span>' : ''}</div>
+        ${visibles.map((x, i) => `<div class="list-table-row sortie-ligne" data-i="${i}" style="${grille}">
+          <div class="list-row-ident">${iconCircle(categorie === 'brebis' ? ICON_SHEEP : ICON_RAM, categorie === 'brebis' ? 'green' : 'indigo', 'sm')}<div><div class="num">${echapperHtml(numeroAnimal(x.a))}</div></div></div>
+          <div class="list-row-age">${age(x.a.eid) !== null ? age(x.a.eid) + ' an(s)' : 'âge inconnu'}</div>
+          <div>${formatDateFr(x.date)}</div>
+          <div><span class="reg-pastille ${ton(x)}">${echapperHtml(x.motif)}</span></div>
+          <div>${echapperHtml(x.acheteur || x.cause || '—')}</div>
+          ${categorie === 'brebis' ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">${mbCampagne(x)}${aRegulariser.has(x.a.id) ? '<span class="reg-pastille ambre">À régulariser</span>' : ''}<span class="list-row-chevron">→</span></div>` : ''}
+        </div>`).join('')}
+      </div></div>`;
+      brancherEntetesTriables(liste, cle, dessiner);
+    } else {
+      liste.innerHTML = selecteurTriCartesHtml(cle, COLS) + '<div class="card al-carte">' + visibles.map((x, i) => `<div class="al-ligne sortie-ligne" data-i="${i}">
+        <div class="al-id"><div class="al-num">${echapperHtml(numeroAnimal(x.a))}</div><div class="al-age">${echapperHtml(detail(x))}</div></div>
+        <div class="al-pastilles">${pastilles(x)}</div>${BC_CHEVRON}</div>`).join('') + '</div>';
+      brancherSelecteurTriCartes(liste, cle, dessiner);
+    }
+    liste.querySelectorAll('.sortie-ligne').forEach(l => { l.onclick = () => ouvrirFiche(visibles[parseInt(l.dataset.i, 10)].a); });
+  };
+  zone.querySelectorAll('#sorties-motifs .chip').forEach(b => { b.onclick = () => { filtreMotifSorties[categorie] = b.dataset.motif; zone.querySelectorAll('#sorties-motifs .chip').forEach(c => c.classList.toggle('selected', c === b)); dessiner(); }; });
+  setActiveScanTarget(input);
+  wireEidLookupField(input, {
+    pool: tous.map(x => x.a), feedbackEl: feedback, clearBeforeResolve: false,
+    notFoundMessage: val => 'Aucun' + (categorie === 'brebis' ? 'e brebis sortie' : ' bélier sorti') + ' trouvé' + (categorie === 'brebis' ? 'e' : '') + ' pour « ' + val.replace(/[<>&"]/g, '') + ' ».',
+    onAmbigu: candidats => { recherche = input.value; dessiner(); feedback.textContent = candidats.length + ' animaux correspondent à ce numéro : précise-le, ou touche la bonne ligne.'; feedback.style.color = 'var(--warning)'; feedback.classList.remove('hidden'); },
+    onFound: ouvrirFiche
+  });
+  input.addEventListener('input', () => { recherche = input.value; feedback.classList.add('hidden'); dessiner(); });
+  dessiner();
+}
+// Onglet des présents : un n° tapé qui ne correspond à aucun présent mais à des sorties de la campagne -> ligne ambre avec lien vers l'onglet Sorties
+function lienVersSortiesHtml(categorie, recherche) {
+  const q = rechercheNumeroNormalisee(recherche);
+  if (!q) return '';
+  const n = animauxSortisCampagne(categorie).filter(x => numerosRechercheAnimal(x.a, [numeroAnimal(x.a)]).some(v => v.includes(q))).length;
+  if (!n) return '';
+  return `<div class="msg-charte alerte" id="lien-vers-sorties"><span>${n} ${categorie === 'brebis' ? (n > 1 ? 'sorties correspondent' : 'sortie correspond') : (n > 1 ? 'sortis correspondent' : 'sorti correspond')} à ce numéro.</span><button type="button" class="lien" id="btn-vers-sorties">Voir l'onglet ${categorie === 'brebis' ? 'Sorties' : 'Sortis'}</button></div>`;
+}
 function renderList() {
   const actives = DB.brebis.filter(s => (s.statut || 'active') === 'active');
   pageTitle.textContent = 'Brebis (' + actives.length + ')';
   const bureau = isDesktopMode();
+  // Onglets « Actives | Sorties » : Actives = la liste d'avant, inchangée ; Sorties = sorties de la campagne en cours (renderOngletSorties)
+  const ongletsEl = document.createElement('div');
+  ongletsEl.innerHTML = ongletsListeAnimauxHtml('brebis', actives.length, animauxSortisCampagne('brebis').length);
+  app.appendChild(ongletsEl.firstElementChild);
+  brancherOngletsListeAnimaux('brebis', 'list');
+  if (ongletListeAnimaux.brebis === 'sorties') { renderOngletSorties('brebis', sheep => { detailOrigin = 'list'; previousDetailId = null; render('detail', sheep.id); }); return; }
   const TEXTE_CHAMP = bureau ? 'Saisir un n° / EID' : 'Scanner ou saisir un n°';
 
   const scanCard = document.createElement('div');
@@ -10243,7 +10349,9 @@ function renderList() {
       else compte.textContent = filtre ? visibles.length + ' brebis sur ' + sorted.length : 'Tape un n° pour filtrer, du plus âgé au plus jeune. Touche une brebis pour ouvrir sa fiche.';
     }
     if (visibles.length === 0) {
-      listeEl.innerHTML = '<div class="empty">Aucune brebis ne correspond à « ' + recherche.replace(/[<>&"]/g, '') + ' ».</div>';
+      listeEl.innerHTML = '<div class="empty">Aucune brebis ne correspond à « ' + recherche.replace(/[<>&"]/g, '') + ' ».</div>' + lienVersSortiesHtml('brebis', recherche);
+      const vers = document.getElementById('btn-vers-sorties');
+      if (vers) vers.onclick = () => { ongletListeAnimaux.brebis = 'sorties'; render('list'); };
       return;
     }
     if (bureau) {
@@ -11472,6 +11580,26 @@ function brancherSortiesARegulariser(redessiner) {
   carte.querySelectorAll('.sr-lot').forEach(b => { b.onclick = () => { const g = b.dataset.g; D[g].filter(it => it.lot === b.dataset.lot).forEach(it => sortiesRegSel[g].add(it.id)); majBoutons(g); }; });
   carte.querySelectorAll('.sr-un').forEach(b => { b.onclick = ev => { ev.stopPropagation(); agir(b.dataset.action, [b.dataset.id]); }; });
   carte.querySelectorAll('.sr-cochees').forEach(b => { b.onclick = () => agir(b.dataset.action, [...sortiesRegSel[b.dataset.g]]); });
+}
+// Fiche d'une brebis sortie encore à régulariser : bandeau « Sortie le … · à régulariser » avec les mêmes boutons (mêmes fonctions, même écriture)
+function bandeauRegularisationFicheHtml(sheep) {
+  if (!sheep || !estSortieDuTroupeau(sheep)) return '';
+  const D = sortiesARegulariserData(), it = D.vide.concat(D.nonTraite).find(x => x.id === sheep.id);
+  if (!it) return '';
+  const actions = it.groupe === 'vide' ? ['vide', 'inconnu'] : ['nonTraite'];
+  return `<div class="msg-charte alerte" id="bandeau-regul-fiche"><b>Sortie le ${formatDateFr(it.dateSortie)} · à régulariser</b><span>${it.groupe === 'vide' ? 'Ni mise bas, ni écho, ni vide définitive cette campagne.' : 'Mise bas de la campagne, traite non renseignée.'}</span>
+    <span class="sr-boutons" style="justify-content:flex-start;">${actions.map(a => `<button type="button" class="btn btn-secondary" data-regul="${a}">${ACTIONS_SORTIE[a].lib}</button>`).join('')}</span></div>`;
+}
+function brancherBandeauRegularisationFiche(sheep, redessiner) {
+  document.querySelectorAll('#bandeau-regul-fiche [data-regul]').forEach(b => {
+    b.onclick = () => {
+      const action = b.dataset.regul;
+      regulariserSorties([sheep.id], action, '', (faites, avant) => {
+        redessiner();
+        afficherSnackAnnuler(numeroAnimal(faites[0]) + (action === 'vide' ? ' · marquée vide' : action === 'inconnu' ? ' · statut inconnu' : ' · non traite'), () => annulerRegularisationSorties(avant, redessiner));
+      });
+    };
+  });
 }
 // Texte complémentaire d'une brebis des groupes « a mis bas » : motif de non-traite, tarie après traite, écart marque / contrôle
 function detailSituationTraite(b) {
@@ -14882,10 +15010,10 @@ function renderDetail(id) {
   });
 
   app.innerHTML = desktop ? `
-    ${desktopHeaderHtml}
+    ${desktopHeaderHtml}${bandeauRegularisationFicheHtml(sheep)}
     <div class="fiche-tabs-desktop-wrap">${ficheBrebisTabsHtml(ficheBrebisTab, notes.length)}</div>
     <div class="fiche-desktop-grid">${ficheBrebisTabContent[ficheBrebisTab] || identTabHtml}</div>
-  ` : `
+  ` : `${bandeauRegularisationFicheHtml(sheep)}
     ${ficheBrebisTabsHtml(ficheBrebisTab, notes.length)}
     ${ficheBrebisTabContent[ficheBrebisTab] || identTabHtml}
   `;
@@ -14926,6 +15054,7 @@ function renderDetail(id) {
   const btnAddControle = document.getElementById('btn-add-controle');
   if (btnAddControle) btnAddControle.onclick = () => { editContext = null; render('add-controle', sheep.id); };
   brancherBlocTraiteCampagne(sheep, () => render('detail', sheep.id));
+  brancherBandeauRegularisationFiche(sheep, () => render('detail', sheep.id));
   const btnCorrigerEid = document.getElementById('btn-corriger-eid');
   if (btnCorrigerEid) btnCorrigerEid.onclick = () => openCorrigerEidSheet(sheep, () => render('detail', sheep.id));
   const btnModifierNumerosTravailSieol = document.getElementById('btn-modifier-numeros-travail-sieol');
@@ -20689,7 +20818,17 @@ function renderAddNoteAgneau() {
 /* ---------- Inventaire béliers ---------- */
 function renderBeliers() {
   DB.beliers = DB.beliers || [];
-  pageTitle.textContent = 'Béliers (' + DB.beliers.filter(b => (b.statut||'actif')==='actif').length + ')';
+  const actifs = DB.beliers.filter(b => (b.statut || 'actif') === 'actif');
+  pageTitle.textContent = 'Béliers (' + actifs.length + ')';
+  // Onglets « Actifs | Sortis » : Actifs = les seuls béliers actifs ; Sortis = sortis pendant la campagne en cours (renderOngletSorties)
+  const ongletsHtml = ongletsListeAnimauxHtml('beliers', actifs.length, animauxSortisCampagne('beliers').length);
+  const ouvrirFicheBelier = (belier) => { currentBelierId = belier.id; belierDetailOrigin = 'beliers'; render('belier-detail'); };
+  if (ongletListeAnimaux.beliers === 'sortis') {
+    app.innerHTML = ongletsHtml;
+    brancherOngletsListeAnimaux('beliers', 'beliers');
+    renderOngletSorties('beliers', ouvrirFicheBelier);
+    return;
+  }
 
   const scanHtml = isDesktopMode() ? `
     <div class="card">
@@ -20697,16 +20836,16 @@ function renderBeliers() {
       <input type="text" id="scan-open-belier" placeholder="Saisir un n° / EID" autofocus>
       <div id="scan-open-belier-err" class="error-box hidden"></div>
     </div>
-  ` : `<div class="al-haut">${champScanMobileHtml('scan-open-belier', 'scan-open-belier-err')}${DB.beliers.length ? '<div class="reg-info al-info">Du plus âgé au plus jeune. Touche un bélier pour ouvrir sa fiche.</div>' : ''}</div>`;
+  ` : `<div class="al-haut">${champScanMobileHtml('scan-open-belier', 'scan-open-belier-err')}${actifs.length ? '<div class="reg-info al-info">Du plus âgé au plus jeune. Touche un bélier pour ouvrir sa fiche.</div>' : ''}</div>`;
 
   // Sur desktop (chantier "Refonte desktop", mockup validé) : même liste
   // en lignes que Brebis -- pas de colonne mise-bas/repro ici (un bélier ne
   // met pas bas), juste numéro/âge/statut. Bandeau vert et sidebar
   // volontairement non touchés.
   const desktopBeliers = isDesktopMode();
-  const sortedBeliers = sortByAge(DB.beliers);
-  const listHtml = DB.beliers.length === 0
-    ? '<div class="empty">Aucun bélier pour l\'instant.<br>Appuie sur le bouton ci-dessous pour en ajouter un.</div>'
+  const sortedBeliers = sortByAge(actifs);
+  const listHtml = actifs.length === 0
+    ? '<div class="empty">Aucun bélier actif pour l\'instant.<br>Appuie sur le bouton ci-dessous pour en ajouter un.</div>'
     : desktopBeliers ? `<div class="list-table-contain"><div class="list-table-wrap">
       <div class="list-table-head" style="grid-template-columns:2fr 1fr 1fr;"><span>Bélier</span><span>Âge</span><span>Statut</span></div>
       ${sortedBeliers.map(b => `
@@ -20734,7 +20873,8 @@ function renderBeliers() {
       </div>`;
     }).join('')}</div>`;
 
-  app.innerHTML = scanHtml + listHtml + '<button class="btn btn-primary" id="btn-add-belier" style="margin-top:14px;">+ Ajouter un bélier</button>';
+  app.innerHTML = ongletsHtml + scanHtml + listHtml + '<button class="btn btn-primary" id="btn-add-belier" style="margin-top:14px;">+ Ajouter un bélier</button>';
+  brancherOngletsListeAnimaux('beliers', 'beliers');
 
   const scanOpenBelier = document.getElementById('scan-open-belier');
   setActiveScanTarget(scanOpenBelier);
