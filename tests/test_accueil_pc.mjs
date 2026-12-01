@@ -53,7 +53,7 @@ const D = await pc.evaluate(() => accueilPcData());
 
 // ================================================================ 1. données (fonction pure)
 eq([D.brebis, D.beliers, D.agnelles, D.agneaux, D.sousDelai], [9, 1, 1, { males: 1, femelles: 1, total: 2, sansNumero: 0, morts: 2, vendus: 2, inventaire: 0, gardees: 0 }, 1], 'tuiles : brebis, béliers, agnelles, agneaux (mâles / femelles), sous délai');
-eq(D.misesBas, { faites: 4, attendues: 8, restantes: 4, pct: 50, prolificite: 1.75, agneauxNes: 7, mortNes: 1, males: 4, femelles: 2, presentes: 9, videsDefinitivesPresentes: 1 }, 'mises bas : attendues = 9 présentes − 1 vide définitive présente ; restantes = 8 − 4');
+eq(D.misesBas, { faites: 4, attendues: 8, restantes: 4, pct: 50, prolificite: 1.75, agneauxNes: 7, mortNes: 1, males: 4, femelles: 2, presentes: 9, videsDefinitivesPresentes: 1, sortiesAvecMiseBas: 0 }, 'mises bas : attendues = 9 présentes − 1 vide définitive présente ; restantes = 8 − 4');
 eq((r => ({ date: r.date, passages: r.passages, passees: r.passees, pleines: r.pleines, vides: r.vides, pctPleines: r.pctPleines, pasPassees: r.pasPassees }))(D.repro), { date: '2026-08-20', passages: 2, passees: 1, pleines: 1, vides: 0, pctPleines: 100, pasPassees: 4 }, 'reproduction : DERNIER passage (20/08), figé : 1 passée, 1 pleine, % pleines = pleines ÷ passées ; 2 passages, 4 présentes pas encore passées');
 eq(D.mouvements.map(m => [m.date, m.lot, m.nb, m.categorie, m.type, m.detail]), [
   ['2026-11-28', true, 2, 'Brebis', 'Vente', 'Négociant'], ['2026-11-27', false, 1, 'Agneau', 'Vente', 'Acheteur C'], ['2026-11-26', false, 1, 'Brebis', 'Achat', ''], ['2026-11-25', false, 1, 'Agneau', 'Vente', 'Acheteur C'],

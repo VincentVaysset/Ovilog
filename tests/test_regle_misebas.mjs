@@ -35,20 +35,21 @@ async function ouvrir(bureau) {
   return page;
 }
 const pc = await ouvrir(true), mob = await ouvrir(false);
-// présentes : A1..A7 (7) + V1, V2, V3 (3) = 10 ; V3 a mis bas : la mise bas fait foi (videDefinitiveRetenue) ; vides définitives retenues : V1, V2 = 2 ; attendues = 8 ; ont mis bas : A1, A2, A3, V3 = 4 ; restantes = 4
+// présentes : A1..A7 (7) + V1, V2, V3 (3) = 10 ; V3 a mis bas : la mise bas fait foi (videDefinitiveRetenue) ; vides définitives retenues : V1, V2 = 2 ; S2 vendue APRÈS sa mise bas : comptée dans les faites et les attendues ;
+// attendues = 10 − 2 + 1 = 9 ; ont mis bas : A1, A2, A3, V3, S2 = 5 ; restantes = 4
 const C = await pc.evaluate(() => campagneBilanChiffres(DB.brebis.filter(s => (s.statut || 'active') === 'active')));
-eq([C.troupeauAMettreBas, C.videsDefinitivesActives, C.misesBasActives, C.misesBasRestantes], [8, 2, 4, 4], 'attendues = 10 présentes − 2 vides définitives retenues ; fait = 4 (V3 a mis bas : la mise bas fait foi) ; restantes = 4 ; S1 (vide définitive vendue) et S2 (vendue) ne comptent pas');
+eq([C.troupeauAMettreBas, C.videsDefinitivesActives, C.misesBasActives, C.misesBasRestantes], [9, 2, 5, 4], 'attendues = 10 présentes − 2 vides définitives retenues + 1 sortie après mise bas (S2) ; fait = 5 (V3 a mis bas : la mise bas fait foi ; S2 vendue après sa mise bas) ; restantes = 4 ; S1 (vide définitive vendue, sans mise bas) ne compte pas');
 console.log('OK 1 fonction commune : attendues, fait et restantes.');
 // Accueil mobile
 await mob.evaluate(() => render('home'));
 const m = await mob.evaluate(() => ({ gros: document.querySelector('.ac-big').textContent.trim(), sur: document.querySelector('.ac-sur').textContent.trim(), rest: [...document.querySelectorAll('.ac-stats div, .ac-3 div')].map(d => d.textContent.replace(/\s+/g, ' ').trim()).find(t => /Restantes/.test(t)) }));
-eq([m.gros, m.sur], ['4', 'sur 8 brebis'], 'Accueil mobile : 4 sur 8 attendues');
+eq([m.gros, m.sur], ['5', 'sur 9 brebis'], 'Accueil mobile : 5 sur 9 attendues (S2 vendue après mise bas comprise)');
 check(/4\s*Restantes/.test(m.rest || ''), 'Accueil mobile : 4 restantes : ' + JSON.stringify(m));
 console.log('OK 2 Accueil mobile.');
 // Saisie de mises bas (PC)
 await pc.evaluate(() => render('misebas-rapide'));
 const k = await pc.evaluate(() => Object.fromEntries([...document.querySelectorAll('.brd-kpi')].map(e => [e.querySelector('.brd-kpi-l').textContent.trim(), [e.querySelector('.brd-kpi-v').textContent.trim(), (e.querySelector('.brd-kpi-s') || { textContent: '' }).textContent.trim()]])));
-check(k['Restantes'] && k['Restantes'][0] === '4' && /50,0 % réalisé/.test(k['Restantes'][1]) && /sur 8 attendues/.test(k['Mises bas'][1]), 'Saisie de mises bas : 4 restantes, 4 mises bas sur 8 attendues (50 % réalisé) : ' + JSON.stringify(k));
+check(k['Restantes'] && k['Restantes'][0] === '4' && /55,6 % réalisé/.test(k['Restantes'][1]) && /sur 9 attendues/.test(k['Mises bas'][1]), 'Saisie de mises bas : 4 restantes, 5 mises bas sur 9 attendues (55,6 % réalisé) : ' + JSON.stringify(k));
 check(await pc.evaluate(() => JSON.stringify(DB) === window.__avant && window.__saves === 0), 'aucune écriture');
 console.log('OK 3 Saisie de mises bas.');
 await browser.close();
