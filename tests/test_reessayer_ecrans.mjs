@@ -1,7 +1,7 @@
 /* « Réessayer » après un refus d'enregistrement : l'écran repart EXACTEMENT comme après un geste réussi du premier coup (redessiné, bandeau, compteurs),
    sur tous les écrans à message « … NON enregistrée ». Chaque geste est joué deux fois sur le même jeu : (1) stockage qui accepte ; (2) stockage de
    l'appareil qui refuse, message bloquant, puis « Réessayer » accepté. Écran (vue, HTML de l'écran) et données (base ET stockage relu) comparés,
-   identifiants tirés au hasard neutralisés. Écrans à bip en série (liste de bip, lot de recherche) : après le refus, le bip suivant de la même bête
+   identifiants tirés au hasard neutralisés (UUID de nouvelIdFiche, repli heure + caractères, ids d'éléments). Écrans à bip en série (liste de bip, lot de recherche) : après le refus, le bip suivant de la même bête
    l'enregistre (jamais « déjà dans la liste » ni « déjà trouvée »). Jeu synthétique, aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
@@ -34,7 +34,7 @@ const ouvrir = async pc => {
     };
     // refus du stockage de l'appareil pour la base (et les trouvées d'un lot) ; rend la fonction qui le lève
     window.__refuser = () => { const vrai = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === DB_KEY || String(k).startsWith(LOT_TROUVEES_PREFIX)) throw new Error('QuotaExceededError'); return vrai.call(this, k, v); }; return () => { Storage.prototype.setItem = vrai; }; };
-    const neutre = t => String(t).replace(/\b\d{13}[a-z0-9]{4,}\b/g, 'ID').replace(/\be(?=[0-9a-z]*\d)[0-9a-z]{6,}\b/g, 'ID').replace(/\bS-[a-z0-9]+-[a-z0-9]+\b/g, 'ID').replace(/"saisieA":\d+/g, '"saisieA":0').replace(/data-info-id="ib\d+"/g, '');
+    const neutre = t => String(t).replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, 'ID').replace(/\b\d{13}[a-z0-9]{4,}(-\d+)?\b/g, 'ID').replace(/\be(?=[0-9a-z]*\d)[0-9a-z]{6,}\b/g, 'ID').replace(/\bS-[a-z0-9]+-[a-z0-9]+\b/g, 'ID').replace(/"saisieA":\d+/g, '"saisieA":0').replace(/data-info-id="ib\d+"/g, '');
     window.__photo = () => {
       const st = JSON.parse(localStorage.getItem(DB_KEY) || '{}');
       const garder = b => JSON.stringify({ brebis: b.brebis, agnelles: b.agnelles, listeSerie: b.listeSerie || [] });
