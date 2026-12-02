@@ -1,5 +1,5 @@
 /* Bilan de campagne MOBILE (maquette « Bilan de campagne mobile », mise à jour) : onglets « Brebis à régulariser » et « Bilan de reproduction ».
-   - Libellés d'onglets raccourcis sur mobile (À régulariser / Reproduction / Économique / Lactation), PC inchangé.
+   - Libellés d'onglets raccourcis sur mobile (À régulariser / Technique / Économique ; sous-onglets Synthèse / Repro / Lactation), PC en libellés complets.
    - Brebis à régulariser : bande rouge des incohérences (ouvre la liste, « Ouvrir la fiche »), barre d'avancement, 4 tuiles = chiffres de la page PC,
      carte « À régulariser » (recherche par n°, filtre d'âge, 8 lignes puis « Voir les N autres »), sections « Ont mis bas » / « Vides définitives »
      repliables, export Excel (même fichier que le PC), chaque ligne ouvre la fiche sans rien écrire, plus de carte « sans contrôle laitier ».
@@ -50,12 +50,14 @@ const pc = await ouvrir(true), mob = await ouvrir(false);
 
 // ================================================================ 1. onglets
 await aller(mob, 'incoherences');
-eq(await mob.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['À régulariser', 'Reproduction', 'Économique', 'Lactation'], 'onglets mobile raccourcis');
+eq(await mob.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['À régulariser', 'Technique', 'Économique'], 'onglets mobile raccourcis');
 check(await mob.evaluate(() => { const r = [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.getBoundingClientRect()); return r.every(x => x.height >= 44) && new Set(r.map(x => Math.round(x.top))).size === 1 && document.documentElement.scrollWidth <= 390; }), 'onglets sur une ligne (≥ 44 px), pas de défilement horizontal');
 await aller(pc, 'incoherences');
-eq(await pc.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['Brebis à régulariser', 'Bilan de reproduction', 'Bilan économique', 'Bilan de lactation'], 'onglets PC inchangés');
-await mob.click('.tab-bar .tab-btn[data-tab="reproduction"]');
-check(await mob.evaluate(() => bilanCampagneTab === 'reproduction' && !!document.getElementById('btn-export-bilan-complet-pdf')), 'clic sur « Reproduction » : onglet ouvert');
+eq(await pc.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['Brebis à régulariser', 'Bilan technique', 'Bilan économique'], 'onglets PC');
+await mob.click('.tab-bar .tab-btn[data-tab="technique"]');
+eq(await mob.evaluate(() => [...document.querySelectorAll('#bt-sous-onglets .tab-btn')].map(b => b.textContent)), ['Synthèse', 'Repro', 'Lactation'], 'sous-onglets mobile du Bilan technique');
+await mob.click('#bt-sous-onglets .tab-btn[data-tab="reproduction"]');
+check(await mob.evaluate(() => bilanCampagneTab === 'reproduction' && !!document.getElementById('btn-export-bilan-complet-pdf')), 'clic sur « Repro » : sous-onglet ouvert');
 await mob.click('.tab-bar .tab-btn[data-tab="incoherences"]');
 console.log('OK 1 onglets : libellés raccourcis sur mobile (une ligne, ≥ 44 px), libellés complets sur PC, navigation entre onglets.');
 

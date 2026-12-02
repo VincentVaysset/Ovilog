@@ -60,9 +60,10 @@ check(k['Litrage total'][0] === '11 000 L' && /tank/.test(k['Litrage total'][1])
 check(k['Brebis passées à la traite'][0] === '3', 'brebis passées à la traite 3 : ' + JSON.stringify(k['Brebis passées à la traite']));
 check(k['Litrage / brebis traite'][0] === '3666,7 L', 'litrage / brebis traite : ' + k['Litrage / brebis traite'][0]);
 const mbCount = await page.evaluate(() => misesBasTroupeauCampagne(2026));
-check(mbCount === 6 && k['Traites / brebis ayant mis bas'][0] === '50,0 %' && /3 sur 6/.test(k['Traites / brebis ayant mis bas'][1]), 'ratio 3 traites / 6 mises bas = 50,0 % : ' + JSON.stringify(k['Traites / brebis ayant mis bas']));
+// Campagne en cours : traites / mises bas = traites des seules brebis ayant mis bas (2 sur 6 ; la n°7, traite sans mise bas, hors base).
+check(mbCount === 6 && k['Traites / brebis ayant mis bas'][0] === '33,3 %' && /2 sur 6/.test(k['Traites / brebis ayant mis bas'][1]), 'ratio 2 traites ayant mis bas / 6 mises bas = 33,3 % : ' + JSON.stringify(k['Traites / brebis ayant mis bas']));
 check(k['Mises bas sans contrôle laitier'][0] === '4' && /1 attendue à la traite/.test(k['Mises bas sans contrôle laitier'][1]), 'sans contrôle 4 (1 attendue) : ' + JSON.stringify(k['Mises bas sans contrôle laitier']));
-console.log('OK 1 indicateurs de la campagne 2027 : 11 000 L, 3 traites, 6 mises bas, ratio 50,0 %, 4 mises bas sans contrôle laitier (1 attendue à la traite).');
+console.log('OK 1 indicateurs de la campagne 2027 : 11 000 L, 3 traites (dont 1 sans mise bas), 6 mises bas, ratio 33,3 %, 4 mises bas sans contrôle laitier (1 attendue à la traite).');
 
 // ---- graphiques : litrage par mois et effectif par mois
 const g = await page.evaluate(() => {
@@ -101,16 +102,18 @@ await page.fill('#bilan-lactation-brebis-traite', '5');
 await page.dispatchEvent('#bilan-lactation-brebis-traite', 'change');
 await page.waitForSelector('#btn-reset-lactation-brebis-traite');
 k = await kpis();
-check(k['Brebis passées à la traite'][0] === '5' && /corrigée/.test(k['Brebis passées à la traite'][1]) && /Valeur corrigée/.test(await page.evaluate(() => document.getElementById('pc-lactation').textContent)), 'valeur corrigée : badge + indicateur : ' + JSON.stringify(k['Brebis passées à la traite']));
+// Campagne en cours : le chiffre saisi ne remplace plus le comptage, il reste affiché comme contrôle avec l'écart.
+check(k['Brebis passées à la traite'][0] === '3' && /comptage Ovilog · saisi 5/.test(k['Brebis passées à la traite'][1]), 'chiffre saisi = contrôle, comptage gardé : ' + JSON.stringify(k['Brebis passées à la traite']));
+check(/chiffre saisi : 5, écart \+2/.test(await page.evaluate(() => document.getElementById('lact-comptage-traites').textContent)), 'écart saisi / comptage affiché');
 check(await page.evaluate(() => JSON.stringify(DB.bilanLactationSaisie) === '[{"campagne":2026,"brebisTraite":5}]'), 'seul le champ corrigé est enregistré');
 await page.click('#btn-reset-lactation-brebis-traite');
 await page.waitForFunction(() => !document.getElementById('btn-reset-lactation-brebis-traite'));
 k = await kpis();
-check(k['Brebis passées à la traite'][0] === '3', 'recalcul automatique : retour à 3 : ' + JSON.stringify(k['Brebis passées à la traite']));
+check(k['Brebis passées à la traite'][0] === '3' && !/saisi/.test(k['Brebis passées à la traite'][1]), 'chiffre saisi effacé : ' + JSON.stringify(k['Brebis passées à la traite']));
 // mobile : même saisie, mêmes valeurs
 const mobileVal = await page.evaluate(() => { const ind = bilanLactationIndicateurs(2026); return [ind.litrageTotal, ind.brebisTraite, ind.misesBas, ind.ratioTraitesMisesBas]; });
-check(JSON.stringify(mobileVal) === JSON.stringify([11000, 3, 6, 50]), 'mêmes valeurs que l\'écran mobile : ' + JSON.stringify(mobileVal));
-console.log('OK 3 valeurs modifiables : badge « Valeur corrigée », « Recalculer » (même champ, mêmes gestionnaires), valeurs identiques à l\'écran mobile.');
+check(JSON.stringify(mobileVal) === JSON.stringify([11000, 3, 6, 33.3]), 'mêmes valeurs que l\'écran mobile : ' + JSON.stringify(mobileVal));
+console.log('OK 3 campagne en cours : chiffre saisi gardé comme contrôle (écart +2), « Effacer » (même champ, mêmes gestionnaires), valeurs identiques à l\'écran mobile.');
 
 // ================================================================ 4. valeurs de la maquette : campagne 2026 avec résumé de campagne
 await page.evaluate(() => {

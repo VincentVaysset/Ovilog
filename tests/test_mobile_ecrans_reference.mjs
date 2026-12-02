@@ -13,6 +13,9 @@
    toutes les mises bas, la dernière saisie en haut) ; les 4 autres écrans sont identiques.
    Référence régénérée volontairement lors du chantier « Identifier les agneaux » : seul « saisie_mises_bas » change (tuile « Agneaux sans n° · Identifier »,
    le jeu ayant des agneaux sans n°) ; les 4 autres écrans sont identiques.
+   Référence régénérée volontairement lors du chantier « Bilan technique » : barre d'onglets (À régulariser · Technique · Économique, sous-onglets
+   Synthèse · Repro · Lactation), message « Type de suivi laitier à définir » dans Brebis à régulariser (jeu sans type de suivi), Lactation de la
+   campagne en cours = comptage Ovilog, chiffre saisi gardé comme contrôle ; saisie_mises_bas identique.
    Les écrans ne doivent changer que par ce qui est demandé : la règle elle-même est testée dans
    test_controle_laitier_manquant. Régénérer volontairement : OVILOG_MAJ_REF=1 node test_mobile_ecrans_reference.mjs */
 import { chromium } from 'playwright';
