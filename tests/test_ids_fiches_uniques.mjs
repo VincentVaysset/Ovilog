@@ -4,7 +4,9 @@
    création, le 1er tirage de Math.random est forcé à la même valeur, et crypto.randomUUID est soit forcé constant, soit absent (repli
    heure + 10 caractères), soit laissé tel quel (format UUID). Import « Nouveaux animaux » de 400 brebis (creerBrebisImport, chemin réel de
    l'import) puis tri de 60 agnelles gardées (garderAgnelleTri) : 0 identifiant en double, un déjà porté jamais redonné, aucun identifiant
-   existant modifié. Échoue avec l'ancien code (heure + 4 caractères). Jeu synthétique, aucune donnée réelle. */
+   existant modifié. Échoue avec l'ancien code (heure + 4 caractères). Création À LA MAIN (formulaires « Ajouter une brebis », « Ajouter un
+   bélier », « Ajouter une agnelle » achetée), deux fois chacune dans la même milliseconde : identifiants différents (échoue avec l'ancien code,
+   qui prenait l'heure seule). Jeu synthétique, aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -51,6 +53,36 @@ for (const mode of ['uuidConstant', 'sansUuid', 'normal']) {
   check(!r.reprendAncien, mode + ' : aucun identifiant déjà porté (fiche ou registre) redonné');
   if (mode === 'normal') check(r.formatUuid, 'normal : identifiants au format UUID (crypto.randomUUID) : ' + r.echantillon.join(', '));
   console.log('OK ' + mode + ' : 460 brebis, 60 agnelles, 0 doublon (ex. ' + r.echantillon.join(', ') + ')');
+}
+// Création à la main : deux brebis, deux béliers, deux agnelles achetées, horloge figée (même milliseconde)
+for (const mode of ['uuidConstant', 'sansUuid']) {
+  const r = await page.evaluate(mode => {
+    try { localStorage.clear(); } catch (e) { /* ignoré */ }
+    DB = migrateData({}); DB.campagneDebut = 2026; DB.campagneInitialisee = true; DB.campagneDateDemarrage = '2025-10-01';
+    DB.brebis = []; DB.beliers = []; DB.agnelles = []; DB.lots = []; DB.registre = { brebis: {}, beliers: {}, agnelles: {} };
+    const vraiRandom = Math.random, vraiUuid = crypto.randomUUID;
+    if (mode === 'uuidConstant') crypto.randomUUID = () => '11111111-1111-4111-8111-111111111111';
+    if (mode === 'sansUuid') crypto.randomUUID = undefined;
+    Math.random = () => 0.123456;
+    const erreurs = [];
+    try {
+      const saisir = (vue, eid, bouton, avant) => {
+        render(vue); if (avant) avant();
+        const i = document.getElementById('input-eid'); i.value = eid; i.dispatchEvent(new Event('input'));
+        document.getElementById(bouton).click();
+        const e = document.getElementById('err'); if (e && !e.classList.contains('hidden')) erreurs.push(vue + ' : ' + e.textContent);
+      };
+      ['71001', '71002'].forEach(n => saisir('add-sheep', '2500000456' + n, 'btn-save-sheep'));
+      ['21001', '21002'].forEach(n => saisir('add-belier', '2500000456' + n, 'btn-save-belier'));
+      ['61001', '61002'].forEach(n => { editingAgnelleId = null; saisir('add-agnelle', '2500000456' + n, 'btn-save-agnelle', () => document.querySelector('.origine-opt[data-val="achetée"]').click()); });
+    } finally { Math.random = vraiRandom; crypto.randomUUID = vraiUuid; }
+    const ids = [...DB.brebis, ...DB.beliers, ...DB.agnelles].map(f => String(f.id));
+    return { erreurs, n: [DB.brebis.length, DB.beliers.length, DB.agnelles.length], ids, uniques: new Set(ids).size };
+  }, mode);
+  check(!r.erreurs.length, mode + ' : formulaires refusés : ' + r.erreurs.join(' | '));
+  check(JSON.stringify(r.n) === '[2,2,2]', mode + ' : 2 brebis, 2 béliers, 2 agnelles créés : ' + JSON.stringify(r.n));
+  check(r.uniques === 6, mode + ' : création à la main dans la même milliseconde, identifiants en double : ' + r.ids.join(', '));
+  console.log('OK création à la main (' + mode + ') : brebis, béliers, agnelles, 6 identifiants différents');
 }
 await browser.close();
 console.log('test_ids_fiches_uniques : OK');

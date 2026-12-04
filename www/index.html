@@ -3578,6 +3578,15 @@ function calculerEntreeRegistreApresArchivage(categorie, eid, data) {
   entry.derniereMiseAJour = Date.now();
   return entry;
 }
+/* Notes d'une agnelle passée brebis : une COPIE est gardée sur son entrée du registre des agnelles (champ `notes`, jamais affiché dans les
+   documents du registre : écran, Excel, PDF ne lisent que mouvements, agnelages et sanitaire). Ajout sans doublon (rejouer la bascule ne double
+   rien, fusionnerElementsRegistre) ; copie profonde : modifier la note sur la fiche brebis ne touche jamais l'archive. */
+function archiverNotesAgnelleRegistre(ag) {
+  if (!ag || !ag.eid || !(ag.notes || []).length) return;
+  const entree = DB.registre && DB.registre.agnelles && DB.registre.agnelles[ag.eid];
+  if (!entree) return;
+  entree.notes = fusionnerElementsRegistre(entree.notes || [], JSON.parse(JSON.stringify(ag.notes)));
+}
 function archiverDansRegistre(categorie, eid, data) {
   if (!eid) return;
   DB.registre = DB.registre || { brebis: {}, beliers: {}, agnelles: {} };
@@ -4108,6 +4117,14 @@ function brebisSansHistorique(sheep) {
 function belierSansHistorique(belier) {
   return (belier.sanitaire || []).length === 0
     && (belier.mouvements || []).every(m => m.type === 'Entrée');
+}
+/* Agnelle dont l'EID peut être corrigé (« Corriger l'EID », jamais « Modifier l'agnelle ») : ACHETÉE (une agnelle née ici porte l'EID de sa
+   mise bas d'origine, non modifiable), sans soin, sans autre mouvement qu'une entrée, sans évènement de reproduction. */
+function agnelleSansHistorique(ag) {
+  return !!ag && ag.origine === 'achetée'
+    && (ag.sanitaire || []).length === 0
+    && (ag.mouvements || []).every(m => m.type === 'Entrée')
+    && (ag.modesRepro || []).length === 0;
 }
 
 /* ---------- Correction d'un EID : tous les liens mis à jour ensemble, en une action annulable ----------
@@ -14052,7 +14069,7 @@ function renderAddSheep() {
     const dateEntree = document.getElementById('input-date-entree').value || null;
     const pere = document.getElementById('f-pere').value.trim();
     const mere = document.getElementById('f-mere').value.trim();
-    const sheep = Object.assign({ id: Date.now().toString(), eid, createdAt: Date.now(), dateEntree, pere, mere, echographies: [], agnelages: [], sanitaire: [], mouvements: [], controleLaitier: [], statut: 'active' }, o.origine ? { origine: o.origine } : {});
+    const sheep = Object.assign({ id: nouvelIdFiche(), eid, createdAt: Date.now(), dateEntree, pere, mere, echographies: [], agnelages: [], sanitaire: [], mouvements: [], controleLaitier: [], statut: 'active' }, o.origine ? { origine: o.origine } : {});
     sheep.mouvements.push(mouvementEntreeCreation(dateEntree, o));
     DB.brebis.push(sheep);
     saveData(DB);
@@ -21105,8 +21122,9 @@ function renderAddAgnelle() {
          <button type="button" class="opt-btn origine-opt warn" data-val="achetée">Achetée</button>
        </div>`;
 
-  const eidBlock = (editing && origineFixe === 'née')
-    ? `<label>EID</label><div style="font-size:14px;margin-bottom:12px;">${existing.eid} (non modifiable, lié à l'agnelage d'origine)</div>`
+  // En modification, l'EID n'est jamais modifiable ici : seule « Corriger l'EID » (fiche, agnelle achetée sans historique) le change, avec tous ses liens
+  const eidBlock = editing
+    ? `<label>EID</label><div style="font-size:14px;margin-bottom:12px;" id="agnelle-eid-fixe">${echapperHtml(existing.eid)} (${origineFixe === 'née' ? 'non modifiable, lié à l\'agnelage d\'origine' : 'pour le corriger : « Corriger l\'EID » sur la fiche'})</div>`
     : `<label>${isDesktopMode() ? 'Saisir l\'EID' : 'Scanner ou saisir l\'EID'}</label>
        <input type="text" id="input-eid" value="${existing ? existing.eid : ''}" placeholder="ex: 250 000000 000000" autofocus>
        <div id="preview" style="font-size:13px;color:var(--text-muted);margin-bottom:12px;"></div>`;
@@ -21166,6 +21184,15 @@ function renderAddAgnelle() {
       render(addAgnelleOrigin);
       return;
     }
+    if (editing) {   // achetée : date, père et mère seulement ; l'EID ne change jamais ici
+      existing.dateEntree = date;
+      existing.pere = document.getElementById('f-pere') ? document.getElementById('f-pere').value.trim() : '';
+      existing.mere = document.getElementById('f-mere') ? document.getElementById('f-mere').value.trim() : '';
+      editingAgnelleId = null;
+      saveData(DB);
+      render(addAgnelleOrigin);
+      return;
+    }
 
     if (!origine) {
       err.textContent = "Choisis l'origine (née ou achetée).";
@@ -21188,15 +21215,9 @@ function renderAddAgnelle() {
     const pere = document.getElementById('f-pere') ? document.getElementById('f-pere').value.trim() : '';
     const mere = document.getElementById('f-mere') ? document.getElementById('f-mere').value.trim() : '';
 
-    if (editing) {
-      existing.eid = eid;
-      existing.dateEntree = date;
-      existing.pere = pere;
-      existing.mere = mere;
-      editingAgnelleId = null;
-    } else {
+    {
       DB.agnelles.push({
-        id: Date.now().toString(), eid, origine: origine, dateEntree: date, pere: pere, mere: mere, sanitaire: [],
+        id: nouvelIdFiche(), eid, origine: origine, dateEntree: date, pere: pere, mere: mere, sanitaire: [],
         mouvements: origine === 'achetée' ? [{ type: 'Entrée', cause: 'Achat', date: date }] : []
       });
     }
@@ -21380,7 +21401,9 @@ function renderAgnelleDetail(id) {
         <button type="button" class="btn btn-secondary" id="btn-modifier-numeros-travail-sieol-ag" style="width:auto;padding:6px 14px;font-size:13px;flex-shrink:0;">${(ag.numeroLongTravailSieol || ag.numeroCourtTravailSieol) ? 'Modifier' : 'Ajouter'}</button>
       </div>
       ${incoherenceSieolTravail(ag.numeroLongTravailSieol, ag.numeroCourtTravailSieol) ? `<div style="margin-top:8px;font-size:11.5px;color:var(--coral-fg);">⚠ Le n° de travail et le n° de travail complet ne correspondent pas entre eux.</div>` : ''}
-      ${incoherenceAnneeSieolCourt(ag.numeroCourtTravailSieol, anneeNaissance(ag.eid)) ? `<div style="margin-top:8px;font-size:11.5px;color:var(--coral-fg);">⚠ Le chiffre d'année du n° de travail ne correspond pas à l'année de naissance de cette agnelle (${anneeNaissance(ag.eid)}).</div>` : ''}
+      ${incoherenceAnneeSieolCourt(ag.numeroCourtTravailSieol, anneeNaissance(ag.eid)) ? `<div style="margin-top:8px;font-size:11.5px;color:var(--coral-fg);">⚠ Le chiffre d'année du n° de travail ne correspond pas à l'année de naissance de cette agnelle (${anneeNaissance(ag.eid)}).</div>` : ''}${ag.origine === 'achetée' ? (agnelleSansHistorique(ag)
+        ? `\n      <button type="button" class="btn btn-secondary" id="btn-corriger-eid-agnelle" style="margin-top:10px;">Corriger l'EID</button>`
+        : `\n      <div style="margin-top:10px;font-size:11.5px;color:var(--text-muted);">Modification de l'EID impossible : cet animal a déjà un historique enregistré.</div>`) : ''}
     </div>
     <div class="row" style="margin-bottom:16px;">
       <button class="btn btn-secondary" id="btn-edit-agnelle-fiche">Modifier</button>
@@ -21433,6 +21456,7 @@ function renderAgnelleDetail(id) {
     const soins = soinsFichePc(ag.sanitaire);
     const menuHtml = `<div class="fbp-menu" id="fbp-menu" hidden>
         <button type="button" class="btn btn-secondary" id="btn-edit-agnelle-fiche">Modifier l'agnelle</button>
+        ${ag.origine === 'achetée' ? (agnelleSansHistorique(ag) ? `<button type="button" class="btn btn-secondary" id="btn-corriger-eid-agnelle">Corriger l'EID</button>` : `<div class="fbp-menu-info">Modification de l'EID impossible : cet animal a déjà un historique enregistré.</div>`) : ''}
         <button type="button" class="btn btn-secondary" id="btn-modifier-numeros-travail-sieol-ag">${(ag.numeroLongTravailSieol || ag.numeroCourtTravailSieol) ? 'Modifier le n° de travail' : 'Ajouter le n° de travail'}</button>
         ${reproEntryActuelleAg ? `<button type="button" class="btn btn-secondary" id="btn-edit-repro-tag-ag">Modifier le code repro</button>` : ''}
         ${infosBloquantSuppression(ag).length ? suppressionImpossibleHtml(ag, 'cette agnelle') : '<button type="button" class="btn btn-secondary btn-supprimer" id="btn-delete-agnelle-fiche">Supprimer cette agnelle</button>'}
@@ -21530,6 +21554,8 @@ function renderAgnelleDetail(id) {
     previousDetailId = null;
     render('detail', m.id);
   };
+  const btnCorrigerEidAgnelle = document.getElementById('btn-corriger-eid-agnelle');
+  if (btnCorrigerEidAgnelle) btnCorrigerEidAgnelle.onclick = () => openCorrigerEidSheet(ag, () => render('agnelle-detail'));
   const btnEditAgnelleFiche = document.getElementById('btn-edit-agnelle-fiche');
   if (btnEditAgnelleFiche) btnEditAgnelleFiche.onclick = () => {
     editingAgnelleId = ag.id;
@@ -22009,7 +22035,7 @@ function renderAddBelier() {
     if (!o.ok) { err.textContent = "Choisissez l'origine : né ici ou acheté."; err.classList.remove('hidden'); return; }
     err.classList.add('hidden');
     const dateEntree = document.getElementById('input-date-entree').value || null;
-    const belier = Object.assign({ id: Date.now().toString(), eid, createdAt: Date.now(), dateEntree, sanitaire: [], mouvements: [], statut: 'actif' }, o.origine ? { origine: o.origine } : {});
+    const belier = Object.assign({ id: nouvelIdFiche(), eid, createdAt: Date.now(), dateEntree, sanitaire: [], mouvements: [], statut: 'actif' }, o.origine ? { origine: o.origine } : {});
     belier.mouvements.push(mouvementEntreeCreation(dateEntree, o));
     DB.beliers.push(belier);
     saveData(DB);
@@ -34533,9 +34559,12 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
         // aurait le même bug que la généalogie avant son correctif : la
         // donnée existe sur l'agnelle mais disparaît à la bascule.
         modesRepro: ag.modesRepro || [],
+        // notes de l'agnelle : recopiées telles quelles (mêmes identifiants) sur la fiche brebis, sans quoi elles étaient perdues à la bascule
+        ...((ag.notes || []).length ? { notes: ag.notes.slice() } : {}),
         controleLaitier: [], statut: 'active'
       });
       archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements });
+      archiverNotesAgnelleRegistre(ag);
     });
     // Seules les agnelles en conflit restent -- jamais DB.agnelles = []
     // inconditionnel, qui ferait disparaître silencieusement un conflit non
