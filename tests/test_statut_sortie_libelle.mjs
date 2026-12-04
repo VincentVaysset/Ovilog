@@ -36,7 +36,8 @@ for (const pc of [false, true]) {
     });
     [['rv'], ['rm']].forEach(([id]) => {
       currentBelierId = id; render('belier-detail');
-      o[id] = (t().match(/Statut actuel : (\S+)/) || [])[1] || [...document.querySelectorAll('#app .badge')].map(x => x.textContent.trim()).find(x => /^(vendu|mort|Vendu|Mort)$/.test(x));
+      o[id] = pc ? document.querySelector('#fiche-belier-pc .fbp-pastilles .reg-pastille').textContent : (t().match(/Statut actuel : (\S+)/) || [])[1];
+      o[id + '-brut'] = /\b(vendu|mort)\b(?! \()/.test((document.querySelector(pc ? '#fiche-belier-pc .fbp-bandeau' : '#app .card') || {}).innerText || '');
     });
     o.conflitBrebis = verifierEidUnique('250000045631001').statutLabel;
     o.conflitBelier = verifierEidUnique('250000045621002').statutLabel;
@@ -44,7 +45,8 @@ for (const pc of [false, true]) {
   }, pc);
   eq([r.bv, r.bm, r.bp], ['Vendu', 'Mort', 'Perdu'], nom + ' : fiche brebis, libellé du registre');
   check(!r['bv-brut'] && !r['bm-brut'] && !r['bp-brut'], nom + ' : aucun code interne (« vendue », « morte », « perdue ») sur la fiche brebis');
-  eq([r.rv, r.rm], ['Vendu', 'Mort'], nom + ' : fiche bélier, libellé du registre');
+  eq([r.rv, r.rm], ['Vendu', 'Mort'], nom + ' : fiche bélier, libellé du registre (pastille du bandeau sur PC)');
+  check(!r['rv-brut'] && !r['rm-brut'], nom + ' : aucun code interne sur la fiche bélier');
   eq([r.conflitBrebis, r.conflitBelier], ['une brebis sortie (Vendu)', 'un bélier sorti (Mort)'], nom + ' : EID déjà porté par un animal sorti');
 }
 // source : plus aucun statut brut affiché

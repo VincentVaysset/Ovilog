@@ -686,6 +686,9 @@
   .fbp-menu .btn { width: 100%; margin: 0; }
   .fbp-menu-info { font-size: 12.5px; color: var(--ch-texte2); }
   .fbp-tuiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .fbp-tuiles.fbp-tuiles-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .fbp-kv + .fbp-t-wrap { margin-top: 12px; }
+  .fbp-gen-l { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; margin-top: 10px; }
   .fbp-tuiles-n { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
   .fbp-tuiles-n:empty { display: none; }
   .fbp-corps { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
@@ -15090,17 +15093,200 @@ function buildFicheBrebisPdfBytes(sheep) {
 async function exportFicheBrebisPdf(sheep) {
   await saveOrShareBinaryFile('fiche-brebis_' + String(numeroAnimal(sheep)).replace(/[^0-9A-Za-z]+/g, '') + '_' + jourAujourdhuiISO() + '.pdf', buildFicheBrebisPdfBytes(sheep), 'application/pdf');
 }
+/* ---------- Fiches bélier et agnelle PC (refonte sur le gabarit de la fiche brebis PC) : morceaux communs ----------
+   PC seulement (renderBelierDetail, renderAgnelleDetail quand isDesktopMode) ; les fiches mobiles restent identiques (test_fiches_belier_agnelle_mobile_ref).
+   Mêmes classes (.fbp-*) que la fiche brebis ; chaque valeur vient de la fonction qui l'affiche déjà ailleurs ; chaque geste passe par les fonctions
+   de la fiche (editItem / deleteItem avec les préfixes « belier- », « agnelle- », mêmes écrans). Lecture seule. */
+let navFicheBelier = null;    // ids de la liste Béliers (onglet Actifs ou Sortis, ordre de l'écran) au moment d'ouvrir la fiche : ‹ ›
+let navFicheAgnelle = null;   // ids de la liste Agnelles (ordre de l'écran)
+function retenirNavFiche(cible, liste) {
+  const ids = Array.isArray(liste) ? liste.filter(Boolean).map(a => a.id) : null;
+  if (cible === 'belier') navFicheBelier = ids; else navFicheAgnelle = ids;
+}
+// Fil : « ← Béliers » / « ← Agnelles » depuis la liste, sinon « ← Retour » ; ‹ › « n° · N sur M » seulement depuis la liste
+function filFichePcHtml(libListe, depuisListe, ids, id, numero) {
+  const nav = depuisListe && Array.isArray(ids) ? ids : null, pos = nav ? nav.indexOf(id) : -1;
+  return `<div class="fbp-fil"><button type="button" class="btn-lien" id="fbp-retour">← ${depuisListe ? libListe : 'Retour'}</button>${pos >= 0 ? `<div class="fbp-nav"><button type="button" id="fbp-prec" aria-label="Précédent"${pos === 0 ? ' disabled' : ''}>‹</button><span id="fbp-position">${echapperHtml(numero)} · ${pos + 1} sur ${nav.length}</span><button type="button" id="fbp-suiv" aria-label="Suivant"${pos === nav.length - 1 ? ' disabled' : ''}>›</button></div>` : ''}</div>`;
+}
+function carteFichePc(titre, droite, corps, attrs) { return `<section class="card fbp-carte"${attrs || ''}><div class="fbp-ch"><p class="fbp-titre">${titre}</p>${droite || ''}</div>${corps}</section>`; }
+const videFichePc = t => `<div class="fbp-vide">${t}</div>`;
+function boutonsLigneFichePc(kind, idx) {
+  return `<button type="button" class="btn btn-secondary fbp-mod" data-kind="${kind}" data-idx="${idx}">Modifier</button><button type="button" class="btn btn-secondary btn-supprimer fbp-sup" data-kind="${kind}" data-idx="${idx}">Suppr.</button>`;
+}
+function tableauFichePc(cle, entetes, lignes) { return `<div class="fbp-t-wrap"><table class="pc-t" data-triable="${cle}"><thead><tr>${entetes}</tr></thead><tbody>${lignes}</tbody></table></div>`; }
+// Soins d'une fiche (du plus récent au plus ancien) ; reprise VIANDE seulement (bélier, agnelle : règle de Sous délai d'attente) = dernier jour + 1
+function soinsFichePc(sanitaire) {
+  return (sanitaire || []).map((s, i) => ({ s, idx: i, finV: delaiViandeDernierJourSoin(s) }))
+    .sort((a, b) => String(b.s.date || '').localeCompare(String(a.s.date || '')) || b.idx - a.idx);
+}
+function tableSoinsFichePc(cle, soins, kind, avecActions) {
+  const voies = soins.some(x => x.s.voie), esc = echapperHtml;
+  return tableauFichePc(cle, `<th class="l">Date</th><th class="l">Produit</th><th class="l">Type</th><th>Dose</th>${voies ? '<th class="l">Voie</th>' : ''}<th class="l">Ordonnance</th><th class="l">Reprise viande</th>${avecActions ? '<th class="l" data-tri-non></th>' : ''}`,
+    soins.map(({ s, idx, finV }) => `<tr><td class="l" data-tri="${s.date || ''}">${formatDateFr(s.date)}</td><td class="l">${esc(s.produit || '—')}${(s.intervenant || s.collectif || s.commentaire) ? `<div class="fbp-petit">${[s.intervenant ? esc(s.intervenant) : '', s.collectif ? 'Collectif' : '', s.commentaire ? esc(s.commentaire) : ''].filter(Boolean).join(' · ')}</div>` : ''}</td><td class="l">${esc([s.type, s.sousType].filter(Boolean).join(' · ') || '—')}</td><td>${s.quantiteCc != null ? esc(String(s.quantiteCc)) + ' cc' : (s.dose ? esc(s.dose) : '—')}</td>${voies ? `<td class="l">${esc(s.voie || '—')}</td>` : ''}<td class="l">${s.numeroOrdonnance ? esc(s.numeroOrdonnance) : '—'}</td><td class="l" data-tri="${finV ? addDaysToDateStr(finV, 1) : ''}">${finV ? formatDateFr(addDaysToDateStr(finV, 1)) : '—'}</td>${avecActions ? `<td class="fbp-ligne-actions">${boutonsLigneFichePc(kind, idx)}</td>` : ''}</tr>`).join(''));
+}
+// Reprise viande la plus tardive encore à venir (null : aucun délai en cours)
+function repriseViandeEnCours(sanitaire) {
+  const today = jourAujourdhuiISO();
+  const fin = (sanitaire || []).map(delaiViandeDernierJourSoin).filter(f => f && f >= today).sort().pop();
+  return fin ? addDaysToDateStr(fin, 1) : null;
+}
+function tableMouvementsFichePc(cle, mouvements, kind, avecActions) {
+  const esc = echapperHtml, mv = (mouvements || []).map((m, i) => Object.assign({}, m, { idx: i })).reverse();
+  return tableauFichePc(cle, `<th class="l">Date</th><th class="l">Mouvement</th><th class="l">Détail</th><th class="l">Acheteur / provenance</th>${avecActions ? '<th class="l" data-tri-non></th>' : ''}`,
+    mv.map(m => `<tr><td class="l" data-tri="${m.date || ''}">${formatDateFr(m.date)}</td><td class="l">${esc(libelleTypeMouvement(m))}</td><td class="l">${m.cause && String(m.cause).trim().toLowerCase() !== libelleTypeMouvement(m).toLowerCase() ? esc(m.cause) : '—'}</td><td class="l">${esc(m.acheteur || m.provenance || '—')}</td>${avecActions ? `<td class="fbp-ligne-actions">${boutonsLigneFichePc(kind, m.idx)}</td>` : ''}</tr>`).join(''));
+}
+function notesFichePcHtml(notes, kind, idAjout) {
+  const triees = (notes || []).map((n, i) => Object.assign({}, n, { idx: i })).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.idx - a.idx);
+  return carteFichePc('Notes' + (triees.length ? ' · ' + triees.length : ''), `<button type="button" class="btn-lien" id="${idAjout}">Ajouter</button>`,
+    triees.length ? triees.map(n => `<div class="fbp-note"><div class="fbp-note-t">${formatDateFr(n.date)}${n.categorie ? ' · ' + echapperHtml(n.categorie) : ''}</div><div>${echapperHtml(n.texte)}</div><div class="fbp-note-a">${boutonsLigneFichePc(kind, n.idx)}</div></div>`).join('') : videFichePc('Aucune note.'), ' id="fbp-notes"');
+}
+// Onglets Vue d'ensemble · Sanitaire · Mouvements (bélier, agnelle) ; les anciens onglets (Ident., Généalogie, Notes) ouvrent la Vue d'ensemble
+const ONGLETS_FICHE_SIMPLE_PC = [['ensemble', "Vue d'ensemble"], ['sanit', 'Sanitaire'], ['mouv', 'Mouvements']];
+const ongletFicheSimplePc = t => t === 'sanit' || t === 'mouv' ? t : 'ensemble';
+function ongletsFicheSimplePcHtml(onglet) {
+  return `<div class="pc-onglets fbp-onglets" role="tablist">${ONGLETS_FICHE_SIMPLE_PC.map(([cle, l]) => `<button type="button" role="tab" class="opt-btn fbp-onglet${cle === onglet ? ' selected' : ''}" data-onglet="${cle}" aria-selected="${cle === onglet}">${l}</button>`).join('')}</div>`;
+}
+// Branchements communs : onglets, retour, ‹ ›, menu ⋯, Modifier / Suppr., onglet d'un « Tout voir »
+function brancherFichePc(o) {
+  document.querySelectorAll('.fbp-onglet, .fbp-voir-onglet').forEach(b => { b.onclick = () => { o.changerOnglet(b.dataset.onglet); o.redessiner(); }; });
+  const retour = document.getElementById('fbp-retour');
+  if (retour) retour.onclick = () => btnBack.onclick();
+  const aller = d => { const ids = (o.ids || []).filter(o.existe), i = ids.indexOf(o.id), cible = ids[i + d]; if (i >= 0 && cible) o.ouvrir(cible); };
+  const prec = document.getElementById('fbp-prec'), suiv = document.getElementById('fbp-suiv');
+  if (prec) prec.onclick = () => aller(-1);
+  if (suiv) suiv.onclick = () => aller(1);
+  const menu = document.getElementById('fbp-menu'), menuBtn = document.getElementById('fbp-menu-btn');
+  if (menu && menuBtn) menuBtn.onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  if (!menuFicheBrebisBranche) {
+    menuFicheBrebisBranche = true;
+    document.addEventListener('click', e => { const m = document.getElementById('fbp-menu'); if (m && !m.hidden && !e.target.closest('#fbp-menu')) m.hidden = true; });
+  }
+  document.querySelectorAll('.fbp-mod').forEach(b => { b.onclick = () => editItem(b.dataset.kind, parseInt(b.dataset.idx, 10)); });
+  document.querySelectorAll('.fbp-sup').forEach(b => { b.onclick = () => deleteItem(b.dataset.kind, parseInt(b.dataset.idx, 10)); });
+  const pdf = document.getElementById(o.idPdf);
+  if (pdf) pdf.onclick = async () => { try { await o.exporterPdf(); } catch (e) { afficherErreurExport(e && e.message ? e.message : String(e)); } };
+}
+const pastilleFichePc = (t, ton, titre) => `<span class="reg-pastille ${ton}"${titre ? ` title="${echapperHtml(titre)}"` : ''}>${echapperHtml(t)}</span>`;
+const tonStatutSortie = lib => /^vendu/i.test(lib) ? 'bleu' : lib === LIBELLE_STATUT_SORTIE.mort ? 'rouge' : 'gris';
+const texteAgeAnimal = eid => { const a = age(eid); return a === null || a === undefined ? '—' : a + (a > 1 ? ' ans' : ' an'); };
+// Origine d'un animal entré (bélier) : 'achat' si la fiche ou son mouvement d'entrée le dit, 'ici' si né ici, null sinon (jamais deviné)
+function origineEntreeAnimal(a) {
+  if (a.origine === 'achetée') return 'achat';
+  if (a.origine === 'née') return 'ici';
+  return (a.mouvements || []).some(m => m && typeMvt(m.type) === 'Entrée' && /^achat/i.test(String(m.cause || ''))) ? 'achat' : null;
+}
+const provenanceEntree = a => { const m = (a.mouvements || []).find(x => x && x.provenance); return m ? m.provenance : null; };
+// Données communes à l'écran et au PDF du BÉLIER
+function ficheBelierDonnees(belier) {
+  const f12 = fenetre12Mois(jourAujourdhuiISO()), reprise = repriseViandeEnCours(belier.sanitaire);
+  const orig = origineEntreeAnimal(belier), prov = provenanceEntree(belier);
+  const entree = entreeDateInconnue(belier) ? 'inconnue' : belier.dateEntree ? 'le ' + formatDateFr(belier.dateEntree) : '—';
+  const statut = (belier.statut || 'actif') === 'actif' ? ['Actif', 'vert'] : [libelleStatutBrebis(belier), tonStatutSortie(libelleStatutBrebis(belier))];
+  return {
+    statut, orig, reprise,
+    naissance: anneeNaissance(belier.eid) ? 'né en ' + anneeNaissance(belier.eid) : '',
+    tuiles: [['bleu', 'âge', texteAgeAnimal(belier.eid)], ['bleu', 'entrée', entree], ['bleu', 'soins sur 12 mois', String((belier.sanitaire || []).filter(s => s && s.date && s.date >= f12.du && s.date <= f12.au).length)],
+      [reprise ? 'ambre' : 'vert', 'délai d\'attente viande', reprise ? 'reprise le ' + formatDateFr(reprise) : 'aucun']],
+    identite: [['N° de travail', belier.numeroTravailSieol || 'Non renseigné'], ["N° d'ordre", 'n°' + numeroVisuel(belier.eid)], ['EID', belier.eid || '—'],
+      ['Naissance', anneeNaissance(belier.eid) ? 'en ' + anneeNaissance(belier.eid) : '—'], ['Entrée', entree + (orig === 'achat' ? ', achat' : orig === 'ici' ? ', né ici' : '')],
+      ...(prov ? [['Provenance', prov]] : [])],
+    genealogie: [...(belier.pere ? [['Père', String(belier.pere)]] : []), ...(belier.mere ? [['Mère', String(belier.mere)]] : [])]
+  };
+}
+// Données communes à l'écran et au PDF de l'AGNELLE (mêmes fonctions que le Tri des agnelles et la généalogie)
+function ficheAgnelleDonnees(ag) {
+  const mother = ag.motherEid ? DB.brebis.find(s => cleanEid(s.eid) === cleanEid(ag.motherEid)) : null;
+  const lamb = findLambByEid(ag.eid);
+  const naiss = (ag.mouvements || []).find(m => m && m.type === 'Naissance' && m.date);
+  const dateNaiss = naiss ? naiss.date : null;
+  const info = infoMereAgnelle(ag.motherEid || null, lamb, dateNaiss);
+  const isol = isolPereIa(ag), codeNaiss = ag.origine === 'née' ? origineNaissanceAgnelle(ag.motherEid, lamb, dateNaiss) : null;
+  const entreeTri = (ag.mouvements || []).find(m => m && m.type === 'Entrée' && /^tri/i.test(String(m.cause || '')));
+  const agMere = mother && lamb ? (mother.agnelages || []).find(a => a && (a.lambs || []).includes(lamb)) : null;
+  const fratrie = agMere ? (agMere.lambs || []).filter(l => l !== lamb).map(l => ({ num: numeroAgneauTexte(l), sexe: l.sexe, devenir: devenirAgneauFiche(l, mother) })) : [];
+  const prop = propositionPreTri(ag.eid);
+  // Mère : jours de traite (Bilan SIEOL de la campagne lue pour sa classe) et lot de reproduction de la campagne de naissance (nom du lot IA)
+  const campNaiss = ag.motherEid ? campagneNaissanceDepuisMere(ag.motherEid, ag.eid) : null;
+  const bilanMere = ag.motherEid && info.lactCampagne !== null && info.lactCampagne !== undefined ? bilanSieolBrebis(ag.motherEid, info.lactCampagne) : null;
+  const lotMere = mother && campNaiss !== null ? lotReproBrebisCampagne(mother, campNaiss) : null;
+  const grandMere = mother && mother.mereEid ? { eid: mother.mereEid, info: texteLactationMere(mother.mereEid, campagneNaissanceDepuisMere(mother.mereEid, mother.eid)), fiche: DB.brebis.find(s => cleanEid(s.eid) === cleanEid(mother.mereEid)) || null } : null;
+  return {
+    mother, lamb, agMere, dateNaiss, codeNaiss, fratrie, prop, grandMere, lotMere,
+    mereDetail: mother ? [age(mother.eid) !== null ? texteAgeAnimal(mother.eid) : '', bilanMere && Number.isFinite(bilanMere.dureeTraite) ? bilanMere.dureeTraite + ' j de traite (' + campagneLabel(info.lactCampagne) + ')' : ''].filter(Boolean).join(' · ') : '',
+    portee: info.naissance,
+    decision: ag.origine === 'née' ? 'Gardée le ' + formatDateFr((entreeTri && entreeTri.date) || ag.dateEntree) : 'Achetée, entrée le ' + formatDateFr(ag.dateEntree) + ' (hors tri)',
+    proposition: prop === 'garder' ? SENS_PRETRI.garder.replace('Proposées', 'Proposée') : prop === 'ecarter' ? SENS_PRETRI.ecarter.replace('Proposées', 'Proposée') : null,
+    tuiles: [['bleu', 'âge', texteAgeAnimal(ag.eid)], ['vert', 'classe mère', info.classeMere === null || info.classeMere === undefined ? '—' : String(info.classeMere)],
+      ['bleu', 'lactation mère N-1', info.lactMere === null || info.lactMere === undefined ? '—' : fmtDecimal(info.lactMere, 1) + ' L'], ['bleu', 'ISOL père', isol === null ? '—' : fmtIsol(isol)]],
+    identite: [['N° de travail', (ag.numeroLongTravailSieol || ag.numeroCourtTravailSieol) ? texteNumerosTravail(ag.numeroCourtTravailSieol, ag.numeroLongTravailSieol) : 'Non renseigné'],
+      ["N° d'ordre", 'n°' + numeroVisuel(ag.eid)], ['EID', ag.eid || '—'],
+      ['Naissance', ag.origine === 'née' ? (dateNaiss ? formatDateFr(dateNaiss) : (anneeNaissance(ag.eid) ? 'en ' + anneeNaissance(ag.eid) : '—')) + ', sur l\'exploitation' : (anneeNaissance(ag.eid) ? 'en ' + anneeNaissance(ag.eid) : '—')],
+      ['Entrée', ag.origine === 'née' ? 'gardée au tri le ' + formatDateFr((entreeTri && entreeTri.date) || ag.dateEntree) : 'le ' + formatDateFr(ag.dateEntree) + ', achat']]
+  };
+}
+/* PDF des fiches bélier et agnelle (bouton « PDF fiche », PC) : A4 portrait, charte des PDF (comme la fiche brebis) ; mêmes données que l'écran. */
+function pdfCharteFiche() {
+  return { entete: { fond: pdfHexCouleur(PDF_CHARTE.vert), texte: PDF_COULEURS.blanc }, alterne: [pdfHexCouleur(PDF_CHARTE.ligneAlt), PDF_COULEURS.blanc], premiere: { col: pdfHexCouleur(PDF_CHARTE.vertFonce), gras: true }, taille: 8.5, hLigne: 15, hEntete: 17, vide: '—' };
+}
+// Soins et mouvements d'une fiche (tous) en tableaux de la charte
+function pdfSoinsMouvementsFiche(doc, animal, charte) {
+  const soins = soinsFichePc(animal.sanitaire);
+  doc.section('Carnet sanitaire', soins.length ? soins.length + ' soin' + (soins.length > 1 ? 's' : '') : '');
+  if (soins.length) doc.tableauCharte(Object.assign({ colonnes: [{ l: 'Date', w: 66 }, { l: 'Produit', w: 130 }, { l: 'Type', w: 130 }, { l: 'Dose', w: 60 }, { l: 'Ordonnance', w: 70 }, { l: 'Reprise viande', entete: ['Reprise', 'viande'], w: doc.largeur - 456 }],
+    lignes: soins.map(({ s, finV }) => [formatDateFr(s.date), s.produit || '—', [s.type, s.sousType].filter(Boolean).join(' · ') || '—', s.quantiteCc != null ? s.quantiteCc + ' cc' : (s.dose || '—'), s.numeroOrdonnance || '—', finV ? formatDateFr(addDaysToDateStr(finV, 1)) : '—']) }, charte));
+  else doc.note('Aucun soin enregistré.', 8.5);
+  const mv = (animal.mouvements || []).slice().reverse();
+  doc.section('Mouvements');
+  if (mv.length) doc.tableauCharte(Object.assign({ colonnes: [{ l: 'Date', w: 66 }, { l: 'Mouvement', w: 150 }, { l: 'Détail', w: 170 }, { l: 'Acheteur / provenance', w: doc.largeur - 386 }],
+    lignes: mv.map(m => [formatDateFr(m.date), libelleTypeMouvement(m).replace('→', '->'), m.cause && String(m.cause).trim().toLowerCase() !== libelleTypeMouvement(m).toLowerCase() ? String(m.cause) : '—', m.acheteur || m.provenance || '—']) }, charte));
+  else doc.note('Aucun mouvement enregistré.', 8.5);
+}
+const kvPdfFiche = (doc, charte, titre, lignes) => w => doc.tableauCharte(Object.assign({ colonnes: [{ l: titre, w: 92 }, { l: '', w: w - 92 }], lignes: lignes.length ? lignes : [['—', 'Non renseignée']] }, charte));
+function buildFicheBelierPdfBytes(belier) {
+  const D = ficheBelierDonnees(belier), doc = pdfProdDoc(), charte = pdfCharteFiche();
+  doc.page('Fiche bélier ' + numeroAnimal(belier), 'EID ' + (belier.eid || '—') + ' · ' + D.statut[0] + (D.orig === 'achat' ? ' · Acheté' : D.orig === 'ici' ? ' · Né ici' : ''), pdfPied('Fiche bélier', Number.isInteger(DB.campagneDebut) ? 'Campagne ' + campagneLabel(DB.campagneDebut) : ''));
+  doc.tuiles(D.tuiles.map(([ton, l, v]) => Object.assign(pdfTuile(ton, l, v, ''), { tailleValeur: 13 })));
+  doc.cote([kvPdfFiche(doc, charte, 'Identité', D.identite), kvPdfFiche(doc, charte, 'Généalogie', D.genealogie)], 14);
+  pdfSoinsMouvementsFiche(doc, belier, charte);
+  return doc.fin();
+}
+function buildFicheAgnellePdfBytes(ag) {
+  const D = ficheAgnelleDonnees(ag), doc = pdfProdDoc(), charte = pdfCharteFiche();
+  doc.page('Fiche agnelle n°' + numeroVisuel(ag.eid), 'EID ' + (ag.eid || '—') + ' · ' + (ag.origine === 'née' ? 'Gardée au tri' : 'Achetée') + (D.codeNaiss ? ' · Née ' + D.codeNaiss : '') + (D.portee ? ' · Portée ' + D.portee.toLowerCase() : ''), pdfPied('Fiche agnelle', Number.isInteger(DB.campagneDebut) ? 'Campagne ' + campagneLabel(DB.campagneDebut) : ''));
+  doc.tuiles(D.tuiles.map(([ton, l, v]) => Object.assign(pdfTuile(ton, l, v, ''), { tailleValeur: 15 })));
+  const gen = [];
+  if (D.mother) {
+    const info = texteLactationMere(D.mother.eid, campagneNaissanceDepuisMere(D.mother.eid, ag.eid));
+    gen.push(['Mère', numeroAnimal(D.mother.eid) + (D.mereDetail ? ' · ' + D.mereDetail : '')]);
+    if (info) gen.push(['', info]);
+    if (D.lotMere) gen.push(['Lot de repro', (D.lotMere.nom || libelleModeRepro(D.lotMere.mode)) + ' (' + libelleModeRepro(D.lotMere.mode) + ')']);
+    if (D.grandMere) gen.push(['Grand-mère', numeroAnimal(D.grandMere.eid) + (D.grandMere.info ? ' · ' + D.grandMere.info : '')]);
+  } else if (ag.mere) gen.push(['Mère', String(ag.mere)]);
+  if (paterniteIaConnue(ag.pereIa)) { const isol = paterniteIaIndexTexte(ag.pereIa); gen.push(['Père (IA)', paterniteIaPereTexte(ag.pereIa) + (isol ? ' · ' + isol : '')]); }
+  else if (ag.pere) gen.push(['Père', String(ag.pere)]);
+  doc.cote([kvPdfFiche(doc, charte, 'Identité', D.identite), kvPdfFiche(doc, charte, 'Généalogie', gen)], 14);
+  doc.section('Tri des agnelles');
+  doc.tableauCharte(Object.assign({ colonnes: [{ l: 'Tri', w: 120 }, { l: '', w: doc.largeur - 120 }], lignes: [...(D.proposition ? [['Proposition', D.proposition]] : []), ['Décision', D.decision]] }, charte));
+  if (D.fratrie.length) {
+    doc.section('Portée' + (D.portee ? ' ' + D.portee.toLowerCase() : ''));
+    doc.tableauCharte(Object.assign({ colonnes: [{ l: 'Frère ou sœur', w: 160 }, { l: 'Sexe', w: 100 }, { l: 'Devenir', w: doc.largeur - 260 }], lignes: D.fratrie.map(x => [x.num, x.sexe, x.devenir]) }, charte));
+  }
+  pdfSoinsMouvementsFiche(doc, ag, charte);
+  return doc.fin();
+}
+async function exportFicheBelierPdf(belier) {
+  await saveOrShareBinaryFile('fiche-belier_' + String(numeroAnimal(belier)).replace(/[^0-9A-Za-z]+/g, '') + '_' + jourAujourdhuiISO() + '.pdf', buildFicheBelierPdfBytes(belier), 'application/pdf');
+}
+async function exportFicheAgnellePdf(ag) {
+  await saveOrShareBinaryFile('fiche-agnelle_' + numeroVisuel(ag.eid) + '_' + jourAujourdhuiISO() + '.pdf', buildFicheAgnellePdfBytes(ag), 'application/pdf');
+}
 function renderDetail(id) {
   const sheep = findSheep(id);
   if (!sheep) { render('list'); return; }
   pageTitle.textContent = 'Brebis ' + numeroAnimal(sheep.eid);
   if (ficheBrebisTabSheepId !== id) { ficheBrebisTab = 'ident'; ficheBrebisTabSheepId = id; ficheCarriereOuverts = {}; }
-  // Refonte fiche brebis desktop (option B validée) : identité + badges
-  // regroupés dans un bandeau fixe séparé (voir desktopHeaderHtml plus
-  // bas) au lieu d'être répétés dans l'onglet Ident./Repro comme sur
-  // mobile -- statutBadge/mereBlock/attendueTraiteBadge
-  // restent calculés une seule fois plus bas et sont simplement omis de
-  // ficheBrebisTabContent quand desktop=true pour éviter un doublon.
+  // PC : fiche à part (ficheBrebisPcHtml plus bas, gabarit de la maquette) ; les blocs calculés ici sont réutilisés tels quels,
+  // statutBadge / attendueTraiteBadge sont omis des onglets mobiles quand desktop=true (le bandeau PC les porte).
   const desktop = isDesktopMode();
 
   // Jamais "undefined" pour une écho sans stade ni cas particulier (voir
@@ -21047,6 +21233,7 @@ function renderAgnellesInventaire() {
     onFound: (ag) => {
       currentAgnelleId = ag.id;
       agnelleDetailOrigin = 'agnelles-inventaire';
+      retenirNavFiche('agnelle', items);
       render('agnelle-detail');
     }
   });
@@ -21071,7 +21258,7 @@ function renderAgnellesInventaire() {
       </div>
       <span class="badge ${ag.origine === 'née' ? 'badge-amber' : 'badge-muted'}">${ag.origine === 'née' ? 'Née sur l\'exploitation' : 'Achetée'}</span>
     `;
-    div.onclick = () => { currentAgnelleId = ag.id; agnelleDetailOrigin = 'agnelles-inventaire'; render('agnelle-detail'); };
+    div.onclick = () => { currentAgnelleId = ag.id; agnelleDetailOrigin = 'agnelles-inventaire'; retenirNavFiche('agnelle', items); render('agnelle-detail'); };
     app.appendChild(div);
   });
 }
@@ -21167,24 +21354,8 @@ function renderAgnelleDetail(id) {
   // existe réellement (voir renderEditRepro).
   const reproEntryActuelleAg = dernierModeReproValide(ag);
 
-  // Desktop : même bandeau d'identité fixe + grille de cartes que la fiche
-  // brebis. Depuis le chantier "Harmonisation des fiches", l'agnelle a
-  // aussi ses propres onglets (voir FICHE_AGNELLE_TABS ci-dessus). Contenu
-  // identique au mobile, seule la mise en page change (bandeau vert/
-  // sidebar non touchés).
+  // PC : fiche à part plus bas (gabarit de la fiche brebis PC) ; les onglets ci-dessous sont ceux du mobile, inchangés.
   const desktop = isDesktopMode();
-  const desktopHeaderHtml = !desktop ? '' : `
-    <div class="card fiche-desktop-header">
-      ${iconCircle(ICON_SHEEP, 'amber', 'lg')}
-      <div style="flex:1;min-width:0;">
-        <div class="fiche-desktop-name"><span style="font-weight:500;font-size:13px;color:var(--text-muted);">EID ${ag.eid}</span></div>
-        <div class="fiche-desktop-badges">
-          <span class="badge badge-muted">${age(ag.eid) !== null ? age(ag.eid) + ' an(s)' : 'âge inconnu'}</span>
-          ${reproTagHtml(codeReproInfoAg.code, codeReproInfoAg.style)}
-        </div>
-      </div>
-    </div>
-  `;
   const identTabHtml = `
     <div class="card">
       ${sectionHeaderHtml(ICON_SHEEP, 'amber', 'Identité')}
@@ -21254,14 +21425,78 @@ function renderAgnelleDetail(id) {
   `;
   const ficheAgnelleTabContent = { ident: identTabHtml, genealogie: genealogieTabHtml, sanit: sanitTabHtml, mouv: mouvTabHtml, notes: notesTabHtml };
 
-  app.innerHTML = desktop ? `
-    ${desktopHeaderHtml}
-    <div class="fiche-tabs-desktop-wrap">${ficheAgnelleTabsHtml(ficheAgnelleTab, notes.length)}</div>
-    <div class="fiche-desktop-grid">${ficheAgnelleTabContent[ficheAgnelleTab] || identTabHtml}</div>
-  ` : `
+  // Fiche PC (refonte, gabarit de la fiche brebis) : fil, bandeau, tuiles (mêmes valeurs que le Tri des agnelles), colonne gauche (Identité,
+  // Généalogie complète, Notes), onglets Vue d'ensemble · Sanitaire · Mouvements. Le mobile ne passe jamais ici.
+  if (desktop) {
+    const D = ficheAgnelleDonnees(ag), onglet = ongletFicheSimplePc(ficheAgnelleTab), esc = echapperHtml;
+    const depuisListe = agnelleDetailOrigin === 'agnelles-inventaire';
+    const soins = soinsFichePc(ag.sanitaire);
+    const menuHtml = `<div class="fbp-menu" id="fbp-menu" hidden>
+        <button type="button" class="btn btn-secondary" id="btn-edit-agnelle-fiche">Modifier l'agnelle</button>
+        <button type="button" class="btn btn-secondary" id="btn-modifier-numeros-travail-sieol-ag">${(ag.numeroLongTravailSieol || ag.numeroCourtTravailSieol) ? 'Modifier le n° de travail' : 'Ajouter le n° de travail'}</button>
+        ${reproEntryActuelleAg ? `<button type="button" class="btn btn-secondary" id="btn-edit-repro-tag-ag">Modifier le code repro</button>` : ''}
+        ${infosBloquantSuppression(ag).length ? suppressionImpossibleHtml(ag, 'cette agnelle') : '<button type="button" class="btn btn-secondary btn-supprimer" id="btn-delete-agnelle-fiche">Supprimer cette agnelle</button>'}
+      </div>`;
+    const bandeau = `<div class="card fbp-bandeau">
+      <div class="fbp-id">${iconCircle(ICON_SHEEP, 'amber', 'lg')}<div style="min-width:0;">
+        <div class="fbp-eid fiche-desktop-name">EID ${esc(ag.eid || '—')}</div>
+        <div class="fbp-sous">${[D.dateNaiss ? 'née le ' + formatDateFr(D.dateNaiss) : (anneeNaissance(ag.eid) ? 'née en ' + anneeNaissance(ag.eid) : ''), texteAgeAnimal(ag.eid)].filter(x => x && x !== '—').join(' · ')}</div>
+        <div class="fbp-pastilles">${ag.origine === 'née' ? pastilleFichePc('Gardée au tri', 'vert') : pastilleFichePc('Achetée', 'gris')}${D.codeNaiss ? pastilleFichePc('Née ' + D.codeNaiss, 'bleu', libelleModeRepro(D.codeNaiss)) : ''}${D.portee ? pastilleFichePc('Portée ' + D.portee.toLowerCase(), 'gris') : ''}${reproTagHtml(codeReproInfoAg.code, codeReproInfoAg.style)}</div>
+      </div></div>
+      <div class="fbp-actions">
+        <button type="button" class="btn btn-secondary" id="btn-add-sanitaire-agnelle">Soin</button>
+        <button type="button" class="btn btn-secondary" id="btn-add-mouvement-agnelle">Mouvement</button>
+        <button type="button" class="btn btn-secondary" id="btn-vendre-agnelle-fiche">Vendre</button>
+        <button type="button" class="btn btn-primary" id="btn-fiche-agnelle-pdf">PDF fiche</button>
+        <button type="button" class="btn btn-secondary fbp-plus" id="fbp-menu-btn" aria-label="Autres actions" aria-haspopup="true">⋯</button>
+        ${menuHtml}
+      </div>
+    </div>`;
+    const identite = carteFichePc('Identité', `<button type="button" class="btn-lien fbp-mod-numeros-ag">${(ag.numeroLongTravailSieol || ag.numeroCourtTravailSieol) ? 'Modifier' : 'Ajouter le n° de travail'}</button>`,
+      `<dl class="fbp-kv">${D.identite.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      ${incoherenceSieolTravail(ag.numeroLongTravailSieol, ag.numeroCourtTravailSieol) ? `<div class="fbp-alerte">⚠ Le n° de travail et le n° de travail complet ne correspondent pas entre eux.</div>` : ''}
+      ${incoherenceAnneeSieolCourt(ag.numeroCourtTravailSieol, anneeNaissance(ag.eid)) ? `<div class="fbp-alerte">⚠ Le chiffre d'année du n° de travail ne correspond pas à l'année de naissance de cette agnelle (${anneeNaissance(ag.eid)}).</div>` : ''}`, ' id="fbp-identite"');
+    const libGen = t => `<div class="fbp-gen-l">${t}</div>`;
+    const genCorps = D.mother
+      ? genealogieNaissanceHtml(ag, D.mother.eid, campagneNaissanceDepuisMere(D.mother.eid, ag.eid), 'btn-voir-mere-agnelle-fiche')
+        + (D.mereDetail ? `<div class="fbp-petit" id="fbp-mere-detail">Mère : ${esc(D.mereDetail)}</div>` : '')
+        + (D.lotMere ? `<div class="fbp-petit" id="fbp-lot-mere">Lot de reproduction de la mère : ${esc(D.lotMere.nom || libelleModeRepro(D.lotMere.mode))} (${esc(libelleModeRepro(D.lotMere.mode))})</div>` : '')
+        + (D.grandMere ? `${libGen('Grand-mère maternelle')}<div id="fbp-grand-mere">${D.grandMere.fiche ? `<button type="button" class="btn-lien" id="btn-voir-grand-mere-ag">${esc(numeroAnimal(D.grandMere.eid))}</button>` : `<strong>${esc(numeroAnimal(D.grandMere.eid))}</strong>`}${D.grandMere.info ? `<div class="fbp-petit">${esc(D.grandMere.info)}</div>` : ''}</div>` : '')
+      : (ag.pere || ag.mere) ? genealogieNaissanceHtml(ag, null, null, null) : videFichePc('Mère et père non renseignés.');
+    const genealogie = carteFichePc('Généalogie', '', genCorps + htmlLienMereAdoptive(D.lamb, 'btn-voir-mere-adoptive-agnelle-fiche'), ' id="carte-genealogie"');
+    const voirTout = o => `<button type="button" class="btn-lien fbp-voir-onglet" data-onglet="${o}">Tout voir</button>`;
+    const naissance = ag.origine === 'née' ? carteFichePc('Naissance et portée', '', `<dl class="fbp-kv">
+        <dt>Mise bas</dt><dd>${D.agMere && D.agMere.date ? formatDateFr(D.agMere.date) : (D.dateNaiss ? formatDateFr(D.dateNaiss) : '—')}</dd>
+        <dt>Mode repro</dt><dd>${D.codeNaiss ? esc(libelleModeRepro(D.codeNaiss)) + (libelleModeRepro(D.codeNaiss) !== D.codeNaiss ? ' (' + D.codeNaiss + ')' : '') : '—'}</dd>
+        <dt>Portée</dt><dd>${D.portee ? esc(D.portee) : '—'}</dd></dl>`
+        + (D.fratrie.length ? tableauFichePc('fiche-agnelle-fratrie', '<th class="l">Frère ou sœur</th><th class="l">Sexe</th><th class="l">Devenir</th>', D.fratrie.map(x => `<tr><td class="l">${esc(x.num)}</td><td class="l">${esc(x.sexe)}</td><td class="l">${esc(x.devenir)}</td></tr>`).join('')) : ''), ' id="fbp-naissance"') : '';
+    const tri = carteFichePc('Tri des agnelles', '', `<dl class="fbp-kv">${D.proposition ? `<dt>Proposition</dt><dd>${esc(D.proposition)}</dd>` : ''}<dt>Décision</dt><dd>${esc(D.decision)}</dd></dl>`, ' id="fbp-tri"');
+    const mouvements = ag.mouvements || [];
+    const ensemble = naissance + tri
+      + carteFichePc('Derniers soins', soins.length > 5 ? voirTout('sanit') : '', soins.length ? tableSoinsFichePc('fiche-agnelle-derniers-soins', soins.slice(0, 5), 'agnelle-sanitaire', false) : videFichePc('Aucun soin enregistré.'), ' id="fbp-derniers-soins"')
+      + carteFichePc('Derniers mouvements', mouvements.length > 5 ? voirTout('mouv') : '', mouvements.length ? tableMouvementsFichePc('fiche-agnelle-derniers-mouvements', mouvements.slice(-5), 'agnelle-mouvements', false) : videFichePc('Aucun mouvement enregistré.'), ' id="fbp-derniers-mouvements"');
+    const reprise = repriseViandeEnCours(ag.sanitaire);
+    const sanit = (reprise ? `<div class="msg-charte alerte" id="fbp-delai-en-cours"><b>Délai d'attente en cours</b><span>Viande : reprise le ${formatDateFr(reprise)}</span></div>` : '')
+      + carteFichePc('Carnet sanitaire', '<button type="button" class="btn btn-secondary fbp-btn fbp-add-soin">Ajouter un soin</button>', soins.length ? tableSoinsFichePc('fiche-agnelle-soins', soins, 'agnelle-sanitaire', true) + '<p class="fbp-note-bas">Reprise = date du soin + délai + 1 jour.</p>' : videFichePc('Aucun soin enregistré.'), ' id="fbp-soins"');
+    const mouv = carteFichePc('Mouvements', '<button type="button" class="btn btn-secondary fbp-btn fbp-add-mouvement">Nouveau mouvement</button>', mouvements.length ? tableMouvementsFichePc('fiche-agnelle-mouvements', mouvements, 'agnelle-mouvements', true) : videFichePc('Aucun mouvement enregistré.'), ' id="fbp-mouvements"');
+    app.innerHTML = `<div class="fbp" id="fiche-agnelle-pc">${filFichePcHtml('Agnelles', depuisListe, navFicheAgnelle, ag.id, 'n°' + numeroVisuel(ag.eid))}${bandeau}
+      <div class="fbp-tuiles fbp-tuiles-4">${D.tuiles.map(([ton, l, v]) => pcKpi(l, esc(v), '', ton)).join('')}</div>
+      <div class="fbp-corps"><aside class="fbp-gauche">${identite}${genealogie}${notesFichePcHtml(ag.notes, 'agnelle-notes', 'btn-add-note-agnelle')}</aside>
+      <div class="fbp-droite">${ongletsFicheSimplePcHtml(onglet)}<div class="fbp-contenu" data-onglet="${onglet}">${{ ensemble, sanit, mouv }[onglet]}</div></div></div></div>`;
+    brancherFichePc({ id: ag.id, ids: depuisListe ? navFicheAgnelle : null, existe: x => (DB.agnelles || []).some(a => a.id === x), idPdf: 'btn-fiche-agnelle-pdf',
+      changerOnglet: o => { ficheAgnelleTab = o; }, redessiner: () => render('agnelle-detail'),
+      ouvrir: cible => { currentAgnelleId = cible; ficheAgnelleTabId = cible; render('agnelle-detail'); }, exporterPdf: () => exportFicheAgnellePdf(ag) });
+    document.querySelectorAll('.fbp-add-soin').forEach(b => { b.onclick = () => { carnetSanitaireEtat = carnetEtatInitial({ preselectEid: ag.eid }); render('sanitaire'); }; });
+    document.querySelectorAll('.fbp-add-mouvement').forEach(b => { b.onclick = () => { editAgnelleContext = null; render('add-mouvement-agnelle'); }; });
+    document.querySelectorAll('.fbp-mod-numeros-ag').forEach(b => { b.onclick = () => openCorrigerNumerosTravailSieolSheet(ag, () => render('agnelle-detail')); });
+    const gm = document.getElementById('btn-voir-grand-mere-ag');
+    if (gm && D.grandMere && D.grandMere.fiche) gm.onclick = () => { detailOrigin = 'agnelle-detail'; previousDetailId = null; render('detail', D.grandMere.fiche.id); };
+  } else {
+  app.innerHTML = `
     ${ficheAgnelleTabsHtml(ficheAgnelleTab, notes.length)}
     ${ficheAgnelleTabContent[ficheAgnelleTab] || identTabHtml}
   `;
+  }
   activateSwipes(app);
   document.querySelectorAll('.fiche-tab-btn').forEach(btn => {
     if (btn.disabled) return;
@@ -21665,7 +21900,7 @@ function renderBeliers() {
   pageTitle.textContent = 'Béliers (' + actifs.length + ')';
   // Onglets « Actifs | Sortis » : Actifs = les seuls béliers actifs ; Sortis = sortis pendant la campagne en cours (renderOngletSorties)
   const ongletsHtml = ongletsListeAnimauxHtml('beliers', actifs.length, animauxSortisCampagne('beliers').length);
-  const ouvrirFicheBelier = (belier) => { currentBelierId = belier.id; belierDetailOrigin = 'beliers'; render('belier-detail'); };
+  const ouvrirFicheBelier = (belier, liste) => { currentBelierId = belier.id; belierDetailOrigin = 'beliers'; retenirNavFiche('belier', liste); render('belier-detail'); };
   if (ongletListeAnimaux.beliers === 'sortis') {
     app.innerHTML = ongletsHtml;
     brancherOngletsListeAnimaux('beliers', 'beliers');
@@ -21729,12 +21964,13 @@ function renderBeliers() {
     onFound: (belier) => {
       currentBelierId = belier.id;
       belierDetailOrigin = 'beliers';
+      retenirNavFiche('belier', sortedBeliers);
       render('belier-detail');
     }
   });
 
   document.querySelectorAll('.sheep-item, .al-ligne').forEach(el => {
-    el.onclick = () => { currentBelierId = el.dataset.id; belierDetailOrigin = 'beliers'; render('belier-detail'); };
+    el.onclick = () => { currentBelierId = el.dataset.id; belierDetailOrigin = 'beliers'; retenirNavFiche('belier', sortedBeliers); render('belier-detail'); };
   });
   document.getElementById('btn-add-belier').onclick = () => render('add-belier');
 }
@@ -21860,27 +22096,8 @@ function renderBelierDetail() {
     ? `<div style="background:var(--ch-onglets);color:var(--text-muted);padding:8px 12px;border-radius:var(--radius);font-size:13px;margin-bottom:14px;">Statut actuel : <strong>${libelleStatutBrebis(belier)}</strong></div>`
     : '';
 
-  // Desktop : même bandeau d'identité fixe + grille de cartes que la fiche
-  // brebis. Depuis le chantier "Harmonisation des fiches", le bélier a
-  // aussi ses propres onglets (voir FICHE_BELIER_TABS ci-dessus) -- la
-  // décision antérieure de ne pas en mettre ("pas assez de catégories")
-  // est explicitement révisée pour harmoniser les 4 fiches. Contenu de
-  // chaque carte rigoureusement identique au mobile, seule la mise en page
-  // change (bandeau vert/sidebar non touchés). statutBadge déplacé dans le
-  // bandeau pour éviter le doublon, comme sur la fiche brebis.
+  // PC : fiche à part plus bas (gabarit de la fiche brebis PC) ; les onglets ci-dessous sont ceux du mobile, inchangés.
   const desktop = isDesktopMode();
-  const desktopHeaderHtml = !desktop ? '' : `
-    <div class="card fiche-desktop-header">
-      ${iconCircle(ICON_RAM, 'indigo', 'lg')}
-      <div style="flex:1;min-width:0;">
-        <div class="fiche-desktop-name"><span style="font-weight:500;font-size:13px;color:var(--text-muted);">EID ${belier.eid}</span></div>
-        <div class="fiche-desktop-badges">
-          ${(belier.statut && belier.statut !== 'actif') ? `<span class="badge badge-muted">${libelleStatutBrebis(belier)}</span>` : ''}
-          <span class="badge badge-muted">${age(belier.eid)} an(s) (${anneeNaissance(belier.eid)})</span>
-        </div>
-      </div>
-    </div>
-  `;
   const identTabHtml = `
     <div class="card">
       ${sectionHeaderHtml(ICON_RAM, 'gray', 'Identité')}
@@ -21932,14 +22149,59 @@ function renderBelierDetail() {
   `;
   const ficheBelierTabContent = { ident: identTabHtml, sanit: sanitTabHtml, mouv: mouvTabHtml, notes: notesTabHtml };
 
-  app.innerHTML = desktop ? `
-    ${desktopHeaderHtml}
-    <div class="fiche-tabs-desktop-wrap">${ficheBelierTabsHtml(ficheBelierTab, notes.length)}</div>
-    <div class="fiche-desktop-grid">${ficheBelierTabContent[ficheBelierTab] || identTabHtml}</div>
-  ` : `
+  // Fiche PC (refonte, gabarit de la fiche brebis) : fil, bandeau, tuiles, colonne gauche (Identité, Généalogie si elle existe, Notes), onglets
+  // Vue d'ensemble · Sanitaire · Mouvements. Le mobile ne passe jamais ici.
+  if (desktop) {
+    const D = ficheBelierDonnees(belier), onglet = ongletFicheSimplePc(ficheBelierTab), esc = echapperHtml;
+    const depuisListe = belierDetailOrigin === 'beliers';
+    const soins = soinsFichePc(belier.sanitaire);
+    const menuHtml = `<div class="fbp-menu" id="fbp-menu" hidden>
+        <button type="button" class="btn btn-secondary" id="btn-modifier-numero-travail-sieol-belier">${belier.numeroTravailSieol ? 'Modifier le n° de travail' : 'Ajouter le n° de travail'}</button>
+        ${belierSansHistorique(belier) ? `<button type="button" class="btn btn-secondary" id="btn-corriger-eid-belier">Corriger l'EID</button>` : `<div class="fbp-menu-info">Modification de l'EID impossible : cet animal a déjà un historique enregistré.</div>`}
+        ${infosBloquantSuppression(belier).length ? suppressionImpossibleHtml(belier, 'ce bélier') : '<button type="button" class="btn btn-secondary btn-supprimer" id="btn-delete-belier">Supprimer ce bélier</button>'}
+      </div>`;
+    const bandeau = `<div class="card fbp-bandeau">
+      <div class="fbp-id">${iconCircle(ICON_RAM, 'indigo', 'lg')}<div style="min-width:0;">
+        <div class="fbp-eid fiche-desktop-name">EID ${esc(belier.eid || '—')}</div>
+        <div class="fbp-sous">${[D.naissance, texteAgeAnimal(belier.eid)].filter(x => x && x !== '—').join(' · ')}</div>
+        <div class="fbp-pastilles">${pastilleFichePc(D.statut[0], D.statut[1])}${D.orig === 'achat' ? pastilleFichePc('Acheté', 'gris') : D.orig === 'ici' ? pastilleFichePc('Né ici', 'gris') : ''}</div>
+      </div></div>
+      <div class="fbp-actions">
+        <button type="button" class="btn btn-secondary" id="btn-add-sanitaire-belier">Soin</button>
+        <button type="button" class="btn btn-secondary" id="btn-add-mouvement-belier">Mouvement</button>
+        <button type="button" class="btn btn-secondary" id="btn-add-note-belier">Note</button>
+        <button type="button" class="btn btn-primary" id="btn-fiche-belier-pdf">PDF fiche</button>
+        <button type="button" class="btn btn-secondary fbp-plus" id="fbp-menu-btn" aria-label="Autres actions" aria-haspopup="true">⋯</button>
+        ${menuHtml}
+      </div>
+    </div>`;
+    const identite = carteFichePc('Identité', `<button type="button" class="btn-lien fbp-mod-numero-belier">${belier.numeroTravailSieol ? 'Modifier' : 'Ajouter le n° de travail'}</button>`,
+      `<dl class="fbp-kv">${D.identite.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`, ' id="fbp-identite"');
+    const genealogie = (belier.pere || belier.mere) ? carteFichePc('Généalogie', '', ligneGenealogieHtml('Père', belier.pere, belier.pereLien) + ligneGenealogieHtml('Mère', belier.mere, belier.mereLien), ' id="carte-genealogie"') : '';
+    const voirTout = o => `<button type="button" class="btn-lien fbp-voir-onglet" data-onglet="${o}">Tout voir</button>`;
+    const ensemble = carteFichePc('Derniers soins', soins.length > 5 ? voirTout('sanit') : '', soins.length ? tableSoinsFichePc('fiche-belier-derniers-soins', soins.slice(0, 5), 'belier-sanitaire', false) : videFichePc('Aucun soin enregistré.'), ' id="fbp-derniers-soins"')
+      + carteFichePc('Derniers mouvements', (belier.mouvements || []).length > 5 ? voirTout('mouv') : '', (belier.mouvements || []).length ? tableMouvementsFichePc('fiche-belier-derniers-mouvements', (belier.mouvements || []).slice(-5), 'belier-mouvements', false) : videFichePc('Aucun mouvement enregistré.'), ' id="fbp-derniers-mouvements"');
+    const sanit = (D.reprise ? `<div class="msg-charte alerte" id="fbp-delai-en-cours"><b>Délai d'attente en cours</b><span>Viande : reprise le ${formatDateFr(D.reprise)}</span></div>` : '')
+      + carteFichePc('Carnet sanitaire', '<button type="button" class="btn btn-secondary fbp-btn fbp-add-soin">Ajouter un soin</button>', soins.length ? tableSoinsFichePc('fiche-belier-soins', soins, 'belier-sanitaire', true) + '<p class="fbp-note-bas">Reprise = date du soin + délai + 1 jour.</p>' : videFichePc('Aucun soin enregistré.'), ' id="fbp-soins"');
+    const mouv = carteFichePc('Mouvements', '<button type="button" class="btn btn-secondary fbp-btn fbp-add-mouvement">Nouveau mouvement</button>', (belier.mouvements || []).length ? tableMouvementsFichePc('fiche-belier-mouvements', belier.mouvements, 'belier-mouvements', true) : videFichePc('Aucun mouvement enregistré.'), ' id="fbp-mouvements"');
+    app.innerHTML = `<div class="fbp" id="fiche-belier-pc">${filFichePcHtml('Béliers', depuisListe, navFicheBelier, belier.id, numeroAnimal(belier))}${bandeau}
+      <div class="fbp-tuiles fbp-tuiles-4">${D.tuiles.map(([ton, l, v]) => pcKpi(l, esc(v), '', ton)).join('')}</div>
+      <div class="fbp-corps"><aside class="fbp-gauche">${identite}${genealogie}${notesFichePcHtml(belier.notes, 'belier-notes', 'fbp-add-note-belier')}</aside>
+      <div class="fbp-droite">${ongletsFicheSimplePcHtml(onglet)}<div class="fbp-contenu" data-onglet="${onglet}">${{ ensemble, sanit, mouv }[onglet]}</div></div></div></div>`;
+    brancherFichePc({ id: belier.id, ids: depuisListe ? navFicheBelier : null, existe: x => (DB.beliers || []).some(b => b.id === x), idPdf: 'btn-fiche-belier-pdf',
+      changerOnglet: o => { ficheBelierTab = o; }, redessiner: () => render('belier-detail'),
+      ouvrir: cible => { currentBelierId = cible; ficheBelierTabId = cible; render('belier-detail'); }, exporterPdf: () => exportFicheBelierPdf(belier) });
+    document.querySelectorAll('.fbp-add-soin').forEach(b => { b.onclick = () => { carnetSanitaireEtat = carnetEtatInitial({ preselectEid: belier.eid }); render('sanitaire'); }; });
+    document.querySelectorAll('.fbp-add-mouvement').forEach(b => { b.onclick = () => { editBelierContext = null; render('add-mouvement-belier'); }; });
+    const ajoutNote = document.getElementById('fbp-add-note-belier');
+    if (ajoutNote) ajoutNote.onclick = () => { editBelierContext = null; render('add-note-belier'); };
+    document.querySelectorAll('.fbp-mod-numero-belier').forEach(b => { b.onclick = () => openCorrigerNumeroTravailSieolBelierSheet(belier, () => render('belier-detail')); });
+  } else {
+  app.innerHTML = `
     ${ficheBelierTabsHtml(ficheBelierTab, notes.length)}
     ${ficheBelierTabContent[ficheBelierTab] || identTabHtml}
   `;
+  }
   document.querySelectorAll('.fiche-tab-btn').forEach(btn => {
     if (btn.disabled) return;
     btn.onclick = () => { ficheBelierTab = btn.dataset.tab; render('belier-detail'); };
@@ -37799,7 +38061,7 @@ async function lancerExportReel(lancer, tri) {
   try { await Promise.race([Promise.all([Promise.resolve().then(lancer), fin]), new Promise(r => setTimeout(r, 10000))]); }
   finally { triExportActif = null; triExportEnCours = false; triExportFin = null; }
 }
-const EXPORTS_SANS_TRI = new Set(['btn-fiche-brebis-pdf', 'btn-export-registre', 'btn-export-registre-pdf', 'btn-export-declaration-pdf', 'btn-export-calendrier-pdf', 'btn-export-tank-xlsx',
+const EXPORTS_SANS_TRI = new Set(['btn-fiche-brebis-pdf', 'btn-fiche-belier-pdf', 'btn-fiche-agnelle-pdf', 'btn-export-registre', 'btn-export-registre-pdf', 'btn-export-declaration-pdf', 'btn-export-calendrier-pdf', 'btn-export-tank-xlsx',
   'btn-export-qualite-xlsx', 'btn-rapport-qualite', 'btn-export-rapport-campagne-pdf']);
 // Valeur d'une case pour le tri : vide (toujours en dernier), date, nombre ou texte
 function valeurTriExport(v) {
