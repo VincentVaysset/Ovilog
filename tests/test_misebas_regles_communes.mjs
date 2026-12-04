@@ -52,7 +52,7 @@ const b1 = await ev(() => {
   return { sans: sans.erreur, nosexe: nosexe.erreur, dbl: dbl.erreur, pris: pris.erreur, adoptVendue: adoptVendue.erreur, adoptInconnue: adoptInconnue.erreur, ok };
 });
 check(/au moins un agneau/.test(b1.sans), 'au moins un agneau'); check(/sexe de chaque agneau/.test(b1.nosexe), 'sexe obligatoire');
-check(/même EID/.test(b1.dbl), 'doublon d\'EID dans la portée'); check(!!b1.pris, 'EID déjà utilisé par une brebis : refusé : ' + b1.pris);
+check(/même n°/.test(b1.dbl), 'doublon d\'EID dans la portée'); check(!!b1.pris, 'EID déjà utilisé par une brebis : refusé : ' + b1.pris);
 check(/Aucune brebis active/.test(b1.adoptVendue), 'adoption vers une brebis non active refusée : ' + b1.adoptVendue); check(/Aucune brebis active/.test(b1.adoptInconnue), 'adoption vers une brebis inconnue refusée');
 const ag = b1.ok.agnelage; check(!!ag && !b1.ok.erreur, 'portée valide acceptée : ' + b1.ok.erreur);
 eq(ag.lambs.map(l => l.sexe), ['Mâle', 'Mort-né', 'Mort-né', 'Femelle'], 'sexes');

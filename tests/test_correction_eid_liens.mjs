@@ -1,6 +1,6 @@
 /* Correction d'un EID (fiche brebis, mobile et PC) : la fenêtre liste TOUS les endroits qui citent cet EID (lots, évènements de lots, mère
    adoptive d'un agneau, registre d'élevage, traitements collectifs…), sous l'une ou l'autre forme (11 / 15 chiffres), et les met à jour en UN
-   geste, sans confirm() ; nouvel EID normalisé sur 15 chiffres ; EID déjà porté sous l'autre forme = refusé ; bandeau « EID corrigé · Annuler »
+   geste, sans confirm() ; nouvel EID normalisé sur 15 chiffres ; EID déjà porté sous l'autre forme = refusé ; bandeau « N° officiel corrigé · Annuler »
    = toutes les valeurs exactes d'avant. saveData REMPLACÉ ; jeu synthétique (indicatif 000045). */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
@@ -28,7 +28,7 @@ for (const bureau of [false, true]) {
     window.__avant = JSON.stringify(DB);
     currentSheepId = 'a'; ficheBrebisTabSheepId = 'a'; ficheBrebisTab = 'ident'; render('detail', 'a');
   });
-  if (bureau) await p.click('#fbp-menu-btn');   // PC : « Corriger l'EID » est dans le menu ⋯ du bandeau
+  if (bureau) await p.click('#fbp-menu-btn');   // PC : « Corriger le n° officiel » est dans le menu ⋯ du bandeau
   await p.click('#btn-corriger-eid');
   // EID déjà porté sous l'autre forme : refusé
   await p.fill('#ce-eid', '00004551003');
@@ -41,7 +41,7 @@ for (const bureau of [false, true]) {
   eq(await p.evaluate(() => [DB.brebis[0].eid, DB.lots[0].membres, DB.brebis[1].agnelages[0].lambs[0].adoptiveEid, Object.keys(DB.registre.brebis), DB.traitementsCollectifs[0].membres.map(m => m.eid)]),
     ['250000004551009', ['250000004551009', '250000004551002'], '250000004551009', ['250000004551009'], ['250000004551009', '250000004551003']], nom + ' : EID normalisé sur 15 chiffres, tous les liens mis à jour ensemble');
   check(!(await p.$('.sheet-overlay')), nom + ' : fenêtre fermée');
-  check(/EID corrigé/.test(await p.textContent('.ce-snack')), nom + ' : bandeau « EID corrigé · Annuler »');
+  check(/N° officiel corrigé/.test(await p.textContent('.ce-snack')), nom + ' : bandeau « N° officiel corrigé · Annuler »');
   await p.click('#ce-snack-annuler');
   eq(await p.evaluate(() => JSON.stringify(DB) === window.__avant), true, nom + ' : « Annuler » = base exacte d\'avant (EID avec espaces, 11 chiffres de la mère adoptive, clé du registre)');
   console.log('OK ' + nom + ' : liens listés, mis à jour ensemble, conflit sous l\'autre forme refusé, Annuler exact.');

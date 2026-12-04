@@ -72,7 +72,7 @@ check(/déjà|utilisé/i.test(await page.evaluate(() => document.querySelector('
 await page.click('#btn-valider-misebas');
 check(/déjà|utilisé/i.test(await page.evaluate(() => document.getElementById('err').textContent)) && (await ag(101)).length === 0, 'EID déjà utilisé : refusé à l\'enregistrement');
 await page.fill('.eid-input-rapide[data-id="1"]', L_(1));
-eq(await page.evaluate(() => document.querySelector('[data-pastille="1"]').textContent), 'EID bippé', 'pastille « EID bippé » quand l\'EID est saisi ou scanné');
+eq(await page.evaluate(() => document.querySelector('[data-pastille="1"]').textContent), 'N° bippé', 'pastille « N° bippé » quand l\'EID est saisi ou scanné');
 await page.check('.adopt-check-rapide[data-id="1"]');
 await page.fill('.adopt-eid-rapide[data-id="1"]', E_(400));
 await page.click('#btn-valider-misebas');

@@ -20,7 +20,7 @@ const AUTEURS_PERMIS = ['Ovilog', 'openpyxl'];
 const placeholders = [...source.matchAll(/placeholder="([^"]*)"/g)].map(m => m[1]);
 check(!placeholders.some(p => /\b(?!00)\d{6}\b/.test(p.replace(/^ex: 250043$/, '')  /* n° long SIEOL, pas un indicatif */)), 'aucun exemple de saisie ne porte un indicatif réel (hors 00…) : ' + placeholders.filter(p => /\d{6}/.test(p)).join(' | '));
 check(!/\(ex ?: ?(?!00)\d{6}\)/.test(source), 'aucun texte d\'aide ne cite un indicatif réel (hors 00…) comme exemple');
-check(placeholders.filter(p => p === 'ex: 250 000000 000000').length === 4, 'les 4 champs d\'EID montrent l\'exemple neutre « ex: 250 000000 000000 »');
+check(placeholders.filter(p => p === 'ex : FR 000000 00000').length === 4, 'les 4 champs de n° officiel montrent l\'exemple neutre « ex : FR 000000 00000 »');
 
 // ---- 2. modèles Excel : contenu (chaînes + métadonnées) lu avec python (zip) sur les copies de tests
 const lecture = fichier => JSON.parse(execFileSync('python3', ['-I', '-c', `

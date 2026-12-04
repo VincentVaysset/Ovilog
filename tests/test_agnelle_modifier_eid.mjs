@@ -40,7 +40,7 @@ for (const pc of [false, true]) {
     o.apresModifier = { eid: a.eid, date: a.dateEntree, pere: a.pere, lot: DB.lots[0].membres.slice() };
     // 2) Boutons « Corriger l'EID » selon l'agnelle
     const corriger = id => { currentAgnelleId = id; ficheAgnelleTab = 'ident'; ficheAgnelleTabId = id; agnelleDetailOrigin = 'agnelles-inventaire'; render('agnelle-detail');
-      return { bouton: !!document.getElementById('btn-corriger-eid-agnelle'), impossible: /Modification de l'EID impossible/.test(document.getElementById('app').innerHTML) }; };
+      return { bouton: !!document.getElementById('btn-corriger-eid-agnelle'), impossible: /Modification du n° officiel impossible/.test(document.getElementById('app').innerHTML) }; };
     o.gA = corriger('gA'); o.gS = corriger('gS'); o.gN = corriger('gN');
     // 3) Corriger l'EID de gA : fiche ET lot mis à jour, Annuler remet tout
     corriger('gA');
@@ -55,12 +55,12 @@ for (const pc of [false, true]) {
     return o;
   }, { E1, E2, E3, NEUF });
   check(!r.champEidModifiable, nom + ' : « Modifier l\'agnelle » ne propose plus de champ EID');
-  check(r.eidAffiche.includes(E1), nom + ' : EID affiché en lecture seule : ' + r.eidAffiche);
+  check(r.eidAffiche.includes('FR 000456 61001'), nom + ' : n° officiel affiché en lecture seule : ' + r.eidAffiche);
   check(r.apresModifier.eid === E1, nom + ' : « Modifier l\'agnelle » n\'a pas changé l\'EID : ' + r.apresModifier.eid);
   check(r.apresModifier.date === '2026-06-15' && r.apresModifier.pere === 'Bélier X', nom + ' : date et père enregistrés : ' + JSON.stringify(r.apresModifier));
   check(JSON.stringify(r.apresModifier.lot) === JSON.stringify([E1, E2]), nom + ' : lot inchangé');
   check(r.gA.bouton && !r.gA.impossible, nom + ' : agnelle achetée sans historique : « Corriger l\'EID » proposé');
-  check(!r.gS.bouton && r.gS.impossible, nom + ' : agnelle achetée avec un soin : ligne « Modification de l\'EID impossible »');
+  check(!r.gS.bouton && r.gS.impossible, nom + ' : agnelle achetée avec un soin : ligne « Modification du n° officiel impossible »');
   check(!r.gN.bouton && !r.gN.impossible, nom + ' : agnelle née ici : rien (EID lié à sa mise bas)');
   check(r.apresCorriger && r.apresCorriger.eid === NEUF && JSON.stringify(r.apresCorriger.lot) === JSON.stringify([NEUF, E2]), nom + ' : « Corriger l\'EID » change la fiche et le lot : ' + JSON.stringify(r.apresCorriger));
   check(r.apresAnnuler.eid === E1 && JSON.stringify(r.apresAnnuler.lot) === JSON.stringify([E1, E2]), nom + ' : Annuler remet l\'EID et le lot : ' + JSON.stringify(r.apresAnnuler));

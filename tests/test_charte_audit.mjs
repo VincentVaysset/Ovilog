@@ -90,7 +90,7 @@ console.log('C OK');
   for (const [nom, code, lib] of ECR) {
     await ecran(pc, code);
     const t = await pc.evaluate(() => document.getElementById('app').innerText + ' ' + [...document.querySelectorAll('#app input')].map(i => i.placeholder).join(' '));
-    check(!/scann|\bbip|bipé|bipage/i.test(t) && t.includes(lib) && t.includes('Saisir un n° / EID'), 'D. ' + nom + ' (PC) : « ' + lib + ' », « Saisir un n° / EID », aucun scan ni bip : ' + t.slice(0, 200));
+    check(!/scann|\bbip|bipé|bipage/i.test(t) && t.includes(lib) && t.includes('Saisir un n°'), 'D. ' + nom + ' (PC) : « ' + lib + ' », « Saisir un n° », aucun scan ni bip : ' + t.slice(0, 200));
     await ecran(mob, code);
     check(/Scanner/.test(await mob.evaluate(() => document.getElementById('app').innerText)), 'D. ' + nom + ' (mobile) : « Scanner… » conservé');
   }
@@ -198,7 +198,7 @@ console.log('I OK');
   }
   for (const [code, nom] of [["render('detail')", 'Brebis n°'], ["render('belier-detail')", 'Bélier n°'], ["render('agnelle-detail')", 'Agnelle n°']]) {
     await ecran(pc, code); const t = await titresVisibles();
-    check(t.length === 1 && /^EID \d+/.test(t[0]) && !t[0].includes(nom), 'K. fiche ' + nom + ' (PC) : la carte garde l\'EID sans répéter le nom du bandeau : ' + JSON.stringify(t));
+    check(t.length === 1 && /^(FR \d{6} \d{5}|\d{11,16})$/.test(t[0]) && !t[0].includes(nom), 'K. fiche ' + nom + ' (PC) : la carte garde le n° officiel sans répéter le nom du bandeau : ' + JSON.stringify(t));
   }
 }
 console.log('K OK');

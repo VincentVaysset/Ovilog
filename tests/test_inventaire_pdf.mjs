@@ -23,7 +23,7 @@ async function ouvrir(bureau) {
   await page.evaluate(() => {
     window.__saves = 0; DB = migrateData({}); saveData = function () { window.__saves++; return true; };
     DB.campagneDebut = 2026; DB.campagneInitialisee = true; DB.exploitation = Object.assign(DB.exploitation || {}, { nom: 'Ferme du Test' });
-    const b = (n, extra) => Object.assign({ id: 'b' + n, eid: '25000001210' + String(10000 + n), statut: 'active', mouvements: [], sanitaire: [], echographies: [], notes: [], agnelages: [], createdAt: 1,
+    const b = (n, extra) => Object.assign({ id: 'b' + n, eid: '2500001210' + String(10000 + n), statut: 'active', mouvements: [], sanitaire: [], echographies: [], notes: [], agnelages: [], createdAt: 1,
       numeroCourtTravailSieol: String(n), numeroLongTravailSieol: '02' + String(1000 + n) }, extra || {});
     DB.brebis = Array.from({ length: 75 }, (_, i) => b(i + 1, i === 0 ? { agnelages: [{ date: '2026-02-01', lambs: [{ eid: '250000012100099001', sexe: 'Mâle', mouvements: [] }, { eid: '250000012100099002', sexe: 'Femelle', mouvements: [] }] }] } : {}));
     DB.agnelles = [{ id: 'a1', eid: '250000012100010001', statut: 'active' }, { id: 'a2', eid: '250000012100010002', statut: 'active' }, { id: 'a3', eid: '250000012100010003', statut: 'active' }];
@@ -74,9 +74,9 @@ const sorties = { PC: {}, mobile: {} };
 for (const [nom, page] of [['PC', pc], ['mobile', mob]]) {
   for (const [onglet, titre, pied, entetes] of [
     ['brebis', 'Brebis', 'brebis', ['N° de travail', 'N° de travail complet', 'N° officiel']],
-    ['agnelles', 'Agnelles', 'agnelles', ["N° d'ordre", 'N° officiel', 'EID complet']],
+    ['agnelles', 'Agnelles', 'agnelles', ["N° d'ordre", 'N° officiel']],
     ['beliers', 'Béliers', 'béliers', ['N° de travail', 'N° officiel']],
-    ['agneaux', 'Agneaux', 'agneaux', ["N° d'ordre", 'N° officiel', 'EID complet']]]) {
+    ['agneaux', 'Agneaux', 'agneaux', ["N° d'ordre", 'N° officiel']]]) {
     const s = await exporter(page, onglet);
     sorties[nom][onglet] = s;
     check(s.nom === 'inventaire_' + (onglet) + '_2026-10-09.pdf' && s.mime === 'application/pdf', nom + ' : nom de fichier ' + s.nom);
@@ -108,7 +108,7 @@ for (const [nom, page] of [['PC', pc], ['mobile', mob]]) {
   const tb = pb.texte.map(norm);
   check(tb[1].includes('Inventaire · Brebis (suite)') && tb[1].includes('N° de travail') && new RegExp('Page 2/' + pb.pages).test(tb[1]), nom + ' : page 2 : suite, en-tête du tableau répété, numérotation');
   check(pb.couleurs[1].vert_entete > 100, nom + ' : en-tête vert répété sur la page 2');
-  const tousNumeros = [...norm(pb.texte.join(' ')).matchAll(/\b001210100(\d\d)\b/g)].map(m => m[1]);
+  const tousNumeros = [...norm(pb.texte.join(' ')).matchAll(/FR 001210 100(\d\d)\b/g)].map(m => m[1]);
   check(new Set(tousNumeros).size === 75 && tousNumeros.length === 75, nom + ' : les 75 brebis sont dans le PDF, une fois chacune (' + tousNumeros.length + ')');
   // ---- liste filtrée : seulement les lignes affichées, mention de la recherche
   const sf = await exporter(page, 'brebis', '0 2 1 0 3');

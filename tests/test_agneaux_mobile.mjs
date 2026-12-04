@@ -47,7 +47,7 @@ const m = await ouvrir(false);
 await m.evaluate(() => { agneauxMobileTab = 'attente'; render('agneaux'); });
 eq(await onglets(m), ['En attente (2)*', 'Vendus (1)', 'Morts (2)'], 'segmenté avec effectifs, « En attente » actif');
 eq(await m.evaluate(() => pageTitle.textContent), 'Agneaux (5)', 'titre inchangé');
-check(await m.evaluate(() => !!document.querySelector('.al-scan #scan-open-agneau') && !!document.getElementById('scan-open-agneau-err') && document.getElementById('scan-open-agneau').placeholder === "Scanner ou saisir l'EID"), 'champ de scan nu, ids et texte conservés');
+check(await m.evaluate(() => !!document.querySelector('.al-scan #scan-open-agneau') && !!document.getElementById('scan-open-agneau-err') && document.getElementById('scan-open-agneau').placeholder === "Scanner ou saisir le n°"), 'champ de scan nu, ids et texte conservés');
 eq(await nums(m), ['n°00801', 'n°00802'], 'agneaux en attente');
 const c1 = await m.evaluate(() => {
   const cartes = [...document.querySelectorAll('.ag-carte')];

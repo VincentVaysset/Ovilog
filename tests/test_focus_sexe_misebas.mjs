@@ -48,7 +48,7 @@ const f1 = await page.evaluate(() => ({
   blocage: !!document.getElementById('mb-blocage')
 }));
 eq(f1.agneau, L_(1), "bip direct : la case de l'agneau reçoit l'EID sans tap préalable");
-eq(f1.pastille, 'EID bippé', "bip direct : pastille « EID bippé »");
+eq(f1.pastille, 'N° bippé', "bip direct : pastille « N° bippé »");
 eq([f1.scan, f1.form, f1.confirmation, f1.inconnue, f1.blocage], ['', true, false, false, false], "bip direct : aucune nouvelle recherche de brebis (formulaire en cours conservé)");
 // ---- correction du sexe : le curseur revient dans la case, l'EID se re-bippe et reste cohérent
 await page.click('.sexe-opt-rapide[data-id="0"][data-val="Femelle"]');

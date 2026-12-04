@@ -6,7 +6,7 @@ import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
-const ATTENDU = ['n°00045671024', 'Mort-né', 'À boucler', 'Mort avant bouclage · 10\/11\/2026'];
+const ATTENDU = ['FR 000456 71024', 'Mort-né', 'À boucler', 'Mort avant bouclage · 10\/11\/2026'];
 for (const bureau of [true, false]) {
   const nom = bureau ? 'PC' : 'mobile';
   const p = await (await browser.newContext(bureau ? { viewport: { width: 1400, height: 1000 } } : { viewport: { width: 390, height: 844 } })).newPage();

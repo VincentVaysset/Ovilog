@@ -47,7 +47,7 @@ const b1 = await page.evaluate(() => ({
   blocage: !!document.getElementById('mb-blocage')
 }));
 eq(b1.agneau, L_(1), 'bip de l\'agneau : sa case reçoit l\'EID');
-eq(b1.pastille, 'EID bippé', 'bip de l\'agneau : pastille « EID bippé »');
+eq(b1.pastille, 'N° bippé', 'bip de l\'agneau : pastille « N° bippé »');
 eq([b1.scan, b1.form, b1.confirmation, b1.inconnue, b1.blocage], ['', true, false, false, false], 'bip de l\'agneau : AUCUNE nouvelle recherche de brebis (champ de scan vidé et non repris, formulaire en cours conservé)');
 // ---- mère adoptive : le bip arrive dans sa case aussi
 await page.check('.adopt-check-rapide[data-id="0"]');

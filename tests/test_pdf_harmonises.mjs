@@ -13,6 +13,9 @@ const ref = JSON.parse(readFileSync(new URL('./ref/pdf_avant.json', import.meta.
 // PDF déjà migrés vers la charte : paysage ou portrait, et mots que la charte AJOUTE (logo, édition, tuiles, pied de page) en plus du contenu d'origine
 const MOTS_PIED_DISPARUS = ['export', 'généré', 'automatiquement'];   // ancien pied « Ovilog — export généré automatiquement », remplacé par le pied unique « Ovilog — [export] · [campagne] »
 const COMMUNS = ['OVILOG', 'Ovilog', 'Édité', 'le', '·', '—', /^\d\d\/\d\d\/\d{4}$/, /^[\d.,]+$/, /^\d+\/\d+$/, 'Page', 'Campagne', 'Année']   // + pied de page unique « Ovilog — [export] · Campagne X »;
+// Chantier « N° officiel » : « n°00012100017 » (registre) devient « FR 000121 00017 » ; « déduite de l'EID » devient « déduite du n° officiel »
+const NUMERO_OFFICIEL_ANCIENS = [/^n°\d{11}$/, /l'EID/];
+const NUMERO_OFFICIEL_NOUVEAUX = ['FR', 'du', 'n°', 'officiel', 'officiel)', 'officiel).', 'le'];
 const MIGRES = {
   registre_agnelage: { paysage: true, ajouts: ['Registre', "d'élevage", 'Agnelage', 'Agneaux', 'enregistrés', 'Mâles', 'Femelles', 'Morts-nés'] },
   registre_mouvements: { paysage: true, ajouts: ['Registre', "d'élevage", 'Mouvements', 'Animaux', 'au', 'registre', 'Actifs', 'Entrées', 'Sorties', 'Achat', 'Autre', 'entrée', 'Naissance', '·', 'mâle', 'femelle'], ignorer: ['Entrée', 'Morte', 'Vendu', 'Naissance', 'Achat'] },   // un seul nom par événement (Achat, Naissance · mâle…) : affichage voulu
@@ -29,7 +32,7 @@ const MIGRES = {
     'de', 'par', 'mois', 'Tank', 'octobre', 'septembre', 'en', 'milliers', 'litres', 'Oct', 'Nov', 'Déc', 'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun', 'Jul', 'Aoû', 'Sep', 'Bilan', 'lactation', 'présentes,', 'moyenne', 'mensuelle', 'Effectif', 'au', 'premier', 'jour', 'chaque', 'trait', 'pointillé', '='], ignorer: ['Ovilog', '—', '·'] },   // « Ovilog — » devant le titre et « · » entre exploitation et campagne : remplacés par le logo OVILOG et la mise en page de l'en-tête
   bilan_age: { paysage: false, ajouts: ['Bilan', 'de', 'reproduction', 'troupeau', 'Brebis', 'présentes', 'Mises', 'bas', 'Campagne', 'DÉTAIL', 'PAR', 'MILLÉSIME'], ignorer: ['Ovilog', '—', '·', 'édité'] },   // « Ovilog — », « · » et « édité » : repris par le logo OVILOG et l'en-tête (« Édité le »)
   bilan_complet: { paysage: false, ajouts: ['Bilan', 'de', 'reproduction', 'ANTENAISES'], ignorer: ['Ovilog', '—', '·', 'édité', 'page', 'ANTENAIS...'],   // « ANTENAIS... » : l'en-tête tronqué de la référence est désormais écrit en entier
-    tolerer: { 1: 1, 2: 3, '/': 2, campagne: 2, bilan: 2 } },   // « Ovilog — », « · », « édité le » et « page i / N » : repris par le logo, l'en-tête et le pied « Page i/N » de la charte
+    tolerer: { de: 1, 1: 1, 2: 3, '/': 2, campagne: 2, bilan: 2 } },   // « Ovilog — », « · », « édité le » et « page i / N » : repris par le logo, l'en-tête et le pied « Page i/N » de la charte
   lot_ia: { paysage: true, ajouts: ['Lot', 'de', 'reproduction', 'IA', 'Éponge', 'Effectif', 'du', 'lot', 'Mises', 'bas', 'Fertilité', 'Prolificité', '%'], ignorer: ['Ovilog', '—', '·', 'édité'] },   // « Ovilog — », « · » et « édité le » : repris par le logo OVILOG et l'en-tête
   lot_eponge: { paysage: true,   // même orientation que le lot IA (lot 3)
   ajouts: ['Lot', 'de', 'reproduction', 'IA', 'Éponge', 'Effectif', 'du', 'lot', 'Mises', 'bas', 'Fertilité', 'Prolificité', '%'], ignorer: ['Ovilog', '—', '·', 'édité'] },
@@ -53,10 +56,10 @@ for (const [nom, att] of Object.entries(MIGRES)) {
   const [bp, bm] = [await octets(pc, nom), await octets(mob, nom)];
   check(bp === bm, nom + ' : même PDF sur PC et sur mobile (octets identiques)');
   const r = lirePdfMots(Buffer.from(bp, 'base64'), 'h_' + nom);
-  const e = ecartMots(ref[nom].mots.filter(w => !(att.ignorer || []).includes(w) && !MOTS_PIED_DISPARUS.includes(w)), r.mots.filter(w => !MOTS_PIED_DISPARUS.includes(w)));
+  const e = ecartMots(ref[nom].mots.filter(w => !(att.ignorer || []).includes(w) && !NUMERO_OFFICIEL_ANCIENS.some(x => x.test(w)) && !MOTS_PIED_DISPARUS.includes(w)), r.mots.filter(w => !MOTS_PIED_DISPARUS.includes(w)));
   Object.keys(att.tolerer || {}).forEach(w => { if (e.manquants[w] && e.manquants[w] <= att.tolerer[w]) delete e.manquants[w]; });   // chiffres du pied « page i / N » devenu « Page i/N »
   check(Object.keys(e.manquants).length === 0, nom + ' : contenu d\'origine intact, mots manquants : ' + JSON.stringify(e.manquants));
-  const autorises = COMMUNS.concat(att.ajouts);
+  const autorises = COMMUNS.concat(att.ajouts, NUMERO_OFFICIEL_NOUVEAUX);
   const inattendus = Object.keys(e.ajoutes).filter(w => !autorises.some(a => a instanceof RegExp ? a.test(w) : a === w));
   check(inattendus.length === 0, nom + ' : mots ajoutés inattendus : ' + JSON.stringify(inattendus));
   check(r.tailles[0][0] > r.tailles[0][1] === !!att.paysage, nom + ' : orientation ' + (att.paysage ? 'paysage' : 'portrait') + ' ' + JSON.stringify(r.tailles[0]));

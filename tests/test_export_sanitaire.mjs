@@ -52,12 +52,16 @@ if (process.env.OVILOG_MAJ_REF === '1' || !existsSync(REF)) {
 }
 const ref = JSON.parse(readFileSync(REF, 'utf8'));
 const N = 8;   // colonnes d'origine
+// Colonne N° : seul son FORMAT change avec le chantier « N° officiel » (« n°00012100017 » devient « FR 000121 00017 » ; un EID de forme anormale,
+// comme les 16 chiffres de ce jeu, est montré tel qu'enregistré) : elle est comparée sur les 11 chiffres du n° national, le reste à l'identique.
+const n11 = v => /\d{11}/.test(String(v).replace(/\D/g, '')) ? String(v).replace(/\D/g, '').slice(-11) : v;
+const sansFormatN = lignes => lignes.map((l, i) => i === 0 && l[0] === 'N°' ? l : [n11(l[0]), ...l.slice(1)]);
 
 // ================================================================ 1. colonnes existantes identiques (Excel), sans filtre et avec filtres
 for (const cas of ['sans_filtre', 'avec_filtres']) {
   const x = avant[cas + '_xlsx'], r = ref[cas + '_xlsx'];
   check(x.length === r.length && x.length > 1, cas + ' Excel : même nombre de lignes (' + x.length + ' / ' + r.length + ')');
-  check(JSON.stringify(x.map(l => l.slice(0, N))) === JSON.stringify(r), cas + ' Excel : les 8 colonnes d\'origine sont identiques, mêmes lignes dans le même ordre');
+  check(JSON.stringify(sansFormatN(x.map(l => l.slice(0, N)))) === JSON.stringify(sansFormatN(r)), cas + ' Excel : les 8 colonnes d\'origine sont identiques, mêmes lignes dans le même ordre');
   check(x.every(l => l.length === N + 6), cas + ' Excel : 6 colonnes ajoutées sur chaque ligne');
   check(JSON.stringify(x[0].slice(N)) === JSON.stringify(['Voie', 'Durée (jours)', 'Date de fin', 'Fait par', 'Reprise du lait', 'Vente / départ dès le']), cas + ' Excel : en-têtes ajoutés : ' + x[0].slice(N));
 }
@@ -68,7 +72,7 @@ for (const cas of ['sans_filtre', 'avec_filtres']) {
   const p = avant[cas + '_pdf'], r = ref[cas + '_pdf'];
   check(p.title === r.title && p.nomFichier === r.nomFichier, cas + ' PDF : titre et nom de fichier identiques : ' + p.nomFichier);
   check(JSON.stringify(p.labels.slice(0, N)) === JSON.stringify(r.labels), cas + ' PDF : en-têtes d\'origine identiques et dans le même ordre');
-  check(JSON.stringify(p.rows.map(l => l.slice(0, N))) === JSON.stringify(r.rows), cas + ' PDF : valeurs des 8 colonnes d\'origine identiques, mêmes lignes');
+  check(JSON.stringify(sansFormatN(p.rows.map(l => l.slice(0, N)))) === JSON.stringify(sansFormatN(r.rows)), cas + ' PDF : valeurs des 8 colonnes d\'origine identiques, mêmes lignes');
   check(['Date de fin', 'Voie', 'Fait par'].every(l => p.labels.includes(l)), cas + ' PDF : date de fin, voie, fait par présents : ' + p.labels.join(' | '));
 }
 console.log('OK 2 PDF : 8 colonnes d\'origine identiques (en-têtes, valeurs, lignes, titre, nom de fichier), sans filtre et avec filtres ; date de fin, voie, fait par ajoutés.');
