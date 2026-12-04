@@ -288,7 +288,7 @@ check(/Naissance en 2024 Entrée inconnue/.test(await texte(pc, '#fbp-identite')
 await fiche(pc, 'fIA');
 check(/Naissance 20\/11\/2022, sur l'exploitation/.test(await texte(pc, '#fbp-identite')) && /Mère 5001/i.test(await texte(pc, '#carte-genealogie')), 'fIA : née sur l\'exploitation (mise bas de sa mère), mère');
 await fiche(pc, 'fIA', 'mouv');
-eq((await lignes(pc, '#fbp-mouvements')).map(r => r.slice(0, 3)), [['01/09/2023', 'Passage agnelle → brebis', 'Renouvellement (agnelle devenue brebis)'], ['20/11/2022', 'Naissance', '—']], 'fIA : agnelle devenue brebis, mouvements de sa fiche');
+eq((await lignes(pc, '#fbp-mouvements')).map(r => r.slice(0, 3)), [['01/09/2023', "Passage d'agnelle à brebis", 'Renouvellement (agnelle devenue brebis)'], ['20/11/2022', 'Naissance', '—']], 'fIA : agnelle devenue brebis, mouvements de sa fiche');
 console.log('OK 9 cas : avortée, pseudogestation, vide définitive, adoptions, achetée, agnelle devenue brebis');
 
 // ---------------------------------------------------------------- 10. PDF de la fiche

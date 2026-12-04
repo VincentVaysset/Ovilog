@@ -41,7 +41,7 @@ const biper = async v => { await m.evaluate(v => { window.__bips = []; onEidScan
 const b1 = await biper(e1);
 check(b1.length === 2 && b1[0] === 1046, 'bip « trouvé » : ' + JSON.stringify(b1));
 const fiche = await m.textContent('#pt-fiche');
-check(/n°71003/.test(fiche) && /Née le 02\/11\/2026/.test(fiche) && /Mère 601 · classe 1 · lact\. .* 412 L/.test(fiche) && /Proposée à garder/.test(fiche), 'fiche courte : ' + fiche);
+check(/n°71003/.test(fiche) && /Née le 02\/11\/2026/.test(fiche) && /Mère 601 · classe 1 · lact\. .* 412,0 L/.test(fiche) && /Proposée à garder/.test(fiche), 'fiche courte : ' + fiche);
 check(await m.isVisible('.pt-garder') && await m.isVisible('.pt-ecarter'), 'deux gros boutons');
 // 4. confirmer à l'inverse : Écarter la n°71003 (proposée à garder)
 await m.click('.pt-ecarter');

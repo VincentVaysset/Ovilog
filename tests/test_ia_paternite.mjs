@@ -89,7 +89,7 @@ eq(await p.evaluate(() => DB.brebis[1].agnelages[0].lambs[0].pere), 'FR 000012 4
 
 // ================================================================ 5. généalogie : mère (classe, lactation d'avant la naissance), père (n° officiel, ISOL)
 const gen = await p.evaluate(() => { const d = document.createElement('div'); d.innerHTML = genealogieNaissanceHtml(DB.brebis[0].agnelages[0].lambs[0], E(1), 2026, null); return d.textContent.replace(/\s+/g, ' '); });
-check(/Mère\s*n°69001\s*Classe 2 · Lactation \S+ : 312 L\s*Père \(IA\)\s*FR 000012 40731\s*ISOL 98/.test(gen), 'généalogie : ' + gen);
+check(/Mère\s*n°69001\s*Classe 2 · Lactation \S+ : 312,0 L\s*Père \(IA\)\s*FR 000012 40731\s*ISOL 98/.test(gen), 'généalogie : ' + gen);
 check(await p.evaluate(() => !genealogieNaissanceHtml({ pere: 'Bélier <b>' }, null, null, null).includes('<b>')), 'père déclaré à la main : texte échappé');
 
 // ================================================================ 6. tri des agnelles PC : colonne « ISOL père » triable (onglet Écartées ; À trier = tri par critères), export

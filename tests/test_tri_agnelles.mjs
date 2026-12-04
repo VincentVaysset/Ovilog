@@ -61,7 +61,7 @@ check(JSON.stringify(tuilesPc) === JSON.stringify([['ambre', 'À trier 2'], ['ve
 const th1 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-atrier th')].map(x => x.textContent).join('|'));
 check(th1 === '|Agnelle|Née le|Portée|Repro|Mère|Classe mère|Lact. mère|ISOL père|Proposition|Action', 'colonnes À trier (pré-tri) : ' + th1);
 const r1 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-atrier tr[data-eid]')].map(r => [...r.children].slice(1, -1).map(c => c.textContent.replace(/\s+/g, ' ').trim()).join('|')));
-check(r1[0] === '60001|14\/01\/2026|Triple|IA|n°80133|1|452 L|—|—' && r1[1] === '60004|19\/01\/2026|Simple|MN|n°90059|—|—|—|—', 'lignes À trier (portée, mère, origine = code de la mise bas de la mère, classe et lactation de la mère, « — » sans donnée) : ' + JSON.stringify(r1));
+check(r1[0] === '60001|14\/01\/2026|Triple|IA|n°80133|1|452,0 L|—|—' && r1[1] === '60004|19\/01\/2026|Simple|MN|n°90059|—|—|—|—', 'lignes À trier (portée, mère, origine = code de la mise bas de la mère, classe et lactation de la mère, « — » sans donnée) : ' + JSON.stringify(r1));
 check(await page.evaluate(() => document.querySelectorAll('#pc-tri-agnelles .pc-t td')[0].getBoundingClientRect().height) >= 47, 'lignes du tableau de 48 px');
 check(/Incohérences à trancher/.test(await $t('#ta-incoherences')) && /n°60007/.test(await $t('#ta-incoherences')) && await page.evaluate(() => document.getElementById('ta-incoherences').classList.contains('alerte')), 'incohérence affichée en ambre, non corrigée');
 // onglets : Gardées (Reconsidérer sauf achetée) et Écartées

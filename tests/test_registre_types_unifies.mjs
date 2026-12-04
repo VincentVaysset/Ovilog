@@ -1,5 +1,5 @@
 /* Registre › Mouvements (mobile et PC) : UN nom par événement, à l'affichage seulement (écran, Excel, PDF) : Naissance (agnelles « Naissance »
-   et agneaux « Entrée / Naissance »), Achat, Passage agnelle → brebis, Autre entrée, Vente (Vente, Vendu, Vente reproduction), Mort (Mort,
+   et agneaux « Entrée / Naissance »), Achat, Passage d'agnelle à brebis, Autre entrée, Vente (Vente, Vendu, Vente reproduction), Mort (Mort,
    Morte), Perte / inventaire, Autoconsommation. Catégorie en quatre choix : Brebis, Béliers, Agneaux nés (agneaux ET agnelles de
    renouvellement), Agnelles de renouvellement. Sexe affiché sur les lignes d'agneaux (« Naissance · femelle »). Données jamais converties.
    saveData REMPLACÉ ; jeu synthétique (indicatif 000456). */
@@ -40,7 +40,7 @@ for (const bureau of [false, true]) {
   const lignes = (f) => page.evaluate(f => registreMouvementsFilteredRows('', Object.assign({ categorie: '', type: '', campagne: '' }, f)).map(r => [numeroVisuel(r.eid), r.categorie, typeAfficheRegistre(r), r.detail]), f || {});
   // ================================================================ 1. un seul nom par événement
   eq(await page.evaluate(() => Array.from(new Set(registreMouvementsRows().map(r => r.type))).sort()),
-    ['Achat', 'Autre entrée', 'Mort', 'Naissance', 'Passage agnelle → brebis', 'Perte / inventaire', 'Vente'], nom + ' : menu Type sans doublon (Vente/Vendu, Mort/Morte, Naissance/Entrée)');
+    ['Achat', 'Autre entrée', 'Mort', 'Naissance', "Passage d'agnelle à brebis", 'Perte / inventaire', 'Vente'], nom + ' : menu Type sans doublon (Vente/Vendu, Mort/Morte, Naissance/Entrée)');
   eq(await lignes({ type: 'Naissance' }), [['61003', 'Agnelle', 'Naissance', ''], ['61001', 'Agneau', 'Naissance · mâle', ''], ['61002', 'Agneau', 'Naissance · femelle', '']], nom + ' : Naissance : agneaux et agnelle, sexe affiché');
   eq(await lignes({ type: 'Vente' }), [['61001', 'Agneau', 'Vente · mâle', 'Acheteur C'], ['69001', 'Brebis', 'Vente', 'reproduction · Acheteur C']], nom + ' : Vente : Vendu et Vente reproduction réunis, « reproduction » au détail');
   eq(await lignes({ type: 'Mort' }), [['69002', 'Brebis', 'Mort', 'Maladie'], ['61002', 'Agneau', 'Mort · femelle', 'Faiblesse']], nom + ' : Mort : Mort et Morte réunis');
@@ -59,6 +59,18 @@ for (const bureau of [false, true]) {
   // ================================================================ 4. compteurs ; données jamais converties
   eq(await page.evaluate(() => { const m = registreIndicateursPc().mouvements; return [m.total, m.entrees, m.ventes, m.morts]; }), [13, 8, 2, 3], nom + ' : compteurs = regroupements du menu Type (naissance d\'agnelle en entrée, vente d\'agneau en vente)');
   check(await page.evaluate(() => JSON.stringify(DB) === window.__avant), nom + ' : rien n\'est écrit (affichage seul)');
+  // ================================================================ 5. PDF du registre : libellé en clair, aucun caractère hors de la police (« ? »)
+  await page.selectOption('select.registre-col-filter[data-col="categorie"]', '');
+  await page.selectOption('select.registre-col-filter[data-col="type"]', '');
+  const pdf = await page.evaluate(async () => {
+    const textes = [], perdus = [], orig = pdfTextBytes;
+    pdfTextBytes = function (t) { textes.push(String(t)); [...String(t)].forEach(ch => { const o = ch.codePointAt(0); if ((o > 255 || (o >= 0x80 && o <= 0x9f)) && !(o in PDF_WINANSI_SPECIALS)) perdus.push(ch); }); return orig(t); };
+    const vrai = saveOrShareBinaryFile; saveOrShareBinaryFile = async () => {};
+    try { registreView = 'mouvements'; await exportRegistrePdf(); } finally { pdfTextBytes = orig; saveOrShareBinaryFile = vrai; }
+    return { passage: textes.some(t => t === "Passage d'agnelle à brebis"), perdus };
+  });
+  check(pdf.passage, nom + ' : PDF du registre : « Passage d\'agnelle à brebis » écrit en clair');
+  eq(pdf.perdus, [], nom + ' : PDF du registre : aucun caractère absent de la police (imprimé « ? »)');
   console.log('OK ' + nom + ' : registre Mouvements unifié (types, catégories, sexe, compteurs, lecture seule).');
   await page.context().close();
 }

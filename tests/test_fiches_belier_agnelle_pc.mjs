@@ -211,7 +211,7 @@ for (const [quoi, id] of [['belier', 'rA'], ['belier', 'rB'], ['agnelle', 'gN'],
   for (const s of [quoi === 'belier' ? 'Fiche bélier' : 'Fiche agnelle', 'Identité', 'Généalogie', 'Carnet sanitaire', 'Mouvements', 'Page 1/' + P.pages]) check(t.includes(s), id + ' : PDF contient « ' + s + ' »');
   if (quoi === 'agnelle') check(t.includes('Tri des agnelles'), id + ' : PDF, tri');
   check(!/\.\.\.|…/.test(t) && taillePolicePdfMin(octets) >= 7, id + ' : PDF sans texte coupé, jamais sous 7 pt');
-  check(!/ \? /.test(t), id + ' : aucun caractère remplacé par « ? » (flèche du registre écrite « -> ») : ' + t.slice(0, 200));
+  check(!/ \? /.test(t), id + ' : aucun caractère remplacé par « ? » (libellés en clair, sans flèche) : ' + t.slice(0, 200));
 }
 await pc.evaluate(() => { window.__fichiers = []; saveOrShareBinaryFile = async (nom, o) => { window.__fichiers.push([nom, o.length]); }; });
 await belier(pc, 'rA'); await pc.click('#btn-fiche-belier-pdf');
