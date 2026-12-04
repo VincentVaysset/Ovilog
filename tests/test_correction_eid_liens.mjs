@@ -28,6 +28,7 @@ for (const bureau of [false, true]) {
     window.__avant = JSON.stringify(DB);
     currentSheepId = 'a'; ficheBrebisTabSheepId = 'a'; ficheBrebisTab = 'ident'; render('detail', 'a');
   });
+  if (bureau) await p.click('#fbp-menu-btn');   // PC : « Corriger l'EID » est dans le menu ⋯ du bandeau
   await p.click('#btn-corriger-eid');
   // EID déjà porté sous l'autre forme : refusé
   await p.fill('#ce-eid', '00004551003');

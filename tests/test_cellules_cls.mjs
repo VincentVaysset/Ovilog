@@ -79,8 +79,9 @@ console.log('OK 2 : import (unité obligatoire, retrouver / choisir / associer, 
 
 // ================================================================ 3. fiche, seuil, écran Contrôle laitier PC, exports, Lots PC
 await p.evaluate(() => { currentSheepId = 'b51071'; ficheBrebisTabSheepId = 'b51071'; ficheBrebisTab = 'ctrl'; render('detail', 'b51071'); });
-eq(await p.evaluate(() => [...document.querySelectorAll('.cl-echantillon-fiche')].map(x => x.innerText.replace(/\s+/g, ' ').trim())), ['Échantillon du 02\/04\/2027 hors contrôle 540 000 cell./mL'], 'fiche : échantillon hors contrôle sur sa ligne, à sa date');
-check(/cellules 320 000/.test((await p.textContent('#app')).replace(/ /g, ' ')), 'fiche : cellules sous le contrôle du même jour (C2)');
+// fiche PC (tableau des contrôles) : l'échantillon hors contrôle a sa ligne à sa date ; celui du jour d'un contrôle est dans la colonne Cellules de ce contrôle
+eq(await p.evaluate(() => [...document.querySelectorAll('.cl-echantillon-fiche')].map(x => [...x.cells].map(c => c.textContent.replace(/\s+/g, ' ').trim()))), [['Échantillon', '02/04/2027', '—', 'hors contrôle', '540 000']], 'fiche : échantillon hors contrôle sur sa ligne, à sa date');
+eq(await p.evaluate(() => [...document.querySelectorAll('#fbp-controles tbody tr')].filter(tr => tr.cells[0].textContent.trim() === 'C2').map(tr => tr.cells[tr.cells.length - 1].textContent.replace(/\s+/g, ' ').trim())), ['320 000'], 'fiche : cellules sur la ligne du contrôle du même jour (C2)');
 check(!(await p.$('.cl-cellules-hautes')), 'fiche : 540 000 sous le seuil, pas de pastille');
 await p.evaluate(() => { parametresTab = 'regles'; render('parametres'); });
 await p.fill('#f-seuil-cellules', '500 000'); await p.click('#btn-save-seuil-cellules');

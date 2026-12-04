@@ -117,8 +117,9 @@ console.log('OK 2 lecture par position, zéros de tête significatifs, aperçu (
 
 // ===== 3. la fiche lit le Bilan importé
 await page.evaluate(() => render('detail', 'b1'));
-await page.click('.fiche-tab-btn[data-tab="carriere"]'); await page.waitForTimeout(150);
-check(await page.evaluate(() => /Classe 2/.test(document.getElementById('app').innerHTML)), 'fiche (Carrière) : « Classe 2 » de la campagne importée');
+await page.click('.fbp-onglet[data-onglet="carriere"]'); await page.waitForTimeout(150);
+const lignesCarriere = await page.evaluate(() => [...document.querySelectorAll('#fbp-carriere tbody tr')].map(tr => [...tr.cells].map(c => c.textContent.trim())));
+check(lignesCarriere.some(c => c[0] === '2026' && c[6] === '2'), 'fiche PC (Carrière) : classe 2 de la campagne 2026 importée : ' + JSON.stringify(lignesCarriere));
 console.log('OK 3 la fiche lit la classe importée.');
 
 // ===== 4. lecteur PDF absent : message clair ; mobile : pas d'import PDF
