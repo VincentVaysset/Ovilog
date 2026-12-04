@@ -39,10 +39,15 @@ async function avortementRapide(p, n, j, nb, traite) {
   await p.fill('#scan-misebas', await p.evaluate(n => E(n).slice(-5), n)); await p.press('#scan-misebas', 'Enter');
   await p.waitForSelector('#f-date-rapide');
   await p.click('.mb-mode-btn[data-val="avo"]');
+  await p.waitForSelector('#avo-nb');
   await fixerDate(p, '#f-date-rapide', await p.evaluate(j => J(j), j));
   if (nb !== null) await p.fill('#avo-nb', String(nb));
-  if (traite !== null) await p.click(`.avo-traite-btn[data-val="${traite}"]`);
+  if (traite !== null) { await p.click(`.avo-traite-btn[data-val="${traite}"]`); await p.waitForSelector(`.avo-traite-btn.btn-primary[data-val="${traite}"]`); }
   await p.click('#btn-valider-misebas');
+  // on compte APRÈS la confirmation, jamais avant ; un message d'erreur à la place = échec qui dit pourquoi
+  await p.waitForSelector('#mb-confirmation, #err:not(.hidden)');
+  const refus = await erreur(p);
+  check(!refus, 'avortement de la brebis ' + n + ' non enregistré : ' + refus);
 }
 
 for (const bureau of [false, true]) {
