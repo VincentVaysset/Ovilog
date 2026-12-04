@@ -14040,6 +14040,7 @@ function ensureLambEntreeMouvement(l, dateNaissance) {
    seule), avec confirmation, puis trace le mouvement sur l'agneau. */
 function showLambSortieModal(lamb, type, onDone) {
   const isVendu = type === 'vendu';
+  const mereALOuverture = (DB.brebis || []).find(s => (s.agnelages || []).some(ag => (ag.lambs || []).includes(lamb)));   // mère relevée à l'ouverture (agneauVivant)
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay';
   const today = jourAujourdhuiISO();
@@ -14105,7 +14106,8 @@ function showLambSortieModal(lamb, type, onDone) {
     if (!date) { err.textContent = "Choisis une date."; err.classList.remove('hidden'); return; }
     if (isVendu && !acheteur) { err.textContent = "Sélectionne ou ajoute un acheteur."; err.classList.remove('hidden'); return; }
     if (!confirm((isVendu ? 'Confirmer la vente' : 'Confirmer la mort') + ' de l\'agneau ' + numeroAgneauTexte(lamb) + ' ?')) return;
-    const lv = agneauVivant(lamb);   // agneau relu dans la fiche de sa mère au moment du geste
+    const lv = agneauVivant(lamb, mereALOuverture);   // agneau relu dans la fiche de sa mère au moment du geste
+    if (!lv) { overlay.remove(); agneauIntrouvable(isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT); return; }
     const mvt = placerElementFiche(lv, 'mouvements', { type: isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT, cause: isVendu ? null : (String(causeMort || '').trim() || TYPE_MVT.MORT), acheteur: isVendu ? acheteur : null, date }, null);   // sans cause : « Mort » (affiché « Non renseignée »)
     lv.statutFinal = type;
     enregistrerVerifie(() => { overlay.remove(); onDone(); }, isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT, [[mvt.id, 1]]);
@@ -16405,15 +16407,31 @@ function enregistrerVerifie(ensuite, titre, attendus) {
   alerteSaisieNonEnregistree((titre || 'Saisie') + ' NON enregistrée', 'La saisie n\'a pas pu être vérifiée (' + raison + '). Réessayez ; la saisie n\'est jamais doublée.', () => enregistrerVerifie(ensuite, titre, attendus), null);
   return false;
 }
-// Agneau relu dans la base (élément de la fiche de sa mère) : même objet s'il y est encore, sinon celui de même id ou de même EID
-function agneauVivant(lamb) {
+/* Agneau relu dans la base au moment d'un geste (élément de la fiche de sa mère) : même objet s'il y est encore ; sinon cherché chez SA MÈRE seulement
+   (`mere` : EID ou fiche ; identifiant puis EID) ; mère inconnue (ou agneau plus chez elle) : par EID dans tout le troupeau, ou, sans EID, par
+   identifiant seulement s'il ne désigne qu'UN agneau (l'identifiant d'un agneau n'est unique que dans la liste de sa mère : deux agneaux identiques
+   de deux mères portent le même) ; doute ou introuvable = null, l'appelant n'écrit rien (agneauIntrouvable). Contrôle : test_agneau_vivant. */
+function agneauVivant(lamb, mere) {
   if (!lamb) return lamb;
-  let trouve = null;
-  for (const s of (DB.brebis || [])) for (const ag of (s.agnelages || [])) for (const l of (ag.lambs || [])) {
-    if (l === lamb) return lamb;
-    if (!trouve && l && ((lamb.id && l.id === lamb.id) || (lamb.eid && l.eid && cleanEid(l.eid) === cleanEid(lamb.eid)))) trouve = l;
+  const agneauxDe = s => (s && s.agnelages || []).flatMap(ag => (ag && ag.lambs) || []).filter(Boolean);
+  const meres = DB.brebis || [];
+  for (const s of meres) if (agneauxDe(s).includes(lamb)) return lamb;
+  const memeId = l => !!lamb.id && l.id === lamb.id;
+  const memeEid = l => !!lamb.eid && !!l.eid && cleanEid(l.eid) === cleanEid(lamb.eid);
+  const unSeul = l => l.length === 1 ? l[0] : null;
+  const eidMere = mere && typeof mere === 'object' ? mere.eid : mere;
+  if (eidMere) {
+    const m = meres.find(s => s && s.eid && cleanEid(s.eid) === cleanEid(eidMere));
+    const chezElle = m ? agneauxDe(m) : [];
+    const t = unSeul(chezElle.filter(memeId)) || unSeul(chezElle.filter(memeEid));
+    if (t) return t;
   }
-  return trouve || lamb;
+  const tous = meres.flatMap(agneauxDe);
+  return lamb.eid ? unSeul(tous.filter(memeEid)) : unSeul(tous.filter(memeId));
+}
+// Agneau pas retrouvé avec certitude au moment du geste : rien n'est écrit (garde-fou de données)
+function agneauIntrouvable(titre) {
+  messageCharte(titre + ' NON enregistrée', 'L\'agneau n\'a pas été retrouvé avec certitude (modifié sur un autre appareil ?). Rien n\'est enregistré : rouvrez la fiche et recommencez.');
 }
 /* Saisie d'un formulaire de fiche (note, écho, contrôle, mouvement…) : l'élément est écrit dans la fiche VIVANTE (ajout, ou remplacement de
    l'élément d'origine retrouvé par son id, jamais par sa seule place dans la liste) et garde l'id de l'élément d'origine. null si l'élément à
@@ -19860,7 +19878,9 @@ function agneauDansBaseRelue(b, eid) {
 // vérifiée (null sinon : message bloquant « NON enregistrée », Réessayer). Un 2e geste sur une agnelle déjà gardée rend sa fiche, jamais deux.
 // ensuite(résultat) : la suite de l'écran (bandeau, redessin), appelée UNE fois l'écriture vérifiée, tout de suite ou après « Réessayer » (jamais un écran resté à l'état d'avant).
 function garderAgnelleTri(c, ensuite) {
-  c.lamb = agneauVivant(c.lamb);
+  const lv = agneauVivant(c.lamb, c.motherEid);
+  if (!lv) { agneauIntrouvable('Tri'); return null; }
+  c.lamb = lv;
   const deja = (DB.agnelles || []).find(a => a && a.eid && cleanEid(a.eid) === cleanEid(c.lamb.eid));
   if (deja && c.lamb.triStatut === 'gardée') return enregistrerVerifie(ensuite ? () => ensuite(deja) : null, 'Tri', [[deja.id, 1]]) ? deja : null;
   c.lamb.triStatut = 'gardée';
@@ -19902,11 +19922,15 @@ function ficheAgnelleASaisies(ag) {
 }
 function numTri(x) { return x.court || x.numero; }
 function ecarterAgnelleTri(c, ensuite) {
-  c.lamb = agneauVivant(c.lamb); c.lamb.triStatut = 'écartée';
+  const lv = agneauVivant(c.lamb, c.motherEid);
+  if (!lv) { agneauIntrouvable('Tri'); return false; }
+  c.lamb = lv; c.lamb.triStatut = 'écartée';
   return enregistrerVerifie(ensuite || null, 'Tri', b => { const l = agneauDansBaseRelue(b, c.lamb.eid); return !!l && l.triStatut === 'écartée'; });
 }
 function reconsidererEcarteeTri(c, ensuite) {
-  c.lamb = agneauVivant(c.lamb); delete c.lamb.triStatut;
+  const lv = agneauVivant(c.lamb, c.motherEid);
+  if (!lv) { agneauIntrouvable('Tri'); return false; }
+  c.lamb = lv; delete c.lamb.triStatut;
   return enregistrerVerifie(ensuite || null, 'Tri', b => { const l = agneauDansBaseRelue(b, c.lamb.eid); return !!l && !l.triStatut; });
 }
 /* « Changer d'avis » (pré-tri, écran de bip mobile) : une agnelle née ici déjà confirmée bascule gardée ↔ écartée en UN geste, relue dans la base au moment
@@ -21160,7 +21184,8 @@ function renderAddMouvementAgneau() {
       // même "filet" avant un ajout, jamais sur une simple édition -- voir
       // renderAddMouvement/Belier/Agnelle pour la logique équivalente).
       if (!editing && !confirm((typeMvt(mouvement.type) === TYPE_MVT.VENTE ? 'Confirmer la vente' : 'Confirmer la mort') + ' de l\'agneau n°' + numeroVisuel(lamb.eid) + ' ?')) return;
-      const lv = agneauVivant(lamb);   // agneau relu dans la fiche de sa mère au moment du geste
+      const lv = agneauVivant(lamb, ctx.mother);   // agneau relu dans la fiche de sa mère au moment du geste
+      if (!lv) { agneauIntrouvable('Mouvement'); return; }
       if (!placerElementFiche(lv, 'mouvements', mouvement, existing, editing ? editAgneauContext.idx : undefined)) { elementIntrouvableFiche('Mouvement'); return; }
       recalculerStatutFinalAgneau(lv);
       editAgneauContext = null;
@@ -21184,7 +21209,8 @@ function renderAddNoteAgneau() {
   `;
 
   wireNoteForm(existing, (note) => {
-    const lv = agneauVivant(lamb);
+    const lv = agneauVivant(lamb, ctx.mother);
+    if (!lv) { agneauIntrouvable('Note'); return; }
     if (!placerElementFiche(lv, 'notes', note, existing, editing ? editAgneauContext.idx : undefined)) { elementIntrouvableFiche('Note'); return; }
     editAgneauContext = null;
     enregistrerVerifie(() => render('agneau-detail'), 'Note', [[note.id, 1]]);
