@@ -183,7 +183,9 @@ check(await pc.isDisabled('#fbp-prec'), 'agnelles : ‹ grisé au début');
 while (!(await pc.isDisabled('#fbp-suiv'))) { await pc.click('#fbp-suiv'); parcA.push(await pc.evaluate(() => currentAgnelleId)); }
 eq(parcA, ordreA, 'agnelles : › dans l\'ordre de la liste, grisé à la fin');
 await pc.evaluate(() => { agnelleDetailOrigin = 'agnelles'; render('agnelle-detail'); });
-check(!(await pc.$('.fbp-nav')) && (await texte(pc, '#fbp-retour')) === '← Retour', 'agnelle ouverte depuis le Tri des agnelles : pas de ‹ ›');
+check((await texte(pc, '#fbp-retour')) === '← Tri des agnelles', 'agnelle ouverte depuis le Tri des agnelles : « ← Tri des agnelles » (‹ › : test_fiche_agneau_pc)');
+await pc.evaluate(() => { agnelleDetailOrigin = 'lot'; render('agnelle-detail'); });
+check(!(await pc.$('.fbp-nav')) && (await texte(pc, '#fbp-retour')) === '← Retour', 'agnelle ouverte d\'ailleurs : pas de ‹ ›');
 console.log('OK 4 ‹ › dans l\'ordre des listes Béliers (Actifs, Sortis) et Agnelles, grisés aux bouts, absents ailleurs');
 
 // ---------------------------------------------------------------- 5. délai d'attente en cours (viande)
