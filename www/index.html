@@ -14715,6 +14715,7 @@ function renderAgneaux() {
       const lamb = items[parseInt(btn.dataset.i, 10)].lamb;
       currentAgneauEid = lamb.eid;
       agneauDetailOrigin = 'agneaux';
+      navFicheAgneau = items.map(it => it.lamb.eid);   // ‹ › : ordre exact de la liste Agneaux PC
       render('agneau-detail');
     };
   });
@@ -15123,6 +15124,7 @@ async function exportFicheBrebisPdf(sheep) {
    de la fiche (editItem / deleteItem avec les préfixes « belier- », « agnelle- », mêmes écrans). Lecture seule. */
 let navFicheBelier = null;    // ids de la liste Béliers (onglet Actifs ou Sortis, ordre de l'écran) au moment d'ouvrir la fiche : ‹ ›
 let navFicheAgnelle = null;   // ids de la liste Agnelles (ordre de l'écran) ou des Gardées du Tri des agnelles (ordre des lignes affichées)
+let navFicheAgneau = null;    // EID des agneaux de la liste Agneaux PC (ordre de l'écran) au moment d'ouvrir la fiche : ‹ ›
 function retenirNavFiche(cible, liste) {
   const ids = Array.isArray(liste) ? liste.filter(Boolean).map(a => a.id) : null;
   if (cible === 'belier') navFicheBelier = ids; else navFicheAgnelle = ids;
@@ -21735,6 +21737,100 @@ function ficheAgneauTabsHtml(active, notesCount) {
   return ficheTabsHtml(FICHE_AGNEAU_TABS, active, { badgeFor: t => t.key === 'notes' ? notesCount : 0 });
 }
 
+/* Fiche AGNEAU PC (refonte, gabarit des fiches brebis, bélier, agnelle PC) : données communes à l'écran et au PDF. Chaque valeur vient de la
+   fonction qui l'affiche déjà ailleurs : âge texteAgeAgneau, devenir devenirAgneauFiche, mode repro origineNaissanceAgnelle (libelleNeRepro),
+   portée infoMereAgnelle, frères et sœurs comme la fiche agnelle, soins sur 12 mois comme le bélier, reprise viande repriseViandeEnCours.
+   « Bloque la mise à la traite » : l'agneau est sous la mère qui l'ÉLÈVE (getLambsUnderSheep, adoptions comprises), pas encore réglé
+   (isLambResolved) et cette mère est aujourd'hui allaitante (situationTraiteCampagne) : même règle que « Attendue à la traite ». */
+function ficheAgneauDonnees(ctx) {
+  const { lamb, mother, date } = ctx;
+  const agMere = (mother.agnelages || []).find(a => a && (a.lambs || []).includes(lamb)) || null;
+  const info = infoMereAgnelle(mother.eid, lamb, date);
+  const codeNaiss = origineNaissanceAgnelle(mother.eid, lamb, date);
+  const devenir = devenirAgneauFiche(lamb, mother);
+  const eleveuse = mereQuiEleve(lamb, mother);
+  const bloqueTraite = !!eleveuse && !isLambResolved(lamb) && getLambsUnderSheep(eleveuse, DB.brebis).includes(lamb) && situationTraiteCampagne(eleveuse).code === 'allaitante';
+  const f12 = fenetre12Mois(jourAujourdhuiISO()), reprise = repriseViandeEnCours(lamb.sanitaire);
+  const ageTxt = texteAgeAgneau(date) || '—';
+  const fratrie = agMere ? (agMere.lambs || []).filter(l => l !== lamb).map(l => ({ num: numeroAgneauTexte(l), sexe: l.sexe, devenir: devenirAgneauFiche(l, mother) })) : [];
+  const tonDevenir = agneauSorti(lamb) ? tonStatutSortie(devenir) : isLambResolved(lamb) ? 'vert' : 'ambre';
+  const ne = lamb.sexe === 'Femelle' ? 'née' : 'né';
+  return {
+    lamb, mother, date, agMere, codeNaiss, devenir, tonDevenir, eleveuse, bloqueTraite, reprise, ageTxt, fratrie, portee: info.naissance,
+    sous: [date ? ne + ' le ' + formatDateFr(date) : '', ageTxt !== '—' ? ageTxt : '', String(lamb.sexe || '').toLowerCase()].filter(Boolean).join(' · '),
+    tuiles: [['bleu', 'âge', ageTxt], ['bleu', 'mère', numeroAnimal(mother)], [tonDevenir, 'devenir', devenir],
+      ['bleu', 'soins sur 12 mois', String((lamb.sanitaire || []).filter(s => s && s.date && s.date >= f12.du && s.date <= f12.au).length)]],
+    identite: [["N° d'ordre", 'n°' + numeroVisuel(lamb.eid)], ['N° officiel', numeroOfficielTexte(lamb.eid) || '—'], ['N° électronique (puce)', numeroElectroniqueTexte(lamb.eid)],
+      ['Sexe', lamb.sexe || '—'], ['Naissance', (date ? 'le ' + formatDateFr(date) : '—') + ", sur l'exploitation"],
+      ...(agMere && Number.isInteger(agMere.campagne) ? [['Campagne', campagneLabel(agMere.campagne)]] : [])],
+    mentionTraite: bloqueTraite ? 'Bloque la mise à la traite de ' + numeroAnimal(eleveuse) : ''
+  };
+}
+function ficheAgneauPcHtml(ctx, D) {
+  const { lamb, mother } = ctx, esc = echapperHtml, onglet = ongletFicheSimplePc(ficheAgneauTab);
+  const depuisListe = agneauDetailOrigin === 'agneaux' && Array.isArray(navFicheAgneau);
+  const soins = soinsFichePc(lamb.sanitaire), mouvements = lamb.mouvements || [];
+  const bandeau = `<div class="card fbp-bandeau">
+      <div class="fbp-id">${iconCircle(ICON_SHEEP, 'amber', 'lg')}<div style="min-width:0;">
+        <div class="fbp-eid fiche-desktop-name">${esc(numeroOfficielTexte(lamb.eid) || 'sans n°')}</div>
+        <div class="fbp-sous">${esc(D.sous)}</div>
+        <div class="fbp-pastilles">${pastilleFichePc(lamb.sexe || '—', lamb.sexe === 'Mâle' ? 'bleu' : 'ambre')}${pastilleFichePc(D.devenir, D.tonDevenir)}${D.codeNaiss ? pastilleFichePc(libelleNeRepro(D.codeNaiss), 'bleu', libelleModeRepro(D.codeNaiss)) : ''}${pastilleAnomalieNumeroHtml(lamb.eid)}</div>
+      </div></div>
+      <div class="fbp-actions">
+        <button type="button" class="btn btn-secondary" id="btn-add-sanitaire-agneau">Soin</button>
+        <button type="button" class="btn btn-secondary" id="btn-add-mouvement-agneau">Mouvement</button>
+        <button type="button" class="btn btn-secondary" id="btn-add-note-agneau">Note</button>
+        <button type="button" class="btn btn-primary" id="btn-fiche-agneau-pdf">PDF fiche</button>
+      </div>
+    </div>`;
+  const identite = carteFichePc('Identité', '', `<dl class="fbp-kv">${D.identite.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`, ' id="fbp-identite"');
+  const genealogie = carteFichePc('Généalogie', '', genealogieNaissanceHtml(lamb, mother.eid, campagneNaissanceDepuisMere(mother.eid, lamb.eid), 'btn-voir-mere-agneau-fiche')
+    + htmlLienMereAdoptive(lamb, 'btn-voir-mere-adoptive-agneau-fiche'), ' id="carte-genealogie"');
+  const voirTout = o => `<button type="button" class="btn-lien fbp-voir-onglet" data-onglet="${o}">Tout voir</button>`;
+  const naissance = carteFichePc('Naissance et portée', '', `<dl class="fbp-kv">
+        <dt>Mise bas</dt><dd>${D.date ? formatDateFr(D.date) : '—'}</dd>
+        <dt>Mode repro</dt><dd>${D.codeNaiss ? esc(D.codeNaiss) : '—'}</dd>
+        <dt>Portée</dt><dd>${D.portee ? esc(D.portee) : '—'}</dd></dl>`
+    + (D.fratrie.length ? tableauFichePc('fiche-agneau-fratrie', '<th class="l">Frère ou sœur</th><th class="l">Sexe</th><th class="l">Devenir</th>', D.fratrie.map(x => `<tr><td class="l">${esc(x.num)}</td><td class="l">${esc(x.sexe)}</td><td class="l">${esc(x.devenir)}</td></tr>`).join('')) : ''), ' id="fbp-naissance"');
+  const devenir = carteFichePc('Devenir', `<div style="display:flex;gap:8px;flex-wrap:wrap;">${agneauSorti(lamb)
+      ? `<button type="button" class="btn btn-secondary fbp-btn" id="btn-agneau-fiche-annuler">Annuler cette sortie</button>`
+      : `<button type="button" class="btn btn-secondary fbp-btn" id="btn-agneau-fiche-vendu">${libelleChoixTypeMouvement(TYPE_MVT.VENTE)}</button><button type="button" class="btn btn-secondary fbp-btn" id="btn-agneau-fiche-mort">Mort</button>`}</div>`,
+    `<dl class="fbp-kv"><dt>Situation</dt><dd>${esc(D.devenir)}</dd></dl>${D.mentionTraite ? `<div class="msg-charte alerte" id="fbp-bloque-traite"><span>${esc(D.mentionTraite)}</span></div>` : ''}`, ' id="fbp-devenir"');
+  const ensemble = naissance + devenir
+    + carteFichePc('Derniers soins', soins.length > 5 ? voirTout('sanit') : '', soins.length ? tableSoinsFichePc('fiche-agneau-derniers-soins', soins.slice(0, 5), 'agneau-sanitaire', false) : videFichePc('Aucun soin enregistré.'), ' id="fbp-derniers-soins"');
+  const sanit = (D.reprise ? `<div class="msg-charte alerte" id="fbp-delai-en-cours"><b>Délai d'attente en cours</b><span>Viande : reprise le ${formatDateFr(D.reprise)}</span></div>` : '')
+    + carteFichePc('Carnet sanitaire', '<button type="button" class="btn btn-secondary fbp-btn fbp-add-soin">Ajouter un soin</button>', soins.length ? tableSoinsFichePc('fiche-agneau-soins', soins, 'agneau-sanitaire', true) + '<p class="fbp-note-bas">Reprise = date du soin + délai + 1 jour.</p>' : videFichePc('Aucun soin enregistré.'), ' id="fbp-soins"');
+  const mouv = carteFichePc('Mouvements', '<button type="button" class="btn btn-secondary fbp-btn fbp-add-mouvement">Nouveau mouvement</button>', mouvements.length ? tableMouvementsFichePc('fiche-agneau-mouvements', mouvements, 'agneau-mouvements', true) : videFichePc('Aucun mouvement enregistré.'), ' id="fbp-mouvements"');
+  return `<div class="fbp" id="fiche-agneau-pc">${filFichePcHtml('Agneaux', depuisListe, navFicheAgneau, lamb.eid, 'n°' + numeroVisuel(lamb.eid))}${bandeau}
+      <div class="fbp-tuiles fbp-tuiles-4">${D.tuiles.map(([ton, l, v]) => pcKpi(l, esc(v), '', ton)).join('')}</div>
+      <div class="fbp-corps"><aside class="fbp-gauche">${identite}${genealogie}${notesFichePcHtml(lamb.notes, 'agneau-notes', 'fbp-add-note-agneau')}</aside>
+      <div class="fbp-droite">${ongletsFicheSimplePcHtml(onglet)}<div class="fbp-contenu" data-onglet="${onglet}">${{ ensemble, sanit, mouv }[onglet]}</div></div></div></div>`;
+}
+/* PDF de la fiche agneau (bouton « PDF fiche », PC) : A4 portrait, charte des PDF, mêmes données que l'écran. */
+function buildFicheAgneauPdfBytes(ctx) {
+  const D = ficheAgneauDonnees(ctx), { lamb, mother } = ctx, doc = pdfProdDoc(), charte = pdfCharteFiche();
+  doc.page('Fiche agneau n°' + numeroVisuel(lamb.eid), 'N° officiel ' + (numeroOfficielTexte(lamb.eid) || '—') + ' · ' + (lamb.sexe || '—') + ' · ' + D.devenir + (D.codeNaiss ? ' · ' + libelleNeRepro(D.codeNaiss) : ''),
+    pdfPied('Fiche agneau', Number.isInteger(DB.campagneDebut) ? 'Campagne ' + campagneLabel(DB.campagneDebut) : ''));
+  doc.tuiles(D.tuiles.map(([ton, l, v]) => Object.assign(pdfTuile(ton, l, v, ''), { tailleValeur: 15 })));
+  const gen = [];
+  const info = texteLactationMere(mother.eid, campagneNaissanceDepuisMere(mother.eid, lamb.eid));
+  gen.push(['Mère', numeroAnimal(mother)]);
+  if (info) gen.push(['', info]);
+  if (lamb.adopte && lamb.adoptiveEid) gen.push(['Mère adoptive', numeroAnimal(lamb.adoptiveEid)]);
+  if (paterniteIaConnue(lamb.pereIa)) { const isol = paterniteIaIndexTexte(lamb.pereIa); gen.push(['Père (IA)', paterniteIaPereTexte(lamb.pereIa) + (isol ? ' · ' + isol : '')]); }
+  else if (lamb.pere) gen.push(['Père', String(lamb.pere)]);
+  doc.cote([kvPdfFiche(doc, charte, 'Identité', D.identite, 112), kvPdfFiche(doc, charte, 'Généalogie', gen)], 14);
+  doc.section('Naissance et portée');
+  doc.tableauCharte(Object.assign({ colonnes: [{ l: 'Naissance', w: 120 }, { l: '', w: doc.largeur - 120 }], lignes: [['Mise bas', D.date ? formatDateFr(D.date) : '—'], ['Mode repro', D.codeNaiss || '—'], ['Portée', D.portee || '—']] }, charte));
+  if (D.fratrie.length) doc.tableauCharte(Object.assign({ colonnes: [{ l: 'Frère ou sœur', w: 160 }, { l: 'Sexe', w: 100 }, { l: 'Devenir', w: doc.largeur - 260 }], lignes: D.fratrie.map(x => [x.num, x.sexe, x.devenir]) }, charte));
+  doc.section('Devenir');
+  doc.tableauCharte(Object.assign({ colonnes: [{ l: 'Devenir', w: 120 }, { l: '', w: doc.largeur - 120 }], lignes: [['Situation', D.devenir], ...(D.mentionTraite ? [['Traite', D.mentionTraite]] : [])] }, charte));
+  pdfSoinsMouvementsFiche(doc, lamb, charte);
+  return doc.fin();
+}
+async function exportFicheAgneauPdf(ctx) {
+  await saveOrShareBinaryFile('fiche-agneau_' + numeroVisuel(ctx.lamb.eid) + '_' + jourAujourdhuiISO() + '.pdf', buildFicheAgneauPdfBytes(ctx), 'application/pdf');
+}
 function renderAgneauDetail() {
   const ctx = findLambContextByEid(currentAgneauEid);
   if (!ctx) { render('agneaux'); return; }
@@ -21793,18 +21889,6 @@ function renderAgneauDetail() {
   const statutBadge = echapperHtml(devenirAgneauFiche(lamb, mother));
 
   const desktop = isDesktopMode();
-  const desktopHeaderHtml = !desktop ? '' : `
-    <div class="card fiche-desktop-header">
-      ${iconCircle(ICON_SHEEP, 'amber', 'lg')}
-      <div style="flex:1;min-width:0;">
-        <div class="fiche-desktop-name"><span style="font-weight:500;font-size:13px;color:var(--text-muted);">${echapperHtml(numeroOfficielTexte(lamb.eid) || 'sans n°')}</span></div>
-        <div class="fiche-desktop-badges">
-          <span class="badge ${lamb.sexe === 'Mâle' ? 'badge-blue' : 'badge-amber'}">${lamb.sexe}</span>
-          <span class="badge ${sortieDecidee ? 'badge-muted' : 'badge-amber'}">${statutBadge}</span>
-        </div>
-      </div>
-    </div>
-  `;
   const identTabHtml = `
     <div class="card">
       ${sectionHeaderHtml(ICON_SHEEP, 'amber', 'Identité')}
@@ -21855,11 +21939,7 @@ function renderAgneauDetail() {
   `;
   const ficheAgneauTabContent = { ident: identTabHtml, genealogie: genealogieTabHtml, sanit: sanitTabHtml, mouv: mouvTabHtml, notes: notesTabHtml };
 
-  app.innerHTML = desktop ? `
-    ${desktopHeaderHtml}
-    <div class="fiche-tabs-desktop-wrap">${ficheAgneauTabsHtml(ficheAgneauTab, notes.length)}</div>
-    <div class="fiche-desktop-grid">${ficheAgneauTabContent[ficheAgneauTab] || identTabHtml}</div>
-  ` : `
+  app.innerHTML = desktop ? ficheAgneauPcHtml(ctx, ficheAgneauDonnees(ctx)) : `
     ${ficheAgneauTabsHtml(ficheAgneauTab, notes.length)}
     ${ficheAgneauTabContent[ficheAgneauTab] || identTabHtml}
   `;
@@ -21895,6 +21975,15 @@ function renderAgneauDetail() {
   if (btnAddNoteAgneau) btnAddNoteAgneau.onclick = () => { editAgneauContext = null; render('add-note-agneau'); };
   const btnAddMouvementAgneau = document.getElementById('btn-add-mouvement-agneau');
   if (btnAddMouvementAgneau) btnAddMouvementAgneau.onclick = () => { editAgneauContext = null; render('add-mouvement-agneau'); };
+  if (!desktop) return;
+  // PC : onglets, retour, ‹ ›, Modifier / Suppr. des lignes, PDF ; ajouts depuis les cartes (mêmes écrans que les boutons du bandeau)
+  brancherFichePc({ id: lamb.eid, ids: agneauDetailOrigin === 'agneaux' ? navFicheAgneau : null, existe: e => !!findLambContextByEid(e), idPdf: 'btn-fiche-agneau-pdf',
+    changerOnglet: o => { ficheAgneauTab = o; }, redessiner: () => render('agneau-detail'),
+    ouvrir: cible => { currentAgneauEid = cible; ficheAgneauTabEid = cible; render('agneau-detail'); }, exporterPdf: () => exportFicheAgneauPdf(ctx) });
+  document.querySelectorAll('.fbp-add-soin').forEach(b => { b.onclick = () => { carnetSanitaireEtat = carnetEtatInitial({ preselectEid: lamb.eid }); render('sanitaire'); }; });
+  document.querySelectorAll('.fbp-add-mouvement').forEach(b => { b.onclick = () => { editAgneauContext = null; render('add-mouvement-agneau'); }; });
+  const ajoutNote = document.getElementById('fbp-add-note-agneau');
+  if (ajoutNote) ajoutNote.onclick = () => { editAgneauContext = null; render('add-note-agneau'); };
 }
 
 /* ---------- Mouvement individuel agneau (chantier "Mouvements +
