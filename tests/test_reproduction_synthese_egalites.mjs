@@ -3,7 +3,7 @@
      et bilanReproductionCampagne (Reproduction), et même texte à l'écran et dans les deux PDF ;
    - plus de ligne « Taux de réussite global » dans Reproduction (PC, mobile, PDF) ;
    - PDF par âge : mêmes présentes et mêmes mises bas que l'écran (bilanPourAffichage, jamais un comptage à part) ;
-   - alignements : mortinatalité et mortalité totale à 1 décimale partout (même texte Synthèse / Reproduction / PDF), libellé
+   - alignements : mortinatalité, mortalité totale et mortalité après naissance à 1 décimale partout (même texte Synthèse / Reproduction / PDF), libellé
      « Brebis présentes à la mise bas (PMB) », lait produit au litre (Synthèse, Lactation PC et mobile, PDF, ligne N-1), « Traites / mises bas »
      = UN calcul (bilanLactationIndicateurs), Lactation calculée avec la même règle sur PC, mobile, Synthèse et PDF, mises bas de Lactation = bilan.
    Jeu synthétique (tests/lib/jeu_bilan_technique.mjs) + une portée de 4 avec mort-né et un triplé. */
@@ -74,9 +74,9 @@ for (const pc of [false, true]) {
     return { lignesGroupes, ratioSynth: D.ratioTraitesMisesBas, ratioLact: indE.ratioTraitesMisesBas, misesBasLact: indE.misesBas, ecran: indE, pdf: indPdf };
   }, pc);
   check(A.lignesGroupes.some(l => l.startsWith('Brebis présentes à la mise bas (PMB)')), nom + ' : libellé « Brebis présentes à la mise bas (PMB) » dans Reproduction');
-  const pctTxt = await page.evaluate(() => { const T = bilanPourAffichage(DB.campagneDebut).groupes.total; return [brdPct(T.mortinatalite), brdPct(T.mortaliteTotale)]; });
+  const pctTxt = await page.evaluate(() => { const T = bilanPourAffichage(DB.campagneDebut).groupes.total; return [brdPct(T.mortinatalite), brdPct(T.mortaliteTotale), brdPct(T.mortaliteApresNaissance)]; });
   check(pctTxt.every(t => /^\d+,\d %$/.test(t)), nom + ' : taux à 1 décimale : ' + pctTxt);
-  check(A.lignesGroupes.some(l => l.startsWith('Mortinatalité') && l.endsWith(pctTxt[0])) && A.lignesGroupes.some(l => l.startsWith('Mortalité totale') && l.endsWith(pctTxt[1])), nom + ' : Reproduction, tableau par âge : ' + pctTxt);
+  check(A.lignesGroupes.some(l => l.startsWith('Mortinatalité') && l.endsWith(pctTxt[0])) && A.lignesGroupes.some(l => l.startsWith('Mortalité totale') && l.endsWith(pctTxt[1])) && A.lignesGroupes.some(l => l.startsWith('Mortalité après naissance') && l.endsWith(pctTxt[2])), nom + ' : Reproduction, tableau par âge : ' + pctTxt);
   eq(A.ratioSynth, A.ratioLact, nom + ' : « Traites / mises bas » Synthèse = Lactation (un calcul)');
   eq(A.misesBasLact, F.r.mb, nom + ' : mises bas de Lactation = bilan de reproduction');
   eq(A.ecran, A.pdf, nom + ' : Lactation, même règle à l\'écran et dans le PDF');
@@ -93,7 +93,7 @@ for (const pc of [false, true]) {
   const complet = lirePdfMots(await page.evaluate(() => Array.from(buildBilanCompletPdfBytes(DB.campagneDebut)))).mots.join(' ');
   check(new RegExp('MISES BAS ' + F.r.mb + '\\b').test(complet), nom + ' : PDF complet, mises bas = ' + F.r.mb);
   check(!/de réussite/i.test(age + complet), nom + ' : aucun « taux de réussite » dans les PDF');
-  check(complet.includes(pctTxt[0]) && complet.includes(pctTxt[1]) && /\(PMB\)/.test(complet) && !/\.\.\./.test(complet), nom + ' : PDF complet, taux à 1 décimale, libellé PMB, rien de coupé');
+  check(pctTxt.every(t => complet.includes(t)) && /\(PMB\)/.test(complet) && !/\.\.\./.test(complet), nom + ' : PDF complet, taux à 1 décimale, libellé PMB, rien de coupé');
   // Lactation : lait au litre à l'écran (ligne N-1 mobile, tuile PC) et dans le PDF ; même PDF qu'avant sur PC et mobile
   await page.evaluate(() => { bilanCampagneTab = 'lactation'; bilanLactationCampagneAffichee = DB.campagneDebut; render('bilan-campagne'); });
   const lactTxt = await page.evaluate(() => document.getElementById('app').textContent.replace(/\s+/g, ' '));

@@ -60,7 +60,7 @@ check(comp[0].join('|') === 'Indicateur|Campagne 2027|Campagne 2026|Écart', 'en
 check(ligne('Mises bas').slice(1).join('|') === '10|363|−353', 'mises bas : ' + ligne('Mises bas'));
 check(ligne('Agneaux nés').slice(1).join('|') === '12|427|−415', 'agneaux nés : ' + ligne('Agneaux nés'));
 check(ligne('Prolificité').slice(1, 3).join('|') === '1,20|1,18' && /^\+0,02$/.test(ligne('Prolificité')[3]), 'prolificité 1,20 vs 1,18 : ' + ligne('Prolificité'));
-check(ligne('Mortinatalité')[2] === '3,3 %' && ligne('Mortalité après naissance')[2] === '9,20 %' && ligne('Mortalité totale')[2] === '12,2 %', 'taux 2026 lus dans le résumé : ' + JSON.stringify(comp));
+check(ligne('Mortinatalité')[2] === '3,3 %' && ligne('Mortalité après naissance')[2] === '9,2 %' && ligne('Mortalité totale')[2] === '12,2 %', 'taux 2026 lus dans le résumé : ' + JSON.stringify(comp));
 check(ligne('Agneaux adoptés').slice(1).join('|') === '1|4|−3', 'adoptés 1 vs 4 (3 + 1 du résumé) : ' + ligne('Agneaux adoptés'));
 // couleurs : mortinatalité en hausse = mauvais, mortalité après naissance en baisse = bon
 const coul = await page.evaluate(() => [...document.querySelectorAll('.brd-t')[1].querySelectorAll('tr')].reduce((o, r) => { o[r.cells[0].textContent] = r.cells[3].firstElementChild ? r.cells[3].firstElementChild.className : ''; return o; }, {}));
