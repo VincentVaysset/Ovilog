@@ -141,4 +141,13 @@ eq([aller.note, aller.noteAg, aller.cal, aller.lot], [T, T, T, T], 'le texte rou
 eq([aller.noteStockee, aller.noteAgStockee, aller.calStockee, aller.lotStocke], [T2, T2, T2, T2], 'après modification et enregistrement, le texte stocké est exactement le texte tapé, sans entité');
 console.log('OK 2 aller-retour : notes (brebis, agnelle), évènement du calendrier et nom de lot rouverts, modifiés et enregistrés sans aucune conversion.');
 await browser.close();
+// 3) Calendrier : ses textes (types, notes d'évènement) passent par echapperHtml, jamais par xlsxEscape (réservé à Excel)
+{
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../www/index.html', import.meta.url), 'utf8');
+  const debut = src.indexOf('function renderJournal()'), fin = src.indexOf('\nfunction ', debut + 10);
+  check(debut > 0 && fin > debut, 'renderJournal introuvable');
+  check(!src.slice(debut, fin).includes('xlsxEscape('), 'renderJournal échappe encore avec xlsxEscape (echapperHtml attendu)');
+  console.log('OK 3 Calendrier : textes échappés par echapperHtml.');
+}
 console.log('OK test_echappement');
