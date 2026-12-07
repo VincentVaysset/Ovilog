@@ -37,7 +37,7 @@ function pieger() {
 
 const VUES = [
   'home', 'list', 'beliers', 'agneaux', 'agnelles', 'agnelles-inventaire', 'inventaire', 'inventaire-actifs', 'sanitaire', 'sous-delai', 'ordonnances', 'produits-delais',
-  'journal', 'registre', 'controle-laitier', 'qualite', 'lots', 'mouvement-groupe', 'mouvements', 'traitements-collectifs', 'historique-echo', 'echo-rapide',
+  ['journal', 'calendrierOnglet="calendrier"'], ['journal', 'calendrierOnglet="notes";notesCahierF={q:"",type:"",periode:"tout"}'], 'registre', 'controle-laitier', 'qualite', 'lots', 'mouvement-groupe', 'mouvements', 'traitements-collectifs', 'historique-echo', 'echo-rapide',
   'misebas-rapide', 'declaration-annuelle', 'liste-serie', 'soins-sans-bio',
   ['bilan-campagne', 'bilanCampagneTab="reproduction"'], ['bilan-campagne', 'bilanCampagneTab="lactation"'],
   ['parametres', 'parametresRubrique="exploitation";parametresTab="exploitation"'], ['parametres', 'parametresRubrique="listes";parametresTab="listes"'], ['parametres', 'parametresRubrique="campagne";parametresTab="campagne"'],
@@ -125,7 +125,7 @@ const aller = await mobile.page.evaluate(async ({ t, t2 }) => {
   r.noteAgStockee = ag.notes[0].texte;
   // évènement du calendrier
   DB.journal = [{ type: DB.typesJournal[0], date: '2026-12-04', note: t }];
-  calendrierEdition = 0; render('journal');
+  calendrierEdition = 0; calendrierOnglet = 'calendrier'; render('journal');
   r.cal = document.getElementById('f-journal-note').value;
   document.getElementById('f-journal-note').value = t2; document.getElementById('btn-save-journal').click();
   r.calStockee = DB.journal[0].note;
