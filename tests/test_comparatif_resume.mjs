@@ -60,7 +60,7 @@ check(comp[0].join('|') === 'Indicateur|Campagne 2027|Campagne 2026|Écart', 'en
 check(ligne('Mises bas').slice(1).join('|') === '10|363|−353', 'mises bas : ' + ligne('Mises bas'));
 check(ligne('Agneaux nés').slice(1).join('|') === '12|427|−415', 'agneaux nés : ' + ligne('Agneaux nés'));
 check(ligne('Prolificité').slice(1, 3).join('|') === '1,20|1,18' && /^\+0,02$/.test(ligne('Prolificité')[3]), 'prolificité 1,20 vs 1,18 : ' + ligne('Prolificité'));
-check(ligne('Mortinatalité')[2] === '3,28 %' && ligne('Mortalité après naissance')[2] === '9,20 %' && ligne('Mortalité totale')[2] === '12,18 %', 'taux 2026 lus dans le résumé : ' + JSON.stringify(comp));
+check(ligne('Mortinatalité')[2] === '3,3 %' && ligne('Mortalité après naissance')[2] === '9,20 %' && ligne('Mortalité totale')[2] === '12,2 %', 'taux 2026 lus dans le résumé : ' + JSON.stringify(comp));
 check(ligne('Agneaux adoptés').slice(1).join('|') === '1|4|−3', 'adoptés 1 vs 4 (3 + 1 du résumé) : ' + ligne('Agneaux adoptés'));
 // couleurs : mortinatalité en hausse = mauvais, mortalité après naissance en baisse = bon
 const coul = await page.evaluate(() => [...document.querySelectorAll('.brd-t')[1].querySelectorAll('tr')].reduce((o, r) => { o[r.cells[0].textContent] = r.cells[3].firstElementChild ? r.cells[3].firstElementChild.className : ''; return o; }, {}));
@@ -99,9 +99,9 @@ console.log('OK 3 données vivantes prioritaires sur le résumé dès qu\'il y a
 
 // ================================================================ 4. PDF complet
 const pdf2027 = await page.evaluate(() => { const r = lirePdf(buildBilanCompletPdfBytes(2026)); return { t: r.textes.join(' | '), pages: r.pages }; });
-check(/Comparatif 2027 vs 2026/.test(pdf2027.t) && /353/.test(pdf2027.t) && /427/.test(pdf2027.t) && /3,28/.test(pdf2027.t), 'PDF 2027 : comparatif avec les chiffres 2026 du résumé');
+check(/Comparatif 2027 vs 2026/.test(pdf2027.t) && /353/.test(pdf2027.t) && /427/.test(pdf2027.t) && /3,3 %/.test(pdf2027.t), 'PDF 2027 : comparatif avec les chiffres 2026 du résumé');
 const pdf2026 = await page.evaluate(() => { const r = lirePdf(buildBilanCompletPdfBytes(2025)); return { t: r.textes.join(' | '), pages: r.pages }; });
-check(/Chiffres du résumé de la campagne 2026/.test(pdf2026.t) && /Bilan externe/.test(pdf2026.t) && /363/.test(pdf2026.t) && /1,18/.test(pdf2026.t) && /12,18/.test(pdf2026.t), 'PDF 2026 : source du résumé et chiffres du bilan du 23/09');
+check(/Chiffres du résumé de la campagne 2026/.test(pdf2026.t) && /Bilan externe/.test(pdf2026.t) && /363/.test(pdf2026.t) && /1,18/.test(pdf2026.t) && /12,2 %/.test(pdf2026.t), 'PDF 2026 : source du résumé et chiffres du bilan du 23/09');
 check(/Non disponible pour cette campagne/.test(pdf2026.t) && /Agneaux adopt/.test(pdf2026.t), 'PDF 2026 : courbe / millésimes non disponibles, adoptés');
 check(!/allaitement artificiel/i.test(pdf2026.t), 'PDF : aucun « allaitement artificiel »');
 console.log('OK 4 PDF complet : comparatif 2027 vs 2026, PDF 2026 lu depuis le résumé (source, chiffres, non disponible, adoptés).');

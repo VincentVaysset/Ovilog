@@ -156,7 +156,7 @@ kpiR.forEach((k, i) => { const nb = (k[2].match(/\d+/g) || []).join('/').split('
 check(await pc.evaluate(() => !/Taux de réussite/.test(document.getElementById('app').textContent)) && await mob.evaluate(() => !document.querySelector('.bc-taux') && !/de réussite/.test(document.getElementById('app').textContent)), 'Reproduction : plus de ligne « Taux de réussite global » (PC et mobile)');
 const ligPc = await pc.evaluate(() => [...document.querySelector('.brd-t').querySelectorAll('tr')].slice(1).map(tr => [...tr.children].map(td => td.textContent.trim())));
 const ligMobCles = await mob.evaluate(() => [...document.querySelectorAll('#bc-groupes .bc-lg:not(.hidden)')].map(l => [...l.children].map(c => c.textContent.trim())));
-eq(ligMobCles.map(l => l[0]), ['Brebis présentes', 'Mises bas', 'Fertilité', 'Prolificité', 'Agneaux nés', 'Femelles', 'Mâles', 'Morts-nés', 'Morts après naissance', 'Mortinatalité', 'Mortalité après naissance', 'Mortalité totale'], 'lignes affichées d\'office : agneaux (femelles, mâles) et mortalité');
+eq(ligMobCles.map(l => l[0]), ['Brebis présentes à la mise bas (PMB)', 'Mises bas', 'Fertilité', 'Prolificité', 'Agneaux nés', 'Femelles', 'Mâles', 'Morts-nés', 'Morts après naissance', 'Mortinatalité', 'Mortalité après naissance', 'Mortalité totale'], 'lignes affichées d\'office : agneaux (femelles, mâles) et mortalité');
 await mob.click('#bc-tout-afficher');
 const ligMob = await mob.evaluate(() => [...document.querySelectorAll('#bc-groupes .bc-lg')].map(l => [...l.children].map(c => c.textContent.trim())));
 check(await mob.evaluate(() => document.querySelectorAll('#bc-groupes .bc-lg.hidden').length === 0) && (await mob.textContent('#bc-tout-afficher')) === 'Réduire', '« Tout afficher » montre toutes les lignes');

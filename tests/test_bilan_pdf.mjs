@@ -69,7 +69,7 @@ a('Bilan de reproduction', 'Campagne 2026 · du 01/10/2025 au 30/09/2026 · trou
 a('363', '1,18', '3,3 %', '9,2 %', '427 agneaux nés', '14 mort(s)-né(s)', '38 sur 413 nés vivants');
 // tableau par groupe : lignes lues dans l'ordre d'écriture (libellé, brebis, antenaises, total)
 const ligne = (lib) => { const i = txt.indexOf(lib); return txt.slice(i + 1, i + 4); };
-const attendu = { 'Mises bas': ['296', '67', '363'], 'Portées simples': ['237', '62', '299'], 'Portées doubles': ['59', '5', '64'], 'Portées triples': ['0', '0', '0'], 'Agneaux nés': ['355', '72', '427'], 'Femelles': ['175', '38', '213'], 'Mâles': ['172', '28', '200'], 'Morts-nés': ['8', '6', '14'], 'Morts après naissance': ['25', '13', '38'], 'Prolificité': ['1,20', '1,07', '1,18'], 'Mortalité totale': ['9,30 %', '26,39 %', '12,18 %'] };
+const attendu = { 'Mises bas': ['296', '67', '363'], 'Portées simples': ['237', '62', '299'], 'Portées doubles': ['59', '5', '64'], 'Portées triples': ['0', '0', '0'], 'Agneaux nés': ['355', '72', '427'], 'Femelles': ['175', '38', '213'], 'Mâles': ['172', '28', '200'], 'Morts-nés': ['8', '6', '14'], 'Morts après naissance': ['25', '13', '38'], 'Prolificité': ['1,20', '1,07', '1,18'], 'Mortalité totale': ['9,3 %', '26,4 %', '12,2 %'] };
 // repère le tableau par groupe : après « Bilan par groupe d'âge »
 const debut = txt.indexOf("Bilan par groupe d'âge");
 const dansTableau = (lib) => { const i = txt.indexOf(lib, debut); return txt.slice(i + 1, i + 4); };
@@ -77,7 +77,7 @@ for (const [lib, v] of Object.entries(attendu)) check(dansTableau(lib).join('|')
 a('Mises bas par semaine', 'S1', 'S10', '84', 'Répartition des portées', 'Simples', '299', 'Détail par millésime', 'Mouvements des brebis', 'Mouvements des agneaux', 'Nés vivants', '413'.replace('413', '413'));
 check(txt.filter(t => /^Page \d\/2$/.test(t)).length === 2, 'pieds de page « Page 1/2 » et « Page 2/2 »');
 check(!txt.some(t => /portées doubles.*%/i.test(t) && /\d %/.test(t)), 'aucun pourcentage de portées doubles (supprimé)');
-console.log('OK 1 PDF complet : structure valide, 2 pages, KPI et tableau par groupe égaux au bilan du 23/09 (296+67, 299/64/0, 427, 38, 1,20/1,07/1,18, 9,30/26,39/12,18 %), courbe, portées, millésimes, mouvements, pieds de page.');
+console.log('OK 1 PDF complet : structure valide, 2 pages, KPI et tableau par groupe égaux au bilan du 23/09 (296+67, 299/64/0, 427, 38, 1,20/1,07/1,18, 9,3/26,4/12,2 %), courbe, portées, millésimes, mouvements, pieds de page.');
 
 // ================================================================ 2. campagne passée, vide, grosse campagne
 r = await page.evaluate(() => {

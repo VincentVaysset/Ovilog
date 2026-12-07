@@ -75,7 +75,7 @@ check(/427 agneaux nés/.test(await texte(page, '.brd-kpi')) && /14 morts-nés/.
 check(!/doubles/i.test(await texte(page, '.brd-kpis')), 'aucune mention « portées doubles » dans les KPI');
 const sub = await texte(page, '.brd-sub');
 check(sub === 'Campagne 2026 · du 01/10/2025 au 30/09/2026 · troupeau entier', 'sous-titre : ' + sub);
-const att = { 'Mises bas': ['296', '67', '363'], 'Portées simples': ['237', '62', '299'], 'Portées doubles': ['59', '5', '64'], 'Portées triples': ['0', '0', '0'], 'Agneaux nés': ['355', '72', '427'], 'Femelles': ['175', '38', '213'], 'Mâles': ['172', '28', '200'], 'Morts-nés': ['8', '6', '14'], 'Morts après naissance': ['25', '13', '38'], 'Prolificité': ['1,20', '1,07', '1,18'], 'Mortalité totale': ['9,30 %', '26,39 %', '12,18 %'], 'Brebis présentes': ['326', '75', '401'] };
+const att = { 'Mises bas': ['296', '67', '363'], 'Portées simples': ['237', '62', '299'], 'Portées doubles': ['59', '5', '64'], 'Portées triples': ['0', '0', '0'], 'Agneaux nés': ['355', '72', '427'], 'Femelles': ['175', '38', '213'], 'Mâles': ['172', '28', '200'], 'Morts-nés': ['8', '6', '14'], 'Morts après naissance': ['25', '13', '38'], 'Prolificité': ['1,20', '1,07', '1,18'], 'Mortalité totale': ['9,3 %', '26,4 %', '12,2 %'], 'Brebis présentes à la mise bas (PMB)': ['326', '75', '401'] };
 for (const [lib, v] of Object.entries(att)) {
   const got = await ligneTable(page, 0, lib);
   check(got && got.join('|') === v.join('|'), 'tableau par groupe « ' + lib + ' » attendu ' + v + ', obtenu ' + got);

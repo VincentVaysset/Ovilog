@@ -7942,7 +7942,9 @@ function campagneLabel(campagneDebutVal) {
    archivées), plus TOUTES DB.brebis comme avant pour celles encore
    vivantes. */
 function misesBasTroupeauCampagne(campagne) {
-  return registreEntriesFor('brebis').filter(entry => (entry.agnelages || []).some(a => a && a.campagne === campagne)).length;
+  // MÊME population et même règle que bilanReproductionCampagne(campagne).groupes.total.misesBas (brebisDuBilan : fiches + registre,
+  // une fiche vivante jamais doublée par sa copie ; une mise bas par brebis) : un seul chiffre des mises bas partout
+  return brebisDuBilan().filter(s => (s.agnelages || []).some(a => a && a.campagne === campagne)).length;
 }
 
 /* Effectif de brebis présentes à une date quelconque du passé -- même
@@ -10895,6 +10897,8 @@ function champCorrigeBadgeHtml(estCorrige, resetBtnId) {
   </div>`;
 }
 
+// Lait produit AFFICHÉ (Synthèse, onglet Lactation PC et mobile, PDF Lactation, lignes N-1) : arrondi au litre, UNE fonction
+function litresEntiers(v) { return v === null || v === undefined ? '—' : String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' L'; }
 function bilanLactationHtml() {
   const campagnes = campagnesDisponiblesSieol();
   if (bilanLactationCampagneAffichee === null || !campagnes.includes(bilanLactationCampagneAffichee)) {
@@ -10904,8 +10908,8 @@ function bilanLactationHtml() {
     bilanLactationCampagneAffichee = campagnes.length > 1 ? campagnes[1] : campagnes[0];
   }
   const campagne = bilanLactationCampagneAffichee;
-  const ind = bilanLactationIndicateurs(campagne);
-  const indN1 = bilanLactationIndicateurs(campagne - 1);
+  const ind = bilanLactationIndicateurs(campagne, optsLactationEcran());   // même règle que le PC, la Synthèse et le PDF
+  const indN1 = bilanLactationIndicateurs(campagne - 1, optsLactationEcran());
   const txt = (v, suffix) => v !== null && v !== undefined ? fmtDecimal(v, 1) + (suffix || '') : '—';
 
   return `
@@ -10928,7 +10932,7 @@ function bilanLactationHtml() {
       <input type="number" step="1" id="bilan-lactation-brebis-traite" placeholder="ex: 415" value="${ind.brebisTraite !== null && ind.brebisTraite !== undefined ? ind.brebisTraite : ''}">
       ${champCorrigeBadgeHtml(ind.brebisTraiteCorrige, 'btn-reset-lactation-brebis-traite')}`}
       <div style="font-size:11px;color:var(--text-muted);margin-top:8px;">Litrage total pré-rempli automatiquement depuis le tank de Production laitière (modifiable si la saisie tank est incomplète). ${ind.brebisTraiteComptage ? 'Brebis passées à la traite = comptage Ovilog (contrôle avec lait ou mise à la traite, avec ou sans mise bas) ; le chiffre saisi ne sert que de contrôle.' : 'Brebis passées à la traite = toutes celles ayant eu au moins un contrôle laitier cette campagne, calculé automatiquement (modifiable au besoin).'}</div>
-      <div style="font-size:12px;color:var(--text-muted);margin-top:10px;">Campagne ${campagneLabel(campagne - 1)} (N-1) : ${txt(indN1.litrageTotal, ' L')} · ${indN1.brebisTraite !== null ? indN1.brebisTraite : '—'} brebis</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-top:10px;">Campagne ${campagneLabel(campagne - 1)} (N-1) : ${litresEntiers(indN1.litrageTotal)} · ${indN1.brebisTraite !== null ? indN1.brebisTraite : '—'} brebis</div>
     </div>
 
     <div class="grid2">
@@ -11010,7 +11014,7 @@ function bilanLactationDesktopHtml() {
   const d = bilanLactationPcData(campagne), ind = d.ind, indN1 = d.indN1, sc = d.sansControle;
   const nb = (v, dec, suf) => v === null || v === undefined ? '—' : fmtDecimal(v, dec === undefined ? 1 : dec) + (suf || '');
   const entier = (v, suf) => v === null || v === undefined ? '—' : String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (suf || '');
-  const litres = v => v === null || v === undefined ? '—' : entier(v, ' L');
+  const litres = litresEntiers;
   // ---- indicateur « mises bas sans contrôle laitier »
   let kSans;
   if (!sc.actif) kSans = pcKpi('Mises bas sans contrôle laitier', '—', libelleAttenteSansControle(sc), 'neutre');
@@ -11837,7 +11841,7 @@ function effectifDebutCampagne() {
   const ref = dateLocaleDepuisISO(debut);
   return { date: debut, liste: brebisDuBilan().filter(s => estBrebisPresenteALaDate(s, ref)) };
 }
-const optsLactationEcran = () => isDesktopMode() ? { avecResume: true } : undefined;   // mêmes options que l'onglet Lactation (PC / mobile)
+const optsLactationEcran = () => ({ avecResume: true });   // UNE règle (07/12) : onglet Lactation PC et mobile, Synthèse, PDF et Excel Lactation
 function bilanTechniqueData() {
   const N = DB.campagneDebut;
   if (N === null || N === undefined) return null;
@@ -11874,8 +11878,9 @@ function bilanTechniqueData() {
   if (comptage.ayant.length !== R.traites) ecarts.push({ texte: 'Traites ayant mis bas du comptage (' + comptage.ayant.length + ') ≠ traites du bloc Traite (' + R.traites + ')', numeros: [] });
   if (comptage.total !== lait.brebisTraite) ecarts.push({ texte: 'Brebis traites : ' + comptage.ayant.length + ' ayant mis bas + ' + comptage.sansMB.length + ' sans mise bas = ' + comptage.total + ' ≠ onglet Lactation (' + lait.brebisTraite + ')', numeros: nums(comptage.sansMB) });
   if (lait.misesBasSource === 'donnees' && lait.misesBas !== R.ayant) ecarts.push({ texte: 'Mises bas de l\'onglet Lactation (' + lait.misesBas + ') ≠ ayant mis bas (' + R.ayant + ')', numeros: [] });
-  const ratio = R.ayant > 0 ? Math.round(R.traites / R.ayant * 1000) / 10 : null;
-  if (R.ayant > 0 && lait.misesBasSource === 'donnees' && ratio !== lait.ratioTraitesMisesBas) ecarts.push({ texte: 'Traites / mises bas de la Synthèse (' + fmtDecimal(ratio, 1) + ' %) ≠ onglet Lactation (' + fmtDecimal(lait.ratioTraitesMisesBas, 1) + ' %)', numeros: [] });
+  // « Traites / mises bas » : UN calcul, celui de l'onglet Lactation (bilanLactationIndicateurs) ; ses deux termes sont contrôlés ci-dessus
+  // (traites ayant mis bas = bloc Traite, mises bas = ayant mis bas)
+  const ratio = lait.ratioTraitesMisesBas;
   return { campagne: N, R, agneaux, lait, laitPrec, troupeau, portees, comptage: { ayant: comptage.ayant.length, sansMB: comptage.sansMB.length, total: comptage.total }, renouv, restes,
     provisoire: Object.values(restes).some(n => n > 0), ratioTraitesMisesBas: ratio, ecarts };
 }
@@ -11891,7 +11896,7 @@ const fmtNombreSynthese = v => v === null || v === undefined ? '—' : String(v)
    Présentes / sorties (pres, sort) : détail affiché sur PC seulement. */
 function sectionsSynthese(D) {
   const R = D.R, L = R.lignes, T = D.troupeau, A = D.agneaux, Pt = D.portees, p = pctRecap, nb = fmtNombreSynthese;
-  const tx = v => v === null || v === undefined ? '—' : fmtDecimal(Math.round(v * 1000) / 10, 1) + ' %';
+  const tx = v => brdPct(v);   // taux d'agneaux (mortalité totale, mortinatalité) : MÊME format que l'onglet Reproduction, 1 décimale
   const ps = o => ({ pres: o.presentes, sort: o.sorties });
   const troupeau = [
     { l: 'Effectif début de campagne', n: nb(T.effectif), p: '', base: '', c: 'k' },
@@ -11931,7 +11936,7 @@ function sectionsSynthese(D) {
     { l: 'Traites sans mise bas', n: nb(D.comptage.sansMB), p: '', base: 'hors base', c: '' },
     { l: 'Total brebis traites', n: nb(D.comptage.total), p: '', base: '', c: 'k' }
   ];
-  const l = D.lait, lp = D.laitPrec || {}, litres = v => v === null || v === undefined ? '—' : nb(Math.round(v)) + ' L';
+  const l = D.lait, lp = D.laitPrec || {}, litres = litresEntiers;
   const lait = [
     { l: 'Lait produit' + (D.provisoire ? ' à date' : ''), v: litres(l.litrageTotal), base: l.litrageTotalCorrige ? 'valeur corrigée' : 'tank', prec: litres(lp.litrageTotal), c: 'k' },
     { l: 'Lait par brebis traite', v: litresSynthese(l.litragePartraite), base: nb(l.brebisTraite) + ' brebis traite' + (l.brebisTraite > 1 ? 's' : ''), prec: litresSynthese(lp.litragePartraite), c: 'k' },
@@ -12518,7 +12523,7 @@ function brdLignesGroupes(b) {
   const brut = v => v === null || v === undefined ? '—' : v;
   const out = [];
   const ligne = (cls, label, f, fmt, opt) => out.push(Object.assign({ cls, label, v: [fmt(f(AD)), fmt(f(AN)), fmt(f(T))] }, opt || {}));
-  ligne('', 'Brebis présentes', g => g.presentes, brut, { cle: true });
+  ligne('', 'Brebis présentes à la mise bas (PMB)', g => g.presentes, brut, { cle: true });   // même libellé que la Synthèse
   ligne('b', 'Mises bas', g => g.misesBas, id, { cle: true, gras: true });
   ligne('i', 'Fertilité (mises bas ÷ présentes)', g => g.fertilite, v => brdPct(v), { cle: true, court: 'Fertilité' });
   ligne('b', 'Prolificité', g => g.prolificite, v => brdNum(v), { cle: true });
@@ -12534,9 +12539,9 @@ function brdLignesGroupes(b) {
   ligne('i', 'Mâles', g => g.nes.males, id, { cle: true });
   ligne('i', 'Morts-nés', g => g.nes.mortNes, id, { cle: true });
   ligne('b', 'Morts après naissance', g => g.mortsApres, id, { cle: true });
-  ligne('i', 'Mortinatalité', g => g.mortinatalite, v => brdPct(v, 2), { cle: true });
+  ligne('i', 'Mortinatalité', g => g.mortinatalite, v => brdPct(v), { cle: true });   // 1 décimale partout (comme la Synthèse)
   ligne('i', 'Mortalité après naissance', g => g.mortaliteApresNaissance, v => brdPct(v, 2), { cle: true });
-  ligne('b', 'Mortalité totale', g => g.mortaliteTotale, v => brdPct(v, 2), { cle: true });
+  ligne('b', 'Mortalité totale', g => g.mortaliteTotale, v => brdPct(v), { cle: true });
   ligne('i', 'Agneaux adoptés', g => g.adoptes || 0, id);
   if (T.nes.sexeInvalide > 0) ligne('i', 'Sexe non renseigné', g => g.nes.sexeInvalide, id);
   return out;
@@ -12663,9 +12668,9 @@ function bilanReproductionDesktopHtml() {
       ${lc('Mises bas', g => g.misesBas, entierPlain, { dec: 0, neutre: true })}
       ${lc('Agneaux nés', g => g.nes.total, entierPlain, { dec: 0, neutre: true })}
       ${lc('Prolificité', g => g.prolificite, v => brdNum(v), { dec: 2, bonSiHausse: true })}
-      ${lc('Mortinatalité', g => g.mortinatalite, v => brdPct(v, 2), { unite: 'pt', dec: 2, bonSiHausse: false })}
+      ${lc('Mortinatalité', g => g.mortinatalite, v => brdPct(v), { unite: 'pt', dec: 1, bonSiHausse: false })}
       ${lc('Mortalité après naissance', g => g.mortaliteApresNaissance, v => brdPct(v, 2), { unite: 'pt', dec: 2, bonSiHausse: false })}
-      ${lc('Mortalité totale', g => g.mortaliteTotale, v => brdPct(v, 2), { unite: 'pt', dec: 2, bonSiHausse: false })}
+      ${lc('Mortalité totale', g => g.mortaliteTotale, v => brdPct(v), { unite: 'pt', dec: 1, bonSiHausse: false })}
       ${lc('Agneaux adoptés', g => g.adoptes || 0, entierPlain, { dec: 0, neutre: true })}
     </table>
   </div>`;
@@ -29919,7 +29924,7 @@ function buildBilanAgeExactPdfBytes(campagne) {
   const ratTxt = v => v !== null ? fmtDecimal(v, 2) : '—';
   const doc = pdfProdDoc();
   doc.page('Bilan de reproduction troupeau', (campagnePdf !== null && campagnePdf !== undefined ? 'Campagne ' + campagneLabel(campagnePdf) + ' · ' : '') + cohort.length + ' brebis présentes (toutes brebis confondues, IA + Éponge + MN)', pdfPied('Bilan de reproduction troupeau', campagnePdf !== null && campagnePdf !== undefined ? 'Campagne ' + campagneLabel(campagnePdf) : undefined));
-  doc.tuiles([pdfTuile('vert', 'Brebis présentes', cohort.length), pdfTuile('bleu', 'Mises bas', b.groupes.total.misesBas)]);
+  doc.tuiles([pdfTuile('vert', 'Brebis présentes à la mise bas (PMB)', cohort.length), pdfTuile('bleu', 'Mises bas', b.groupes.total.misesBas)]);
   if (horsCohorte > 0) doc.note(horsCohorte + ' mise' + (horsCohorte > 1 ? 's' : '') + ' bas de brebis absente' + (horsCohorte > 1 ? 's' : '') + ' de la population de départ : comptée' + (horsCohorte > 1 ? 's' : '') + ' dans le total, pas dans le détail par millésime.', 8.5);
   if (classement.avertissement) doc.note('Attention : ' + classement.avertissement, 8.5);
   if (classement.sansAnnee > 0) doc.note(classement.sansAnnee + ' brebis sans année de naissance lisible dans le n° officiel (ligne « Année inconnue », rangées avec les brebis).', 8.5);
@@ -30095,21 +30100,29 @@ function buildBilanCompletPdfBytes(N) {
     });
     y -= hLigne;
     lignes.forEach((l, k) => {
-      if (y - hLigne < PDF_MARGIN + 18) nouvellePage();
+      // libellé (1re case) trop long pour sa colonne : il passe sur deux lignes, jamais coupé (la ligne du tableau s'agrandit)
+      const gras0 = !!l.b, place0 = largeurs[0] - 8 - (l.i ? 8 : 0), lib = String(l.cells[0]);
+      let lignesLib = [lib];
+      if (pdfTextWidth(lib, taille, gras0) > place0) {
+        const mots = lib.split(' '), l1 = [];
+        while (mots.length > 1 && pdfTextWidth(l1.concat(mots[0]).join(' '), taille, gras0) <= place0) l1.push(mots.shift());
+        if (l1.length) lignesLib = [l1.join(' '), mots.join(' ')];
+      }
+      const h = hLigne + (lignesLib.length - 1) * (taille + 1.5);
+      if (y - h < PDF_MARGIN + 18) nouvellePage();
       cx = x;
       const dernier = k === lignes.length - 1, fond = k % 2 === 0 ? beige : C.blanc;
-      c += dernier ? pdfRectArrondiOp(x, y - hLigne + 3.5, w, hLigne, 0, 4, fond) : pdfFillRectOp(x, y - hLigne + 3.5, w, hLigne, fond);
+      c += dernier ? pdfRectArrondiOp(x, y - h + 3.5, w, h, 0, 4, fond) : pdfFillRectOp(x, y - h + 3.5, w, h, fond);
       l.cells.forEach((t, i) => {
         const gras = !!l.b || (colTotal && i === largeurs.length - 1);
         const font = gras ? 'FB' : 'F1';
         const estTot = colTotal && i === largeurs.length - 1;
         const couleur = estTot ? X.vertTitre : (l.i && i === 0 ? C.gris : C.texte);
-        const txt = pdfFit(t, taille, gras, largeurs[i] - 8 - (i === 0 && l.i ? 8 : 0));
-        if (i === 0) c += pdfTextColorOp(cx + 4 + (l.i ? 8 : 0), y - 4.5, txt, font, taille, couleur);
-        else c += pdfTextColorOp(cx + largeurs[i] - 4 - pdfTextWidth(txt, taille, gras), y - 4.5, txt, font, taille, couleur);
+        if (i === 0) lignesLib.forEach((lt, j) => { c += pdfTextColorOp(cx + 4 + (l.i ? 8 : 0), y - 4.5 - j * (taille + 1.5), pdfFit(lt, taille, gras, place0), font, taille, couleur); });
+        else { const txt = pdfFit(t, taille, gras, largeurs[i] - 8); c += pdfTextColorOp(cx + largeurs[i] - 4 - pdfTextWidth(txt, taille, gras), y - 4.5, txt, font, taille, couleur); }
         cx += largeurs[i];
       });
-      y -= hLigne;
+      y -= h;
     });
     return y;
   };
@@ -30163,7 +30176,7 @@ function buildBilanCompletPdfBytes(N) {
   const l3 = (cls, label, f, fmt) => ({ b: cls === 'b', i: cls === 'i', cells: [label, fmt(f(AD)), fmt(f(AN)), fmt(f(T))] });
   const idf = v => v === null || v === undefined ? '—' : String(v);
   const lg = [
-    l3('', 'Brebis présentes', g => g.presentes, idf), l3('b', 'Mises bas', g => g.misesBas, idf),
+    l3('', 'Brebis présentes à la mise bas (PMB)', g => g.presentes, idf), l3('b', 'Mises bas', g => g.misesBas, idf),
     l3('i', 'Fertilité', g => g.fertilite, v => pct(v)),
     l3('i', 'Portées simples', g => g.portees.simples, idf), l3('i', 'Portées doubles', g => g.portees.doubles, idf), l3('i', 'Portées triples', g => g.portees.triples, idf)
   ];
@@ -30172,8 +30185,8 @@ function buildBilanCompletPdfBytes(N) {
   lg.push(l3('b', 'Agneaux nés', g => g.nes.total, idf), l3('i', 'Femelles', g => g.nes.femelles, idf), l3('i', 'Mâles', g => g.nes.males, idf), l3('i', 'Morts-nés', g => g.nes.mortNes, idf), l3('i', 'Agneaux adoptés', g => g.adoptes || 0, idf));
   if (T.nes.sexeInvalide > 0) lg.push(l3('i', 'Sexe non renseigné', g => g.nes.sexeInvalide, idf));
   lg.push(l3('b', 'Morts après naissance', g => g.mortsApres, idf), l3('b', 'Prolificité', g => g.prolificite, v => num(v)),
-    l3('i', 'Mortinatalité', g => g.mortinatalite, v => pct(v, 2)), l3('i', 'Mortalité après naissance', g => g.mortaliteApresNaissance, v => pct(v, 2)),
-    l3('b', 'Mortalité totale', g => g.mortaliteTotale, v => pct(v, 2)));
+    l3('i', 'Mortinatalité', g => g.mortinatalite, v => pct(v)), l3('i', 'Mortalité après naissance', g => g.mortaliteApresNaissance, v => pct(v, 2)),
+    l3('b', 'Mortalité totale', g => g.mortaliteTotale, v => pct(v)));
   const mAnt = b.population.classement.millesimeAntenaise;
   titre(xG, "Bilan par groupe d'âge", mAnt !== null ? 'Antenaises = millésime ' + mAnt + ' (le plus jeune) ; brebis = les autres' : null);
   tableau({ x: xG, largeurs: [112, 42, 62, 42], entete: ['Indicateur', 'Brebis', 'Antenaises', 'Total'], lignes: lg, colAmbre: 2, taille: 8 });
@@ -30238,7 +30251,7 @@ function buildBilanCompletPdfBytes(N) {
   const lcp = (lib, f, fmt, dec, pt) => ({ cells: [lib, cur ? fmt(f(cur)) : '—', prev ? fmt(f(prev)) : '—', ecartPdf(cur ? f(cur) : null, prev ? f(prev) : null, dec, pt)] });
   tableau({ x: L, largeurs: [195, 110, 110, 100], colTotal: false, entete: ['Indicateur', 'Campagne ' + b.libelle, 'Campagne ' + prevB.libelle, 'Écart'],
     lignes: [lcp('Mises bas', g => g.misesBas, String, 0), lcp('Agneaux nés', g => g.nes.total, String, 0), lcp('Prolificité', g => g.prolificite, v => num(v), 2),
-      lcp('Mortinatalité', g => g.mortinatalite, v => pct(v, 2), 2, true), lcp('Mortalité après naissance', g => g.mortaliteApresNaissance, v => pct(v, 2), 2, true), lcp('Mortalité totale', g => g.mortaliteTotale, v => pct(v, 2), 2, true)] });
+      lcp('Mortinatalité', g => g.mortinatalite, v => pct(v), 1, true), lcp('Mortalité après naissance', g => g.mortaliteApresNaissance, v => pct(v, 2), 2, true), lcp('Mortalité totale', g => g.mortaliteTotale, v => pct(v), 1, true)] });
   y -= 14;
 
   // ---- mouvements des brebis
@@ -30344,8 +30357,8 @@ function bilanLactationIndicateurs(campagne, opts) {
   const brebisTraite = courante ? comptage.total : (brebisTraiteCorrige ? saisieTraite : brebisPasseesTraiteCampagne(campagne));
   const traitesAyantMisBas = courante ? comptage.ayant.length : brebisTraite;   // numérateur de « traites / mises bas »
   let misesBas = misesBasTroupeauCampagne(campagne), misesBasSource = misesBas > 0 ? 'donnees' : null;
-  // PC (et exports lancés depuis le PC) : sans mise bas enregistrée, le total du résumé de campagne (bilan externe saisi) sert de dénominateur.
-  // Sur mobile (opts absent) : comportement inchangé.
+  // Sans mise bas enregistrée, le total du résumé de campagne (bilan externe saisi) sert de dénominateur (opts.avecResume, posé par
+  // optsLactationEcran : PC, mobile, Synthèse, PDF et Excel ; une seule règle depuis le 07/12).
   if (misesBas === 0 && opts && opts.avecResume) {
     const r = DB.resumesCampagne && DB.resumesCampagne[campagne];
     if (r && r.groupes && r.groupes.adultes && r.groupes.antenaises) { misesBas = (r.groupes.adultes.misesBas || 0) + (r.groupes.antenaises.misesBas || 0); misesBasSource = misesBas > 0 ? 'resume' : null; }
@@ -30367,16 +30380,16 @@ function bilanLactationIndicateurs(campagne, opts) {
    l'export "conservé par campagne" demandé). */
 function buildBilanLactationPdfBytes(campagne) {
   // Charte colorée commune (pdfProdDoc) : MÊMES textes, lignes et chiffres que l'ancien PDF noir et blanc ; seule la mise en forme change.
-  const ind = bilanLactationIndicateurs(campagne, { avecResume: true });   // mêmes chiffres que la page PC, sur PC comme sur mobile (le PDF est identique)
-  const indN1 = bilanLactationIndicateurs(campagne - 1, { avecResume: true });
+  const ind = bilanLactationIndicateurs(campagne, optsLactationEcran());   // MÊME règle que l'écran (PC et mobile) et la Synthèse ; PDF identique PC / mobile
+  const indN1 = bilanLactationIndicateurs(campagne - 1, optsLactationEcran());
   const D = bilanLactationPcData(campagne);
   const txt = (v, suffix) => v !== null && v !== undefined ? fmtDecimal(v, 1) + (suffix || '') : '—';
   const txtInt = (v, suffix) => v !== null && v !== undefined ? v + (suffix || '') : '—';
   const doc = pdfProdDoc();
   doc.page('Bilan de lactation', 'Campagne ' + campagneLabel(campagne), pdfPied('Bilan de lactation', 'Campagne ' + campagneLabel(campagne)));
-  doc.tuiles([pdfTuile('vert', 'Litrage total produit', txt(ind.litrageTotal, ' L')), pdfTuile('bleu', 'Brebis passées à la traite', txtInt(ind.brebisTraite)), pdfTuile('ambre', 'Litrage / brebis traite', txt(ind.litragePartraite, ' L'))]);
+  doc.tuiles([pdfTuile('vert', 'Litrage total produit', litresEntiers(ind.litrageTotal)), pdfTuile('bleu', 'Brebis passées à la traite', txtInt(ind.brebisTraite)), pdfTuile('ambre', 'Litrage / brebis traite', txt(ind.litragePartraite, ' L'))]);
   const lignes = [
-    ['Litrage total produit', txt(ind.litrageTotal, ' L'), txt(indN1.litrageTotal, ' L')],
+    ['Litrage total produit', litresEntiers(ind.litrageTotal), litresEntiers(indN1.litrageTotal)],
     ['Brebis passées à la traite', txtInt(ind.brebisTraite), txtInt(indN1.brebisTraite)],
     ['Litrage / brebis traite', txt(ind.litragePartraite, ' L'), txt(indN1.litragePartraite, ' L')],
     ['Litrage / brebis présente', txt(ind.litrageParPresente, ' L'), txt(indN1.litrageParPresente, ' L')],
@@ -30409,8 +30422,8 @@ async function exportBilanLactationPdf(campagne) {
    pour l'éleveur qui voudrait ses propres calculs/graphiques d'une
    campagne à l'autre. */
 async function exportBilanLactationXlsx(campagne) {
-  const ind = bilanLactationIndicateurs(campagne, { avecResume: true });   // même contenu que le PDF et que la page PC, sur PC comme sur mobile
-  const indN1 = bilanLactationIndicateurs(campagne - 1, { avecResume: true });
+  const ind = bilanLactationIndicateurs(campagne, optsLactationEcran());   // même contenu que le PDF et que l'écran, sur PC comme sur mobile
+  const indN1 = bilanLactationIndicateurs(campagne - 1, optsLactationEcran());
   const rows = [
     ['Indicateur', 'Campagne ' + campagneLabel(campagne), 'Campagne ' + campagneLabel(campagne - 1)],
     ['Litrage total produit (L)', ind.litrageTotal, indN1.litrageTotal],

@@ -66,7 +66,7 @@ const [rp, rm] = await les2(() => {
 });
 check(rp === rm, 'avec un résumé de campagne : même PDF, octet pour octet, sur PC et sur mobile (le PC seul tenait compte du résumé)');
 const r2 = lire(Buffer.from(rp, 'base64'));
-for (const t of ['108178,0 L', '351', '308,2 L', '285,4 L', '96,7 %', '363']) check(r2.texte.includes(t) || r2.texte.includes(t.replace(',0', '')), 'chiffre « ' + t + ' » (page PC) dans le PDF : ' + r2.texte.replace(/\s+/g, ' ').slice(0, 300));
+for (const t of ['108 178 L', '351', '308,2 L', '285,4 L', '96,7 %', '363']) check(r2.texte.includes(t) || r2.texte.includes(t.replace(',0', '')), 'chiffre « ' + t + ' » (page PC) dans le PDF : ' + r2.texte.replace(/\s+/g, ' ').slice(0, 300));
 check(r2.texte.includes('Aucune saisie tank sur cette campagne.'), 'sans tank : note à la place du premier histogramme');
 eq(r2.pages, 1, 'toujours 1 page');
 console.log('OK 2 résumé de campagne : 96,7 % = 351 / 363, identique sur PC et mobile ; sans tank, notes à la place des barres.');
