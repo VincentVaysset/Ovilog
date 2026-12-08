@@ -7800,6 +7800,7 @@ function bilanReproductionCampagne(N) {
   };
   const mvVide = () => ({ entrees: { total: 0, renouvellement: 0, achat: 0, autres: 0, naissance: 0 }, sorties: { total: 0, ventes: 0, ventesReproduction: 0, mortes: 0, pertes: 0, autoconsommation: 0 } });
   const mvBrebis = { adultes: mvVide(), antenaises: mvVide() };
+  const causesMortesBrebis = {};   // cause de chaque mort comptée ci-dessous (même boucle : somme des causes = mortes), lue par mortaliteBrebisCampagne
   effectifEntriesFor('brebis').forEach(e => {
     const m = mvBrebis[groupeDe(e.eid)];
     sansDoublons(e.mouvements).forEach(x => {
@@ -7813,7 +7814,7 @@ function bilanReproductionCampagne(N) {
         m.sorties.total++;
         if (x.type === 'Vente') m.sorties.ventes++;
         else if (x.type === 'Vente reproduction') m.sorties.ventesReproduction++;
-        else if (typeMvt(x.type) === TYPE_MVT.MORT) m.sorties.mortes++;
+        else if (typeMvt(x.type) === TYPE_MVT.MORT) { m.sorties.mortes++; const c = String(x.cause || '').trim() || 'Non renseignée'; causesMortesBrebis[c] = (causesMortesBrebis[c] || 0) + 1; }
         else if (x.type === 'Perte' || x.type === SORTIE_INVENTAIRE) m.sorties.pertes++;
         else m.sorties.autoconsommation++;
       }
@@ -7874,7 +7875,7 @@ function bilanReproductionCampagne(N) {
       titre: 'du ' + jj(debutNominal) + ' au ' + jj(finNominal)
     },
     population: { presentes: cohort.length, classement: { millesimeAntenaise: classement.millesimeAntenaise, effectifAntenaises: classement.effectifAntenaises, effectifAdultes: classement.effectifBrebis, sansAnnee: classement.sansAnnee, renouvellement: classement.renouvellement, avertissement: estCourante ? classement.avertissement : null } },
-    horsBilan, sortiesAvantMiseBas,
+    horsBilan, sortiesAvantMiseBas, causesMortesBrebis,
     groupes,
     kpis: { misesBas: t.misesBas, prolificite: t.prolificite, mortinatalite: t.mortinatalite, mortaliteApresNaissance: t.mortaliteApresNaissance },
     semaines,
@@ -9571,8 +9572,8 @@ function accueilDesktopHtml() {
 
   const barresCauses = (lignes, couleur) => lignes.length === 0 ? '<div class="info">Aucune perte enregistrée cette campagne.</div>' : (() => { const max = Math.max(1, ...lignes.map(l => l[1])); return lignes.map(([nom, n]) => `<div class="rp"><div class="h"><span>${nom}</span><b>${n}</b></div><div class="tb2"><i class="${couleur}" style="width:${Math.round(n / max * 100)}%"></i></div></div>`).join(''); })();
   const mBr = d.mortalite.brebis, mAg = d.mortalite.agneaux;
-  const cardMortBrebis = `<div class="card apc-carte cliquable" id="bloc-mortalite"><div class="ch"><h3>Mortalité brebis</h3><span class="pill p-g">${mBr.pertes} perte${mBr.pertes > 1 ? 's' : ''} · ${pct1(mBr.pertes, mBr.base)} %</span></div>
-    <div class="info">Base : ${mBr.presentes} brebis présentes + ${mBr.pertes} perte${mBr.pertes > 1 ? 's' : ''} = ${mBr.base}.</div>
+  const cardMortBrebis = `<div class="card apc-carte cliquable" id="bloc-mortalite"><div class="ch"><h3>Mortalité brebis</h3><span class="pill p-g">${mBr.morts} mort${mBr.morts > 1 ? 's' : ''} · ${pctRecap(mBr.morts, mBr.base)}</span></div>
+    <div class="info">Base : ${mBr.effectif} brebis au début de la campagne${mBr.date ? ' (' + formatDateFr(mBr.date) + ')' : ''}${mBr.entrees ? ' + ' + mBr.entrees + ' entrée' + (mBr.entrees > 1 ? 's' : '') + ' en cours de campagne = ' + mBr.base : ''}.</div>
     <div class="sec">Causes</div>${barresCauses(mBr.causes, 'c-vert')}</div>`;
   const cardMortAgneaux = `<div class="card apc-carte cliquable" id="bloc-mortalite-agneaux"><div class="ch"><h3>Mortalité agneaux</h3><span class="pill p-a">${mAg.pertes} perte${mAg.pertes > 1 ? 's' : ''} · ${pct1(mAg.pertes, mAg.nes)} %</span></div>
     <div class="info">Base : ${mAg.nes} agneaux nés (dont ${mAg.mortNes} mort-né${mAg.mortNes > 1 ? 's' : ''}${mAg.avortons ? ', dont ' + mAg.avortons + ' avorton' + (mAg.avortons > 1 ? 's' : '') : ''}).</div>
@@ -9604,7 +9605,7 @@ function accueilPcData() {
     lait: { vide: points.every(p => p.actuel === null && p.precedent === null), points },
     attendues: { total: attendues.length, liste: motifs },
     mortalite: {
-      brebis: { pertes: mort.brebisMortesCount, presentes: s.total, base: s.total + mort.brebisMortesCount, causes: causesTriees(mort.causesCount) },
+      brebis: (() => { const M = mortaliteBrebisCampagne(); return M ? { morts: M.mortes, effectif: M.effectif, entrees: M.entrees, base: M.base, date: M.date, causes: causesTriees(M.causes) } : { morts: 0, effectif: 0, entrees: 0, base: 0, date: null, causes: [] }; })(),   // mortaliteBrebisCampagne : même calcul que la Synthèse
       agneaux: { pertes: mort.agneauxMorts, nes: s.totalAgneaux, mortNes: mort.agneauxMortNes, avortons: mort.agneauxAvortons, causes: (mort.agneauxMortNesSansCause > 0 ? [['Mort-nés', mort.agneauxMortNesSansCause]] : []).concat(mort.agneauxAvortons > 0 ? [['Avortons', mort.agneauxAvortons]] : []).concat(causesTriees(mort.causesAgneaux)) }
     }
   };
@@ -11903,6 +11904,33 @@ function effectifDebutCampagne() {
   const ref = dateLocaleDepuisISO(debut);
   return { date: debut, liste: brebisDuBilan().filter(s => estBrebisPresenteALaDate(s, ref)) };
 }
+/* Base des SORTIES de brebis de la campagne en cours (sorties, ventes, mortes, autres : Synthèse, Accueil PC, PDF) — UNE fonction (08/12) :
+   brebis présentes au DÉBUT RÉEL de la campagne (effectifDebutCampagne : jour de la bascule, agnelles passées brebis comprises une seule fois)
+   + brebis ENTRÉES pendant la campagne (absentes au début, encore présentes ou sorties depuis : achats, créations datées après le début).
+   Le renouvellement reste sur l'effectif de départ. Lecture seule. */
+function baseSortiesBrebisCampagne(eff) {
+  eff = eff || effectifDebutCampagne();
+  const aujourdhui = jourAujourdhuiISO(), refJour = dateLocaleDepuisISO(aujourdhui);
+  // effectif de départ rattaché aux MÊMES fiches que `toutes`, par l'EID : brebisDuBilan() recrée à chaque appel la fiche d'une brebis présente
+  // seulement au registre (sinon elle comptait à la fois dans l'effectif de départ et dans les entrées)
+  const toutes = brebisDuBilan(), eidsDebut = new Set(eff.liste.map(x => x.eid)), debut = toutes.filter(x => eidsDebut.has(x.eid)), dansDebut = new Set(debut);
+  const presentesADate = toutes.filter(x => (x.statut || 'active') === 'active' && estBrebisPresenteALaDate(x, refJour));
+  const sortieDepuisDebut = x => (x.mouvements || []).some(m => m && TYPES_SORTIE.includes(m.type) && m.date && eff.date && String(m.date).slice(0, 10) >= eff.date);
+  const entrees = toutes.filter(x => !dansDebut.has(x) && (presentesADate.includes(x) || sortieDepuisDebut(x)));
+  return { date: eff.date, eff, debut, effectif: debut.length, entrees, nbEntrees: entrees.length, base: debut.length + entrees.length,
+    toutes, presentesADate, dansDebut, sortieDepuisDebut, aujourdhui };
+}
+/* Mortalité des brebis de la campagne en cours — UNE fonction pour TOUS les écrans (Accueil PC, Synthèse PC et mobile, PDF synthèse) :
+   mortes = mouvements « Mort » du bilan (bilanReproductionCampagne : fiches et registre, fenêtre de la campagne, doublons une fois) ;
+   base = baseSortiesBrebisCampagne ; taux à 1 décimale (pctRecap) ; causes relevées dans la même boucle (somme = mortes). Lecture seule. */
+function mortaliteBrebisCampagne(br, B) {
+  const N = DB.campagneDebut;
+  if (N === null || N === undefined) return null;
+  br = br || bilanReproductionCampagne(N);
+  B = B || baseSortiesBrebisCampagne();
+  const mortes = br.mouvements.brebis.total.sorties.mortes;
+  return { date: B.date, effectif: B.effectif, entrees: B.nbEntrees, base: B.base, mortes, causes: Object.assign({}, br.causesMortesBrebis || {}) };
+}
 const optsLactationEcran = () => ({ avecResume: true });   // UNE règle (07/12) : onglet Lactation PC et mobile, Synthèse, PDF et Excel Lactation
 function bilanTechniqueData() {
   const N = DB.campagneDebut;
@@ -11913,21 +11941,20 @@ function bilanTechniqueData() {
   const restes = { aRegulariser: G.aRegulariser.length, attente: G.allaitantes.length + G.attendues.length, incoherences: G.incoherentes.length, sorties: sr.vide.length + sr.nonTraite.length };
   const agneaux = { nes: t.nes.total, mortNes: t.nes.mortNes, morts: t.nes.mortNes + t.mortsApres, prolificite: t.prolificite, mortaliteTotale: t.mortaliteTotale, mortinatalite: t.mortinatalite };
   const renouv = { date: eff.date, effectif: eff.liste.length, renouvelees: mv.entrees.renouvellement, sorties: mv.sorties.total, mortes: mv.sorties.mortes };
-  // Troupeau : effectif au début réel, sorties = mouvements du bilan (mêmes que le renouvellement), effectif à date = brebis présentes aujourd'hui
-  const aujourdhui = jourAujourdhuiISO(), refJour = dateLocaleDepuisISO(aujourdhui), dansDebut = new Set(eff.liste);
-  const toutes = brebisDuBilan(), presentesADate = toutes.filter(x => (x.statut || 'active') === 'active' && estBrebisPresenteALaDate(x, refJour));
-  const sortieDepuisDebut = x => (x.mouvements || []).some(m => m && TYPES_SORTIE.includes(m.type) && m.date && eff.date && String(m.date).slice(0, 10) >= eff.date);
-  const entreesApres = toutes.filter(x => !dansDebut.has(x) && (presentesADate.includes(x) || sortieDepuisDebut(x)));
+  // Troupeau : effectif au début réel, sorties = mouvements du bilan (mêmes que le renouvellement), effectif à date = brebis présentes aujourd'hui ;
+  // base des sorties, ventes, mortes = baseSortiesBrebisCampagne (effectif de départ + entrées), mortes = mortaliteBrebisCampagne (mêmes fonctions que l'Accueil PC)
+  const B = baseSortiesBrebisCampagne(eff), M = mortaliteBrebisCampagne(br, B);
+  const aujourdhui = B.aujourdhui, dansDebut = B.dansDebut, toutes = B.toutes, presentesADate = B.presentesADate, sortieDepuisDebut = B.sortieDepuisDebut, entreesApres = B.entrees;
   const agnellesEntrees = eff.liste.filter(x => (x.mouvements || []).some(m => m && m.type === 'Entrée' && /^Renouvellement/.test(m.cause || '') && m.date && String(m.date).slice(0, 10) >= eff.date)).length;
   const troupeau = { date: eff.date, effectif: eff.liste.length, agnellesEntrees, renouvelees: mv.entrees.renouvellement, sorties: mv.sorties.total,
-    ventes: mv.sorties.ventes + mv.sorties.ventesReproduction, mortes: mv.sorties.mortes, autres: mv.sorties.pertes + mv.sorties.autoconsommation,
-    entreesApres: entreesApres.length, aDate: presentesADate.length, dateADate: aujourdhui };
+    ventes: mv.sorties.ventes + mv.sorties.ventesReproduction, mortes: M.mortes, autres: mv.sorties.pertes + mv.sorties.autoconsommation,
+    entreesApres: entreesApres.length, baseSorties: B.base, aDate: presentesADate.length, dateADate: aujourdhui };
   const P = t.portees, portees = { simples: P.simples, doubles: P.doubles, triples: P.triples + P.quatreEtPlus, sansAgneau: t.sansAgneau || 0 };
   const laitPrec = bilanLactationIndicateurs(N - 1, optsLactationEcran());
   const ecarts = R.ecarts.slice(), nums = l => l.map(s => numeroAnimal(s));
   if (troupeau.effectif + troupeau.entreesApres - troupeau.sorties !== troupeau.aDate) {
     // n° en cause : brebis sorties d'après leur présence mais sans mouvement de sortie depuis le début, ou l'inverse
-    const parPresence = new Set(eff.liste.concat(entreesApres).filter(x => !presentesADate.includes(x)));
+    const parPresence = new Set(B.debut.concat(entreesApres).filter(x => !presentesADate.includes(x)));
     const enCause = toutes.filter(x => parPresence.has(x) !== (sortieDepuisDebut(x) && (dansDebut.has(x) || entreesApres.includes(x))));
     ecarts.push({ texte: 'Troupeau : effectif début ' + troupeau.effectif + (troupeau.entreesApres ? ' + entrées ' + troupeau.entreesApres : '') + ' − sorties ' + troupeau.sorties + ' = ' + (troupeau.effectif + troupeau.entreesApres - troupeau.sorties) + ' ≠ effectif à date ' + troupeau.aDate, numeros: nums(enCause) });
   }
@@ -11964,11 +11991,11 @@ function sectionsSynthese(D) {
     { l: 'Effectif début de campagne', n: nb(T.effectif), p: '', base: '', c: 'k' },
     { l: 'dont agnelles entrées', n: nb(T.agnellesEntrees), p: '', base: '', c: 's' },
     { l: 'Renouvellement', n: nb(T.renouvelees), p: p(T.renouvelees, T.effectif), base: 'effectif', c: '' },
-    { l: 'Brebis sorties (toutes causes)', n: nb(T.sorties), p: p(T.sorties, T.effectif), base: 'effectif', c: '' },
-    { l: 'dont réformes / ventes', n: nb(T.ventes), p: p(T.ventes, T.effectif), base: '', c: 's' },
-    { l: 'dont mortes', n: nb(T.mortes), p: p(T.mortes, T.effectif), base: '', c: 's' }
+    { l: 'Brebis sorties (toutes causes)', n: nb(T.sorties), p: p(T.sorties, T.baseSorties), base: T.entreesApres ? 'effectif + entrées' : 'effectif', c: '' },
+    { l: 'dont réformes / ventes', n: nb(T.ventes), p: p(T.ventes, T.baseSorties), base: '', c: 's' },
+    { l: 'dont mortes', n: nb(T.mortes), p: p(T.mortes, T.baseSorties), base: '', c: 's' }
   ];
-  if (T.autres) troupeau.push({ l: 'dont autres sorties', n: nb(T.autres), p: p(T.autres, T.effectif), base: '', c: 's' });   // pertes, inventaire, autoconsommation
+  if (T.autres) troupeau.push({ l: 'dont autres sorties', n: nb(T.autres), p: p(T.autres, T.baseSorties), base: '', c: 's' });   // pertes, inventaire, autoconsommation
   if (T.entreesApres) troupeau.push({ l: 'Entrées en cours de campagne', n: nb(T.entreesApres), p: '', base: '', c: '' });
   troupeau.push({ l: 'Effectif à date', n: nb(T.aDate), p: '', base: '', c: 'k' });
   const repro = [

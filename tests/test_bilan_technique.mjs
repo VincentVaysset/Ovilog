@@ -65,7 +65,7 @@ for (const desktop of [false, true]) {
     [12, 7, 5, 1, { vdPresentes: 3, vdSorties: 1, autresSorties: 1, sansInfo: 0 }, { avortees: 1, pseudos: 1 }, 3, 4, 1, 0, 1], nom + ' : reproduction et traite');
   eq(D.comptage, { ayant: 3, sansMB: 1, total: 4 }, nom + ' : brebis traites = 3 ayant mis bas + 1 sans mise bas');
   eq(D.renouv, { date: '2026-10-01', effectif: 13, renouvelees: 2, sorties: 5, mortes: 1 }, nom + ' : renouvellement');
-  eq(D.troupeau, { date: '2026-10-01', effectif: 13, agnellesEntrees: 2, renouvelees: 2, sorties: 5, ventes: 4, mortes: 1, autres: 0, entreesApres: 0, aDate: 8, dateADate: '2027-06-15' }, nom + ' : troupeau');
+  eq(D.troupeau, { date: '2026-10-01', effectif: 13, agnellesEntrees: 2, renouvelees: 2, sorties: 5, ventes: 4, mortes: 1, autres: 0, entreesApres: 0, baseSorties: 13, aDate: 8, dateADate: '2027-06-15' }, nom + ' : troupeau');
   check(D.troupeau.effectif + D.troupeau.entreesApres - D.troupeau.sorties === D.troupeau.aDate, nom + ' : effectif début − sorties = effectif à date');
   eq(D.portees, { simples: 0, doubles: 6, triples: 0, sansAgneau: 0 }, nom + ' : portées');
   check(D.portees.simples + D.portees.doubles + D.portees.triples + D.R.avortements === D.R.ayant, nom + ' : simples + doubles + triples + avortements = ayant mis bas');

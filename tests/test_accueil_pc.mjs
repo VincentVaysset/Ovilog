@@ -62,7 +62,7 @@ const toutes = await pc.evaluate(() => derniersMouvementsPcData(99));
 eq(toutes.filter(m => m.type === 'Achat').map(m => [m.date, m.categorie, m.type].join('|')), ['2026-11-26|Brebis|Achat'], 'entrées affichées : les achats de la campagne seulement (l\'achat de 2024 est hors campagne ; les 6 naissances bouclées n\'encombrent plus l\'accueil)');
 eq(D.lait.points.map(p => [p.libelle, p.actuel, p.precedent, p.nbBrebis]), [['1er contrôle', 2.28, 2.21, 396], ['2e contrôle', 2.19, 2.16, 388], ['3e contrôle', 1.8, 1.71, 371]], 'contrôle laitier : campagne en cours et précédente');
 eq([D.attendues.total, D.attendues.liste.map(a => [a.motif, a.date])], [3, [['Agneau vendu', '2026-11-27'], ['Agneau vendu', '2026-11-25'], ['Agneau mort', '2026-11-24']]], 'attendues à la traite : motif et date de la dernière sortie');
-eq(D.mortalite.brebis, { pertes: 3, presentes: 9, base: 12, causes: [['Mammite', 2], ['Non renseignée', 1]] }, 'mortalité brebis : base = présentes + pertes ; cause vide = « Non renseignée »');
+eq(D.mortalite.brebis, { morts: 3, effectif: 14, entrees: 0, base: 14, date: '2026-10-01', causes: [['Mammite', 2], ['Non renseignée', 1]] }, 'mortalité brebis : base = brebis présentes au début de la campagne (9 présentes + 3 mortes + 2 vendues depuis) + entrées (mortaliteBrebisCampagne) ; cause vide = « Non renseignée »');
 eq(D.mortalite.agneaux, { pertes: 3, nes: 7, mortNes: 1, avortons: 0, causes: [['Mort-nés', 1], ['Non renseignée', 1], ['Pneumonie', 1]] }, 'mortalité agneaux : base = agneaux nés ; « Mort-nés » sur sa ligne ; cause par défaut « Mort » = « Non renseignée »');
 console.log('OK données de l\'accueil PC : tuiles, mises bas, reproduction, mouvements, contrôle laitier, attendues, mortalité.');
 
@@ -88,7 +88,7 @@ check(/2 passages · dernier le 20\/08\/2026/.test(A.rp) && /4 brebis présentes
 check(/28\/11\/2026/.test(A.mv) && /2 brebis.?lot/.test(A.mv) && /Négociant/.test(A.mv) && /Non renseignée/.test(A.mv) && /26\/11\/2026/.test(A.mv) && /Achat/.test(A.mv) && !/Entrée/.test(A.mv), 'tableau des derniers mouvements : ' + A.mv);
 check(A.nbRect === 6 && /2,28 L/.test(A.lait) && /396 brebis/.test(A.lait) && /Campagne précédente/.test(A.lait), 'contrôle laitier : 6 barres SVG, moyennes et nombre de brebis : ' + A.nbRect);
 check(/3/.test(A.att) && /Agneau vendu/.test(A.att) && /Agneau mort/.test(A.att), 'attendues à la traite : ' + A.att);
-check(/3 pertes · 25,0 %/.test(A.mortB) && /Base : 9 brebis présentes \+ 3 pertes = 12\./.test(A.mortB) && /Mammite2/.test(A.mortB) && /Non renseignée1/.test(A.mortB), 'mortalité brebis : ' + A.mortB);
+check(/3 morts · 21,4 %/.test(A.mortB) && /Base : 14 brebis au début de la campagne \(01\/10\/2026\)\./.test(A.mortB) && /Mammite2/.test(A.mortB) && /Non renseignée1/.test(A.mortB), 'mortalité brebis : ' + A.mortB);
 check(/3 pertes · 42,9 %/.test(A.mortA) && /Base : 7 agneaux nés \(dont 1 mort-né\)\./.test(A.mortA) && /Mort-nés1/.test(A.mortA) && /Non renseignée1/.test(A.mortA), 'mortalité agneaux : ' + A.mortA);
 check(!A.ancien && !A.hex, 'aucun ancien bloc (encart bleu, barres beiges, compteurs) ni couleur en dur : ' + JSON.stringify(A.hex));
 console.log('OK affichage de l\'accueil PC : titre, ordre des cartes (Mises bas à gauche), tuiles à liseré et chevron gris, textes, SVG, aucune couleur en dur.');
