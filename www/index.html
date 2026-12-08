@@ -2113,7 +2113,7 @@ function restaurerSaisieEnCours(saisie) {
   const n = document.querySelector(saisie.selecteur);
   if (!n || n.tagName !== saisie.tag) return;
   if (n.value !== saisie.valeur) n.value = saisie.valeur;
-  n.focus();
+  n.focus({ preventScroll: true });   // le curseur revient sans faire défiler la page
   try { if (saisie.ss !== null && saisie.ss !== undefined) n.setSelectionRange(saisie.ss, saisie.se); } catch (e) { /* champ numérique ou date */ }
 }
 /* Champ date en cours de frappe : un champ date a des SEGMENTS (jour / mois / année) dont la frappe partielle n'est PAS dans sa valeur -- le recréer (redessin) ou lui
@@ -2121,6 +2121,36 @@ function restaurerSaisieEnCours(saisie) {
    que la frappe s'arrête (0,9 s sans touche) tant qu'un champ date a le focus. */
 let derniereFrappeMs = -Infinity;
 document.addEventListener('keydown', () => { derniereFrappeMs = performance.now(); }, true);
+/* Synchro entre appareils ouverts en même temps : un redessin venu de la synchro attend que l'éleveur ait fini de faire défiler (doigt, élan, molette,
+   barre de défilement : 0,6 s sans mouvement), et se fait SUR PLACE (redessinSurPlace : la position de défilement de la page et des zones qui
+   défilent seules est gardée, jamais remise en haut). rendusEcran compte les affichages : un écran redessiné entre-temps n'a plus rien à rattraper. */
+let dernierDefilementMs = -Infinity, rendusEcran = 0, redessinSurPlace = false;
+['wheel', 'touchstart', 'touchmove', 'scroll'].forEach(ev => document.addEventListener(ev, () => { if (!redessinSurPlace) dernierDefilementMs = performance.now(); }, { capture: true, passive: true }));
+function defilementEnCours() { return performance.now() - dernierDefilementMs < 600; }
+function capturerDefilementEcran() {
+  const zone = document.getElementById('app'), zones = [], vus = {};
+  if (zone) zone.querySelectorAll('*').forEach(el => {
+    const cle = el.id ? '#' + el.id : el.tagName + '.' + String(el.className || '').trim().split(/\s+/).join('.');
+    vus[cle] = (vus[cle] || 0) + 1;
+    if (el.scrollTop || el.scrollLeft) zones.push({ cle, rang: vus[cle], top: el.scrollTop, left: el.scrollLeft });
+  });
+  return { x: window.scrollX, y: window.scrollY, vue: currentView, zones };
+}
+function restaurerDefilementEcran(p) {
+  if (!p || p.vue !== currentView) return;
+  const zone = document.getElementById('app');
+  if (zone && p.zones.length) {
+    const vus = {}, par = {};
+    p.zones.forEach(z => { par[z.cle + '|' + z.rang] = z; });
+    zone.querySelectorAll('*').forEach(el => {
+      const cle = el.id ? '#' + el.id : el.tagName + '.' + String(el.className || '').trim().split(/\s+/).join('.');
+      vus[cle] = (vus[cle] || 0) + 1;
+      const z = par[cle + '|' + vus[cle]];
+      if (z) { el.scrollTop = z.top; el.scrollLeft = z.left; }
+    });
+  }
+  window.scrollTo(p.x, p.y);
+}
 function saisieDateEnCours() {
   const a = document.activeElement;
   return !!a && a.tagName === 'INPUT' && ['date', 'time', 'datetime-local', 'month', 'week'].includes(a.type) && performance.now() - derniereFrappeMs < 900;
@@ -8763,6 +8793,7 @@ function activateSwipes(container, gestes) {   // gestes (facultatif) : { suppri
 const scrollPositions = {};
 
 function render(view, sheepId) {
+  rendusEcran++;
   champsSaisieTouches.clear();
   majMenuChantierEde();   // nouvel écran : aucune saisie commencée
   // PC : la page « Mouvements d'animaux » remplace l'écran de choix de catégorie, la saisie collective et l'écran Gérer / annuler
@@ -8908,7 +8939,7 @@ function render(view, sheepId) {
   updateHeaderReaderButton();   // pastille « Lecteur » : visible seulement si l'écran affiché attend un scan
   majBulleContact();            // bulle de contact : cachée sur les écrans de saisie et à barre fixe en bas
 
-  requestAnimationFrame(() => window.scrollTo(0, isRoot ? (scrollPositions[view] || 0) : 0));
+  if (!redessinSurPlace) requestAnimationFrame(() => window.scrollTo(0, isRoot ? (scrollPositions[view] || 0) : 0));   // redessin de synchro : position gardée (restaurerDefilementEcran)
 }
 
 /* Filet de sécurité : si un écran plante (donnée inattendue, bug), on
@@ -41330,7 +41361,6 @@ saveData.ecritStockage = true;
 /* Applique un changement reçu depuis Firestore (un autre appareil, ou notre
    propre écriture confirmée) : met à jour DB + le cache local + l'écran
    affiché, sans redéclencher un envoi vers le cloud (sync.applyingRemote). */
-let redessinSynchroDiffere = false;
 /* Écrans de saisie dont le formulaire en cours ne vit QUE à l'écran (brebis scannée, agneaux, sexe, n° tapés…) : les redessiner sur un écho de synchro
    remettait le formulaire à zéro sous les doigts (le champ où l'on tapait disparaissait). Sur ces écrans, les données reçues sont appliquées tout de suite
    (DB et stockage local : contrôles de doublons et d'agnelage déjà enregistré toujours à jour), mais l'écran n'est pas reconstruit ; il se rafraîchit
@@ -41338,39 +41368,59 @@ let redessinSynchroDiffere = false;
 function vueDeSaisieEnCours(vue) {
   return /^(add|edit)-/.test(vue || '') || vue === 'misebas-rapide' || vue === 'identifier-agneaux' || vue === 'echo-rapide';
 }
-function applyRemoteUpdate(mutatorFn) {
-  if (vueDeSaisieEnCours(currentView)) {
-    sync.applyingRemote = true;
-    try { mutatorFn(); localStorage.setItem(DB_KEY, JSON.stringify(DB)); } finally { sync.applyingRemote = false; }
-    return;
-  }
-  if (saisieDateEnCours()) {
-    // les données sont appliquées tout de suite, l'écran attend la fin de la frappe (voir saisieDateEnCours)
-    sync.applyingRemote = true;
-    try { mutatorFn(); localStorage.setItem(DB_KEY, JSON.stringify(DB)); } finally { sync.applyingRemote = false; }
-    if (!redessinSynchroDiffere) {
-      redessinSynchroDiffere = true;
-      const retenter = () => { if (saisieDateEnCours()) { setTimeout(retenter, 500); return; } redessinSynchroDiffere = false; applyRemoteUpdate(() => {}); };
-      setTimeout(retenter, 500);
-    }
-    return;
-  }
+/* Redessin dû à la synchro (deux appareils ouverts en même temps) : la donnée reçue est appliquée TOUT DE SUITE (DB et stockage de l'appareil),
+   l'écran n'est redessiné que si la base a VRAIMENT changé (empreinte de DB avant / après : l'écho de sa propre écriture, la confirmation du
+   serveur ou une réception sans effet ne redessinent rien ; un vrai changement est toujours redessiné). Les réceptions rapprochées sont
+   regroupées en UN redessin (250 ms), reporté tant que l'éleveur fait défiler (defilementEnCours) ou tape une date (saisieDateEnCours), et fait
+   sur place : position de défilement de la page et des zones qui défilent seules gardée, curseur remis sans faire défiler. */
+const REGROUPEMENT_SYNCHRO_MS = 250;
+let redessinSynchroDu = false, rendusAuChangement = -1, minuteurRedessinSynchro = null;
+function appliquerDonneesDistantes(mutatorFn) {
+  const avant = JSON.stringify(DB);
+  let apres;
   sync.applyingRemote = true;
-  // Saisie en cours : un écho de synchro redessine l'écran, ce qui faisait perdre la valeur tapée ET le focus du champ (« des fois ça marche, des fois pas »).
-  // On valide d'abord la saisie (blur : les « change » mettent l'état à jour), puis on la restaure après le redessin (voir capturerSaisieEnCours).
-  const saisie = capturerSaisieEnCours();
+  try { mutatorFn(); apres = JSON.stringify(DB); localStorage.setItem(DB_KEY, apres); } finally { sync.applyingRemote = false; }
+  return apres !== avant;
+}
+function redessinerApresSynchro() {
+  sync.applyingRemote = true;
+  // Saisie en cours : validée (blur : les « change » mettent l'état à jour) puis restaurée après le redessin (voir capturerSaisieEnCours).
+  const saisie = capturerSaisieEnCours(), position = capturerDefilementEcran();
+  redessinSurPlace = true;
   try {
     if (saisie) { try { document.activeElement.blur(); } catch (e) { /* ignoré */ } }
-    mutatorFn();
-    localStorage.setItem(DB_KEY, JSON.stringify(DB));
     render(currentView);
     restaurerSaisieEnCours(saisie);
+    restaurerDefilementEcran(position);
   } finally {
+    redessinSurPlace = false;
     sync.applyingRemote = false;
   }
 }
-window.__redessinSynchro = () => applyRemoteUpdate(() => {});      // même chemin qu'un instantané distant (utilisé par les tests de saisie)
-window.__appliquerSynchro = (mutatorFn) => applyRemoteUpdate(mutatorFn);
+function planifierRedessinSynchro(delai) {
+  if (minuteurRedessinSynchro) return;
+  minuteurRedessinSynchro = setTimeout(() => {
+    minuteurRedessinSynchro = null;
+    if (!redessinSynchroDu) return;
+    // écran redessiné depuis le changement (navigation, enregistrement) ou écran de saisie : il est déjà à jour, ou se rafraîchira à l'enregistrement
+    if (rendusEcran !== rendusAuChangement || vueDeSaisieEnCours(currentView)) { redessinSynchroDu = false; return; }
+    if (saisieDateEnCours() || defilementEnCours()) { planifierRedessinSynchro(300); return; }
+    redessinSynchroDu = false;
+    redessinerApresSynchro();
+  }, delai === undefined ? REGROUPEMENT_SYNCHRO_MS : delai);
+}
+function applyRemoteUpdate(mutatorFn, opts) {
+  const change = appliquerDonneesDistantes(mutatorFn);
+  if (vueDeSaisieEnCours(currentView)) return;
+  const force = !!(opts && opts.force);
+  if (!change && !force) return;
+  if (force && !saisieDateEnCours()) { redessinSynchroDu = false; redessinerApresSynchro(); return; }
+  if (!redessinSynchroDu || rendusEcran !== rendusAuChangement) { redessinSynchroDu = true; rendusAuChangement = rendusEcran; }
+  planifierRedessinSynchro();
+}
+// tests de saisie : réception suivie d'un redessin IMMÉDIAT (force), comme l'ancien chemin, pour éprouver chaque écran sous un redessin
+window.__redessinSynchro = () => applyRemoteUpdate(() => {}, { force: true });
+window.__appliquerSynchro = (mutatorFn) => applyRemoteUpdate(mutatorFn, { force: true });
 window.__recevoirFiches = (col, arr) => setRecordsArrayForSync(col, arr);   // tests : réception par le chemin réel (fiches mises à jour sur place)   // idem, avec une donnée distante (tests de saisie pendant une synchro)
 
 /* Report des instantanés Firestore pendant une opération groupée locale
