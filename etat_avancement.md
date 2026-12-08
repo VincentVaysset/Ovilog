@@ -1,6 +1,6 @@
 # État d'avancement — Ovilog (document de passation)
 
-*Mis à jour le 28/11/2026. Ce fichier sert de mémoire d'une session à l'autre : où en est le projet, ce qui attend une décision, comment on travaille. Les règles détaillées de l'appli sont dans `CLAUDE.md` (relu à chaque session) ; le rôle de chaque test dans `tests/README.md` ; les écrans restant à migrer vers la charte dans `docs/ecrans_a_migrer.md`. Le dépôt est PUBLIC : n'y écrire aucune adresse e-mail, aucun mot de passe ni aucune donnée d'élevage réelle.*
+*Mis à jour le 08/12/2026. Ce fichier sert de mémoire d'une session à l'autre : où en est le projet, ce qui attend une décision, comment on travaille. Les règles détaillées de l'appli sont dans `CLAUDE.md` (relu à chaque session) ; le rôle de chaque test dans `tests/README.md` ; les écrans restant à migrer vers la charte dans `docs/ecrans_a_migrer.md`. Le dépôt est PUBLIC : n'y écrire aucune adresse e-mail, aucun mot de passe ni aucune donnée d'élevage réelle.*
 
 ---
 
@@ -10,7 +10,7 @@
 - **Code** : un seul fichier `www/index.html` (HTML/CSS/JS), empaqueté en appli Android (Capacitor) et en appli Windows (Electron). Même code, même rendu ; le PC est la même appli en plus large (`isDesktopMode()`).
 - **Données** : base locale sur chaque appareil + synchro cloud Firebase Firestore (projet `ovilog-15ef6`, édition Standard, région europe-west9 Paris), connexion par e-mail / mot de passe. Chaque compte n'écrit que dans `users/<son uid>/…`.
 - **Lecteur** : bâton Allflex LPR en Bluetooth (mobile seulement) ; sur PC on tape le n° ou l'EID.
-- **Logisol** : autre appli du propriétaire qui partage le même projet Firebase (collections dédiées). Son code n'est JAMAIS modifié depuis ce dépôt.
+- **Logisol** : autre appli du propriétaire, dans son PROPRE projet Firebase depuis le 25/10/2026 (plus aucune collection ici). Son code n'est JAMAIS modifié depuis ce dépôt.
 - **Build et versions** : GitHub Actions (`.github/workflows/build-apk.yml`), dépôt `VincentVaysset/Ovilog`. Un push sur `main` crée une release (APK + installeur Windows) en pré-version ; elle n'est proposée aux appareils qu'une fois promue à la main (GitHub › Releases). Une branche ou un lancement manuel ne produit qu'un artefact. Le n° de run = n° de version (v267 = 1.0.267). Clé de signature et mots de passe : secrets GitHub, jamais dans le code.
 - **Tests** : `tests/run_all.sh` (batterie complète, passe de fuseaux UTC / Europe/Paris), faux serveur Firebase local pour la synchro ; exports réels de l'élevage seulement dans `tests
 
@@ -23,7 +23,13 @@
 - Les e-mails Firebase (vérification, mot de passe) partent de `noreply@ovilog-15ef6.firebaseapp.com` et arrivent souvent dans les spams.
 - **Sécurité, état au 23/10** : règles Firestore actives vérifiées par le propriétaire (`request.auth.uid == uid`) ; protection contre l'énumération des e-mails activée ; stockage largement suffisant pour deux élevages. Pas de double authentification : décision de ne pas la faire (offre payante + SMS + écrans reCAPTCHA) ; conseil donné : validation en deux étapes sur les comptes Gmail, mot de passe propre à Ovilog, « Exporter mes données » régulier.
 
-## 3. Où on en est (28/10/2026)
+## 3. Où on en est (08/12/2026)
+
+- **Avant le passage en `main` pour l'ami (état au 08/12, rien fusionné, feu vert du propriétaire attendu)** : 86 commits sur la branche de travail depuis la PR #44 (23/11, 1.0.469 = version stable de l'ami et du propriétaire). Faits du 28/11 au 08/12 : pré-tri des agnelles et filtre entonnoir, « Changer d'avis », sorties à régulariser, onglets Actives | Sorties des listes Brebis et Béliers, champs nombre sans flèches, Bilan technique (Synthèse · Reproduction · Lactation, PDF synthèse) et ses alignements, fiches PC brebis / bélier / agnelle / agneau, n° officiel « FR … » partout à la place de l'EID, identifiants de fiche uniques (`nouvelIdFiche`), agneau relu chez sa mère (`agneauVivant`), libellés des sorties et du mode repro de naissance, Calendrier › Notes (cahier de notes), « Gardée (renouvellement) » au tri (plus « Passage d'agnelle à brebis »), Détail vide quand il répète le libellé (registre et fiches), synchro entre deux appareils ouverts en même temps (plus de défilement bloqué ni de saut en haut, `test_synchro_defilement` ; préalable au futur multi-compte patron / salarié : à tester en vrai par le propriétaire, PC et mobile ouverts ensemble, avant de clore).
+  - Keystore : VÉRIFIÉ le 08/12 (APK stable v469 et version de test v529 signés par le même certificat, SHA-256 7C:FB:60:26…:2A:19) : la mise à jour s'installe par-dessus.
+  - Règles Firestore : le fichier `firestore.rules` de la branche = celui que le propriétaire a en main (comparé ligne à ligne le 08/12), PAS encore publié ; à repasser dans l'émulateur (`tools/regles_firestore`) puis publication par le propriétaire.
+  - Adresse e-mail de l'ami : VÉRIFIÉE (08/12 : il voit ses brebis normalement en 1.0.469, qui bloque tout compte non vérifié sur l'écran « Vérifiez votre e-mail »). Le registre `comptes/` ne contient pas cette information (et l'ami n'y figure qu'après la mise à jour).
+  - Test « Notification EDE désactivé » sur une COPIE du compte de l'ami : option A retenue (08/12) : export « Exporter mes données » de son appareil (accord de l'ami), test sur le faux serveur local, fichier lu sur place, JAMAIS commité, supprimé après le test, rapport en chiffres seulement. Pas encore fait (fichier attendu).
 
 - **24/11 — nouvelle perte par un appareil resté en 1.0.463** : le PC du propriétaire, éteint depuis avant le rangement, a démarré en 1.0.463 (l'exe lance l'ancienne version pendant qu'il télécharge la nouvelle) : marqueur de format effacé au serveur (champ vide « null » pris pour une modification locale), puis ancien rangement relancé → mises bas récupérées, adoption et sorties d'agneaux effacées à nouveau. Reproduit (historique complet rejoué). Correctif : le format ne recule jamais (`test_format_jamais_abaisse`). Consigne : tout appareil encore en 1.0.463 ou avant est mis à jour par l'installeur / l'APK de GitHub AVANT d'être ouvert.
 
@@ -82,6 +88,7 @@ nfig`, `stades_config` et les 14 `lgs_*`) et l'ancien site d'hébergement `logis
 - **Checklist de fusion dans `main` (à cocher le moment venu, jamais avant)** :
   - [ ] Publier `firestore.rules` dans la console Firebase AVANT la fusion — fait par le propriétaire lui-même, à ce moment-là (règles `reglagesAdmin` écrites seulement par un compte `admins/<uid>`, `feedback`, `erreurs` ; vérifiées dans l'émulateur `tools/regles_firestore`).
   - [ ] Règle du VERROU DE VERSION (`firestore.rules` : `verrouVersion`, jeton `ecritures/jeton`) publiée dans la console AVANT d'activer le verrou sur un compte ; sans verrou posé, elle ne change rien (vérifiée dans l'émulateur : 87 contrôles).
+  - [x] Keystore vérifié (08/12 : v469 et v529, même certificat).
   - [ ] Refaire le test « interrupteur Notification EDE désactivé = comportement identique à avant » sur une COPIE du compte de l'ami (jamais sur son compte réel).
   - [ ] Batterie complète verte (`tests/run_all.sh` en UTC puis Europe/Paris) sur le code à fusionner, puis check « Tests OK » vert sur la pull request.
 
