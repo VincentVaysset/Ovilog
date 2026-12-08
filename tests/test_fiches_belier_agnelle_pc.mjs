@@ -153,7 +153,7 @@ eq([await vue(), await pc.evaluate(() => currentSheepId)], ['detail', 'fIA'], 'a
 await agnelle(pc, 'gN'); await pc.click('#btn-voir-grand-mere-ag');
 eq([await vue(), await pc.evaluate(() => currentSheepId)], ['detail', 'fMERE'], 'agnelle › grand-mère : sa fiche');
 await agnelle(pc, 'gN', 'mouv');
-{ const mv = (await lignes(pc, '#fbp-mouvements')).map(r => r[1]); check(mv.includes('Gardée (renouvellement)') && mv.includes('Naissance') && !mv.includes("Passage d'agnelle à brebis"), 'agnelle gardée au tri : « Gardée (renouvellement) », jamais « Passage d\'agnelle à brebis » : ' + JSON.stringify(mv)); }
+{ const mv = (await lignes(pc, '#fbp-mouvements')).map(r => r.slice(1, 3)); check(mv.some(r => r[0] === 'Gardée (renouvellement)' && r[1] === '—') && mv.some(r => r[0] === 'Naissance') && !mv.some(r => r[0] === "Passage d'agnelle à brebis"), 'agnelle gardée au tri : « Gardée (renouvellement) » (Détail vide, il répétait le libellé), jamais « Passage d\'agnelle à brebis » : ' + JSON.stringify(mv)); }
 await pc.click('#fbp-mouvements .fbp-mod');
 eq([await vue(), await pc.evaluate(() => editAgnelleContext.kind)], ['add-mouvement-agnelle', 'mouvements'], 'agnelle › mouvement › Modifier');
 await agnelle(pc, 'gN'); await pc.click('.fbp-onglet[data-onglet="sanit"]');
