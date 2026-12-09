@@ -20,3 +20,13 @@ dans le même commit, la page et les fiches concernées (règle de `CLAUDE.md`, 
 - Rien de ce qui est réservé à l'administrateur (Administration, verrou de version, versions de test, Messages reçus), rien du chantier
   « Notification EDE » tant que son interrupteur est désactivé chez les éleveurs (menu Réglementaire, documents de circulation, fiches
   partenaires), rien du Bilan économique.
+
+## Fiches pratiques au gabarit (une page A4)
+
+- Une fiche au gabarit commence par `# Titre`, puis les en-têtes `Où :`, `Numéro :` (deux chiffres, unique), `Rubrique :`
+  (mot du bandeau vert), `Résumé :`, `Durée :`, `Fréquence :`, `Appareil :`.
+- Puis, dans cet ordre, les sept sections `## Il vous faut`, `## Avant de lancer, on coche`, `## La recette, pas à pas` (6 étapes
+  au plus, numérotées « 1. »), `## Ce qui change`, `## Ce qui reste`, `## Les pièges`, `## C'est réussi quand…` ; seul `**gras**`
+  est mis en forme.
+- Rendu : `node tools/fiches/generer_fiches.mjs <dossier de sortie>` (HTML et PDF A4 au modèle validé, police Roboto de l'appli,
+  sans réseau ; `OVILOG_VERSION=1.0.N` ajoute le n° de version au pied). Contrôle : `test_fiches_gabarit` (une page, sections, étapes).
