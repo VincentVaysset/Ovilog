@@ -50,10 +50,10 @@ try {
   await h.attendreCalme(pc.uid, 2500);
   // les listes du compte (produits, acheteurs, relevés du tank, calendrier, intervenants) sont sur le serveur après l'import
   const LISTES = ['produits', 'acheteurs', 'laitTank', 'journal', 'intervenants'];
-  const nbLocal = await pc.page.evaluate(L => L.map(k => k === 'produits' ? Object.values(DB.produits || {}).flat().length : (DB[k] || []).length), LISTES);
+  const nbLocal = LISTES.map(k => k === 'produits' ? Object.values(demo.produits || {}).flat().length : (demo[k] || []).length);   // contenu de la sauvegarde
   const srv = await h.serveur(pc.uid, 'listesCompte');
   const nbServeur = LISTES.map(k => { const d = (srv.docs || {})[k]; return d ? Object.values(d.el || {}).filter(e => Object.values(e.v || {}).some(v => !v.s)).length : 0; });
-  check(JSON.stringify(nbServeur) === JSON.stringify(nbLocal), 'listes du compte envoyées au serveur après « Importer une sauvegarde » (' + LISTES.join('/') + ') : PC ' + nbLocal.join('/') + ', serveur ' + nbServeur.join('/'));
+  check(JSON.stringify(nbServeur) === JSON.stringify(nbLocal), 'listes du compte envoyées au serveur après « Importer une sauvegarde » (' + LISTES.join('/') + ') : sauvegarde ' + nbLocal.join('/') + ', serveur ' + nbServeur.join('/'));
   const mob = await h.ouvrir({ contexte: { viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true, acceptDownloads: true, locale: 'fr-FR' } });
   await mob.page.clock.setFixedTime(new Date(DATE_DEMO + 'T09:05:00'));
   mob.consoles = []; mob.page.on('console', m => { if (m.type() === 'error') mob.consoles.push(m.text()); });
