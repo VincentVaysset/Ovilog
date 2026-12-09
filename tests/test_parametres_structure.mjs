@@ -23,7 +23,7 @@ const txt = (page, sel) => page.evaluate(s => document.querySelector(s) ? docume
   await jeu(page);
   await page.evaluate(() => render('parametres'));
   eq(await page.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['Exploitation', 'Campagne', "Règles d'élevage", 'Listes', 'Imports', 'Synchro et sauvegarde'], 'PC : 5 onglets dans l\'ordre demandé');
-  const aides = { Exploitation: "L'identité de l'élevage : suivi laitier, laiterie, bio", Campagne: 'La campagne en cours et ses dates', "Règles d'élevage": "Les règles que l'appli applique, pour tous les appareils du compte", Listes: 'Les choix proposés dans les menus déroulants', Imports: 'Fichiers Excel au modèle Ovilog · disponible sur PC uniquement', 'Synchro et sauvegarde': "Ton compte, tes données, la version de l'application, l'aide et le contact" };
+  const aides = { Exploitation: "L'identité de l'élevage : suivi laitier, laiterie, bio", Campagne: 'La campagne en cours et ses dates', "Règles d'élevage": "Les règles que l'appli applique, pour tous les appareils du compte", Listes: 'Les choix proposés dans les menus déroulants', Imports: 'Fichiers Excel au modèle Ovilog · disponible sur PC uniquement', 'Synchro et sauvegarde': "Votre compte, vos données, la version de l'application, l'aide et le contact" };
   for (const [nom, aide] of Object.entries(aides)) {
     await page.click(`.tab-bar .tab-btn:text-is("${nom}")`);
     eq(await txt(page, '.brd-title'), nom, 'titre de l\'onglet ' + nom);
