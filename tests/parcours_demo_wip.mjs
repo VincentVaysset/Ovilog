@@ -35,33 +35,49 @@ try {
   console.log('1. Campagne de démo : ' + demo.brebis.length + ' brebis, ' + demo.brebis.reduce((n, b) => n + (b.agnelages || []).length, 0) + ' mises bas');
 
   // ---------- Chargement sur le faux serveur : PC (import), puis mobile (connexion au même compte)
-  const email = 'demo-' + Date.now() + '@ovilog-audit-jetable.test', mdp = 'AuditTest12345!';
-  const pc = await h.ouvrir({ desktop: true, contexte: { viewport: { width: 1600, height: 1000 }, acceptDownloads: true, locale: 'fr-FR' } });
-  await pc.page.clock.setFixedTime(new Date(DATE_DEMO + 'T09:00:00'));
-  pc.consoles = []; pc.page.on('console', m => { if (m.type() === 'error') pc.consoles.push(m.text()); });
-  await h.inscrire(pc, email, mdp);
-  await h.attendre(pc, () => window.OvilogSync.getState().loggedIn && currentView === 'premiere-configuration', { label: 'compte neuf', timeout: 30000 });
-  await pc.page.evaluate(() => { parametresTab = 'sauvegarde'; parametresRubrique = 'sauvegarde'; render('parametres'); });
-  await pc.page.waitForSelector('#import-file', { state: 'attached' });
-  await pc.page.setInputFiles('#import-file', { name: 'demo.json', mimeType: 'application/json', buffer: Buffer.from(json) });
-  await h.attendre(pc, n => DB.brebis.length === n && currentView === 'home', { label: 'import de la démo', arg: demo.brebis.length, timeout: 20000 });
-  check(pc.dialogues.some(d => /^Import réussi/.test(d)), 'PC : « Import réussi », obtenu ' + JSON.stringify(pc.dialogues));
-  await h.attendreServeur(pc.uid, 'brebis', r => Object.keys(r.docs || {}).length === demo.brebis.length, 'brebis de la démo sur le serveur', 60000);
-  await h.attendreCalme(pc.uid, 2500);
-  // les listes du compte (produits, acheteurs, relevés du tank, calendrier, intervenants) sont sur le serveur après l'import
-  const LISTES = ['produits', 'acheteurs', 'laitTank', 'journal', 'intervenants'];
-  const nbLocal = LISTES.map(k => k === 'produits' ? Object.values(demo.produits || {}).flat().length : (demo[k] || []).length);   // contenu de la sauvegarde
-  const srv = await h.serveur(pc.uid, 'listesCompte');
-  const nbServeur = LISTES.map(k => { const d = (srv.docs || {})[k]; return d ? Object.values(d.el || {}).filter(e => Object.values(e.v || {}).some(v => !v.s)).length : 0; });
-  check(JSON.stringify(nbServeur) === JSON.stringify(nbLocal), 'listes du compte envoyées au serveur après « Importer une sauvegarde » (' + LISTES.join('/') + ') : sauvegarde ' + nbLocal.join('/') + ', serveur ' + nbServeur.join('/'));
-  const mob = await h.ouvrir({ contexte: { viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true, acceptDownloads: true, locale: 'fr-FR' } });
-  await mob.page.clock.setFixedTime(new Date(DATE_DEMO + 'T09:05:00'));
-  mob.consoles = []; mob.page.on('console', m => { if (m.type() === 'error') mob.consoles.push(m.text()); });
-  await h.connecter(mob, email, mdp);
-  await h.attendre(mob, n => DB.brebis.length === n && (DB.brebis.reduce((s, b) => s + (b.agnelages || []).length, 0) > 0), { label: 'mobile : démo reçue du serveur', arg: demo.brebis.length, timeout: 60000 });
-  await mob.page.waitForTimeout(1500);
-  console.log('   chargée sur le faux serveur : PC (import) et mobile (connexion au même compte)');
+  const LOCAL = !!process.env.OVILOG_PARCOURS_LOCAL;   // captures : chaque appareil importe la sauvegarde pour lui seul, sans synchro
+  let pc, mob;
+  if (LOCAL) {
+    const charger = async desktop => {
+      const dev = await h.ouvrir({ desktop, contexte: desktop ? { viewport: { width: 1600, height: 1000 }, acceptDownloads: true, locale: 'fr-FR' } : { viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true, acceptDownloads: true, locale: 'fr-FR' } });
+      await dev.page.clock.setFixedTime(new Date(DATE_DEMO + 'T09:00:00'));
+      dev.consoles = []; dev.page.on('console', m => { if (m.type() === 'error') dev.consoles.push(m.text()); });
+      await dev.page.evaluate(() => { DB.campagneDebut = 2026; DB.campagneInitialisee = true; parametresTab = 'sauvegarde'; parametresRubrique = 'sauvegarde'; render('parametres'); });
+      await dev.page.setInputFiles('#import-file', { name: 'demo.json', mimeType: 'application/json', buffer: Buffer.from(json) });
+      await h.attendre(dev, n => DB.brebis.length === n && currentView === 'home', { label: 'import local', arg: demo.brebis.length, timeout: 20000 });
+      return dev;
+    };
+    pc = await charger(true); mob = await charger(false);
+    console.log('   chargée localement sur chaque appareil (sans synchro)');
+  } else {
+    const email = 'demo-' + Date.now() + '@ovilog-audit-jetable.test', mdp = 'AuditTest12345!';
+    pc = await h.ouvrir({ desktop: true, contexte: { viewport: { width: 1600, height: 1000 }, acceptDownloads: true, locale: 'fr-FR' } });
+    await pc.page.clock.setFixedTime(new Date(DATE_DEMO + 'T09:00:00'));
+    pc.consoles = []; pc.page.on('console', m => { if (m.type() === 'error') pc.consoles.push(m.text()); });
+    await h.inscrire(pc, email, mdp);
+    await h.attendre(pc, () => window.OvilogSync.getState().loggedIn && currentView === 'premiere-configuration', { label: 'compte neuf', timeout: 30000 });
+    await pc.page.evaluate(() => { parametresTab = 'sauvegarde'; parametresRubrique = 'sauvegarde'; render('parametres'); });
+    await pc.page.waitForSelector('#import-file', { state: 'attached' });
+    await pc.page.setInputFiles('#import-file', { name: 'demo.json', mimeType: 'application/json', buffer: Buffer.from(json) });
+    await h.attendre(pc, n => DB.brebis.length === n && currentView === 'home', { label: 'import de la démo', arg: demo.brebis.length, timeout: 20000 });
+    check(pc.dialogues.some(d => /^Import réussi/.test(d)), 'PC : « Import réussi », obtenu ' + JSON.stringify(pc.dialogues));
+    await h.attendreServeur(pc.uid, 'brebis', r => Object.keys(r.docs || {}).length === demo.brebis.length, 'brebis de la démo sur le serveur', 60000);
+    await h.attendreCalme(pc.uid, 2500);
+    // les listes du compte (produits, acheteurs, relevés du tank, calendrier, intervenants) sont sur le serveur après l'import
+    const LISTES = ['produits', 'acheteurs', 'laitTank', 'journal', 'intervenants'];
+    const nbLocal = LISTES.map(k => k === 'produits' ? Object.values(demo.produits || {}).flat().length : (demo[k] || []).length);   // contenu de la sauvegarde
+    const srv = await h.serveur(pc.uid, 'listesCompte');
+    const nbServeur = LISTES.map(k => { const d = (srv.docs || {})[k]; return d ? Object.values(d.el || {}).filter(e => Object.values(e.v || {}).some(v => !v.s)).length : 0; });
+    check(JSON.stringify(nbServeur) === JSON.stringify(nbLocal), 'listes du compte envoyées au serveur après « Importer une sauvegarde » (' + LISTES.join('/') + ') : sauvegarde ' + nbLocal.join('/') + ', serveur ' + nbServeur.join('/'));
+    mob = await h.ouvrir({ contexte: { viewport: { width: 412, height: 900 }, isMobile: true, hasTouch: true, acceptDownloads: true, locale: 'fr-FR' } });
+    await mob.page.clock.setFixedTime(new Date(DATE_DEMO + 'T09:05:00'));
+    mob.consoles = []; mob.page.on('console', m => { if (m.type() === 'error') mob.consoles.push(m.text()); });
+    await h.connecter(mob, email, mdp);
+    await h.attendre(mob, n => DB.brebis.length === n && (DB.brebis.reduce((s, b) => s + (b.agnelages || []).length, 0) > 0), { label: 'mobile : démo reçue du serveur', arg: demo.brebis.length, timeout: 60000 });
+    await mob.page.waitForTimeout(1500);
+    console.log('   chargée sur le faux serveur : PC (import) et mobile (connexion au même compte)');
 
+  }
   // ---------- 2. Parcours
   const SEL_ONGLETS = ['.tab-bar.onglets-nav .tab-btn', '.tab-bar.tri-seg-pc .tab-btn', '[id^="onglets-liste-"] .tab-btn', '.pc-onglets .opt-btn', '#bt-sous-onglets .tab-btn',
     '.cn-onglets .tab-btn', '.fiche-tab-btn', '.ep-tabs button', '[role="tablist"] [role="tab"]'].join(', ');
@@ -176,6 +192,7 @@ try {
   }
 
   // ---------- 4. Gestes sur ces données (chacun relu sur l'autre appareil par la synchro)
+  if (!LOCAL) {
   const compte = (dev, fn, arg) => dev.page.evaluate(fn, arg);
   const nbMisesBas = () => DB.brebis.reduce((n, b) => n + (b.agnelages || []).filter(a => a.campagne === DB.campagneDebut).length, 0);
   // a. Mise bas (mobile, saisie rapide) d'une brebis du lot éponge pas encore agnelée
@@ -231,6 +248,7 @@ try {
   check(await compte(mob, () => DB.agnelles.length) === ag0, 'mobile : Annuler remet le tri d\'avant');
   console.log('4d. tri d\'une agnelle puis Annuler (mobile)');
   erreursDepuis(pc, 'pc · gestes'); erreursDepuis(mob, 'mobile · gestes');
+  }
   writeFileSync(path.join(process.env.OVILOG_PARCOURS_RAPPORT_DIR || '/tmp', 'parcours_demo_anomalies.json'), JSON.stringify(anomalies, null, 1));
   if (anomalies.length) { console.log('ANOMALIES (' + anomalies.length + ') :\n- ' + anomalies.join('\n- ')); }
   check(!anomalies.length, anomalies.length + ' anomalie(s) dans le parcours');
