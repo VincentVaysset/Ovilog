@@ -34962,6 +34962,12 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
   campagneChangeEnCours = true;
   operationGroupeeEnCours = true;
   try {
+    // Un seul appareil du compte bascule : relecture de la campagne au SERVEUR avant tout (hors réseau = refus, avant même la sauvegarde),
+    // puis verrou de bascule posé en une opération juste avant de modifier quoi que ce soit (voir OvilogSync.reserverBascule)
+    const campagneActuelle = DB.campagneDebut == null ? null : DB.campagneDebut;
+    const campagneCible = campagneActuelle == null ? campagneAnneeDebutPourDate(jourAujourdhuiISO()) : campagneActuelle + 1;
+    const refusBascule = await verifierBasculeServeur(campagneCible, campagneActuelle, true);
+    if (refusBascule) return refusBascule;
     const activesAvant = DB.brebis.filter(s => (s.statut || 'active') === 'active').length;
     const agnellesAvant = (DB.agnelles || []).length;
     // Clone mémoire de l'état AVANT -- indépendant du fichier de sauvegarde,
@@ -34986,6 +34992,11 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
         : { ok: false, raison: "la sauvegarde a échoué : " + backup.raison };
     }
     await purgeOldAutoBackups(); // roulement : ne garde que les BACKUP_AUTO_MAX plus récentes
+
+    // Verrou de bascule (serveur, une opération) : posé après la sauvegarde (une sauvegarde annulée ne bloque jamais les autres appareils),
+    // avant le point de restauration et toute modification. Refus = rien n'est modifié.
+    const refusVerrou = await verifierBasculeServeur(campagneCible, campagneActuelle, false);
+    if (refusVerrou) return refusVerrou;
 
     // Point de restauration interne (voir écran Paramètres > Campagne) --
     // réutilise le clone déjà fait ci-dessus plutôt que d'en recalculer un
@@ -35136,6 +35147,24 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
     // explicitement posée sur window pour être appelable d'ici.
     if (window.drainPendingRemoteUpdates) window.drainPendingRemoteUpdates();
   }
+}
+
+/* Relecture au serveur et verrou de la bascule (OvilogSync.reserverBascule) : null si la bascule peut continuer, sinon le résultat de refus
+   ({ ok: false, bloque: true, message }) avec un message en mots simples ; rien n'est modifié. */
+async function verifierBasculeServeur(cible, actuelle, verifierSeulement) {
+  const s = window.OvilogSync;
+  if (!s || typeof s.reserverBascule !== 'function') return null;
+  const r = await s.reserverBascule(cible, actuelle, { verifierSeulement });
+  if (r && r.ok) return null;
+  const raison = (r && r.raison) || 'erreur';
+  const message = raison === 'horsLigne'
+    ? "Connectez-vous au réseau pour changer de campagne : le changement est vérifié auprès du serveur, pour qu'un seul appareil le fasse. Rien n'a été modifié."
+    : raison === 'dejaChangee'
+    ? 'La campagne a déjà été changée sur un autre appareil' + (typeof r.campagneServeur === 'number' ? ' (campagne ' + campagneLabel(r.campagneServeur) + ')' : '') + ". Rien n'a été modifié ici : attendez que cet appareil reçoive le changement (quelques secondes en réseau), sans relancer."
+    : raison === 'enCours'
+    ? 'Un changement de campagne a déjà été lancé sur un autre appareil' + (r.type ? ' (' + (r.type === 'pc' ? 'PC' : 'téléphone') + (r.le ? ', le ' + formatDateFr(String(r.le).slice(0, 10)) : '') + ')' : '') + ". Rien n'a été modifié ici : terminez-le sur cet appareil."
+    : "Vérification auprès du serveur impossible" + (r && r.code ? ' (' + r.code + ')' : '') + ". Rien n'a été modifié. Réessayez dans un moment.";
+  return { ok: false, bloque: true, raison, message };
 }
 
 /* Écran de vérification détaillé avant de valider le changement de
@@ -35312,7 +35341,7 @@ function renderConfirmationNouvelleCampagne() {
       // toujours (voir writeAutoBackupFile). Dans tous les cas (sauvegarde
       // échouée, export annulé ou incohérence détectée), rien n'a été
       // modifié dans DB.
-      errBox.textContent = result.annule
+      errBox.textContent = result.message ? result.message : result.annule
         ? 'Changement de campagne annulé, aucune donnée n\'a été modifiée — ' + result.raison + '. Relance « Valider » quand tu veux, et enregistre le fichier de sauvegarde à un emplacement que tu retrouveras (Téléchargements, Drive...).'
         : 'Changement de campagne annulé, aucune donnée n\'a été modifiée — ' + result.raison + '.' + (result.detail ? ' (' + JSON.stringify(result.detail) + ')' : '') + ' Réessaie ou contacte le support si le problème persiste.';
       errBox.classList.remove('hidden');
@@ -42659,6 +42688,37 @@ window.OvilogSync = {
   },
   getState() {
     return { loggedIn: !!sync.uid, email: sync.email };
+  },
+  /* Changement de campagne : UN seul appareil du compte bascule (double bascule = chaque agnelle devenue deux brebis, cas mesuré le 09/12).
+     Transaction (lue au SERVEUR, impossible hors réseau) : la campagne du compte au serveur doit être celle de l'appareil (`actuelle`), puis le
+     verrou users/{uid}/bascules/<cible> est créé seulement s'il est absent (même appareil = relance permise). verifierSeulement : relecture
+     sans rien écrire (avant la sauvegarde). Appareil jamais connecté ou base d'un autre compte : rien à vérifier, bascule locale comme avant.
+     Rend { ok } ou { ok: false, raison: 'horsLigne' | 'dejaChangee' | 'enCours' | 'erreur', … }. */
+  async reserverBascule(cible, actuelle, opts) {
+    if (!sync.uid || !ecritureCloudAutorisee()) return { ok: true, local: true };
+    const uid = sync.uid, moi = idAppareil(), seul = !!(opts && opts.verifierSeulement);
+    const metaRef = doc(fbDb, 'users', uid, 'meta', 'main'), verrouRef = doc(fbDb, 'users', uid, 'bascules', String(cible));
+    const attendue = actuelle === undefined ? null : actuelle;
+    try {
+      return await runTransaction(fbDb, async tx => {
+        const sm = await tx.get(metaRef);
+        const auServeur = sm.exists() ? ((sm.data() || {}).campagneDebut ?? null) : attendue;
+        if (auServeur !== attendue) return { ok: false, raison: 'dejaChangee', campagneServeur: auServeur };
+        const sv = await tx.get(verrouRef);
+        if (sv.exists()) {
+          const d = sv.data() || {};
+          return d.appareil === moi ? { ok: true, relance: true } : { ok: false, raison: 'enCours', type: d.type || '', le: d.le || '' };
+        }
+        if (seul) return { ok: true };
+        tx.set(verrouRef, { campagne: cible, depuis: attendue, appareil: moi, type: isDesktopMode() ? 'pc' : 'android', le: new Date().toISOString(), date: serverTimestamp() });
+        const v = await versionAppNumero();
+        tx.set(refJetonEcriture(), { vApp: typeof v === 'number' ? v : 0, vEcrit: serverTimestamp() });   // jeton de version : même requête (firestore.rules)
+        return { ok: true };
+      });
+    } catch (e) {
+      const code = String((e && (e.code || e.message)) || '');
+      return { ok: false, raison: /unavailable|offline|network|deadline/i.test(code) ? 'horsLigne' : 'erreur', code };
+    }
   },
   async login(email, password) {
     try {
