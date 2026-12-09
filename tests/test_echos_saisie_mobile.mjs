@@ -62,7 +62,7 @@ check(c1.alerteLot && /n'est pas dans le lot « Lot IA test »/.test(await page.
 eq(c1.barre.slice(0, 2), ['Passer', 'Enregistrer et suivante'], 'barre fixe'); eq(c1.stades, ['Début', 'Milieu', 'Fin', 'Vide'], 'stades de la monte naturelle + Vide (vocabulaire déduit de la brebis, jamais choisi)'); check(!c1.compt, 'comptage masqué tant qu\'aucun résultat');
 // aucun résultat : message, rien enregistré
 await page.click('#btn-valider-echo');
-check(/Choisis un résultat/.test(await page.evaluate(() => document.getElementById('err').textContent)) && (await echos(105)).length === 1, 'sans résultat : message, rien enregistré');
+check(/Choisissez un résultat/.test(await page.evaluate(() => document.getElementById('err').textContent)) && (await echos(105)).length === 1, 'sans résultat : message, rien enregistré');
 // « Vide » : pas de comptage ; dernière écho -> vide définitive
 await page.click('.stade-opt[data-val="Vide"]');
 check(await page.evaluate(() => document.getElementById('nombre-agneaux-block').classList.contains('hidden')), 'Vide : pas de comptage');

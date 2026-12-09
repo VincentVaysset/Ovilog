@@ -107,7 +107,7 @@ async function ouvrir(bureau, largeur) {
   eq(await page.evaluate(() => [document.querySelector('.cal-titre').textContent, document.querySelector('.cal-jour-sel').dataset.date]), ['Octobre 2026', '2026-10-15'], '« Aujourd\'hui »');
   // ---- 10. validation
   await page.click('#btn-save-journal');
-  check(/Choisis ou ajoute un type/.test(await page.evaluate(() => document.getElementById('journal-err').textContent)), 'type obligatoire');
+  check(/Choisissez ou ajoutez un type/.test(await page.evaluate(() => document.getElementById('journal-err').textContent)), 'type obligatoire');
   console.log('OK PC (2) : clic sur un jour, + Autre type, création, modification, suppression avec confirmation, navigation, Aujourd\'hui.');
   await page.context().close();
 }

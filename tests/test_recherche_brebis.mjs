@@ -85,7 +85,7 @@ for (const bureau of [false, true]) {
   eq(live, { actif: 'scan-open', compte: '1 brebis sur 6', nb: 1 }, nom + ' : filtre en direct, focus conservé, compte');
   await p.keyboard.type('33'); check((await lignes(p, bureau)).length === 1, nom + ' : frappe suivante');
   check(await p.evaluate(() => currentView === 'list'), nom + ' : la frappe n\'ouvre jamais de fiche');
-  await taper(p, ''); check(await p.evaluate(() => /Tape un n°|^$/.test(document.getElementById('brebis-compte').textContent) || document.getElementById('brebis-compte').classList.contains('hidden')), nom + ' : ligne de compte effacée sans filtre');
+  await taper(p, ''); check(await p.evaluate(() => /Tapez un n°|^$/.test(document.getElementById('brebis-compte').textContent) || document.getElementById('brebis-compte').classList.contains('hidden')), nom + ' : ligne de compte effacée sans filtre');
 
   // ---- 4. aucun résultat
   await taper(p, '99999');

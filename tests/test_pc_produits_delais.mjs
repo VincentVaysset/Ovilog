@@ -52,7 +52,7 @@ check(await page.evaluate(() => document.querySelectorAll('#pd-anciennes tr[data
 check(await page.evaluate(() => window.__saves) === 0, 'rien d\'écrit à l\'affichage');
 // Confirmer sans délai viande : refus, rien écrit
 await page.click('#pd-anciennes tr[data-nom="Intramicine"] .pd-confirmer');
-check(/saisis le délai viande/.test(await page.evaluate(() => document.getElementById('pd-err').textContent)) && await page.evaluate(() => window.__saves) === 0 && await page.evaluate(() => DB.produitsInfo.Intramicine.delaiLait === undefined), 'Confirmer sans délai viande : refusé, rien écrit');
+check(/saisissez le délai viande/.test(await page.evaluate(() => document.getElementById('pd-err').textContent)) && await page.evaluate(() => window.__saves) === 0 && await page.evaluate(() => DB.produitsInfo.Intramicine.delaiLait === undefined), 'Confirmer sans délai viande : refusé, rien écrit');
 // Confirmer avec viande 28
 await page.fill('#pd-anciennes tr[data-nom="Intramicine"] .pd-viande', '28');
 await page.click('#pd-anciennes tr[data-nom="Intramicine"] .pd-confirmer');
@@ -116,7 +116,7 @@ await page.click('#btn-ordonnance-nouveau-produit');
 check(await page.evaluate(() => !!document.getElementById('fp-nom') && !!document.getElementById('fp-lait') && !document.querySelector('#fp-type .tab-btn.active')), 'ordonnance › nouveau produit : fiche complète (délais obligatoires), aucune catégorie choisie d\'office');
 await page.fill('#fp-nom', 'Produit ordonnance'); await page.fill('#fp-lait', '2'); await page.fill('#fp-viande', '4');
 await page.click('#fp-ok');
-check(await page.evaluate(() => /Choisis le type/.test(document.getElementById('fp-err').textContent) && !(DB.produits.antibiotiques || []).includes('Produit ordonnance')), 'catégorie obligatoire : rien d\'enregistré sans elle');
+check(await page.evaluate(() => /Choisissez le type/.test(document.getElementById('fp-err').textContent) && !(DB.produits.antibiotiques || []).includes('Produit ordonnance')), 'catégorie obligatoire : rien d\'enregistré sans elle');
 await page.click('#fp-type .tab-btn[data-val="Traitement"]'); await page.selectOption('#fp-categorie', 'Antibiotique'); await page.click('#fp-ok');
 check(await page.evaluate(() => (DB.produits.antibiotiques || []).includes('Produit ordonnance') && ficheProduit('Produit ordonnance').complete && /Produit ordonnance/.test(document.getElementById('app').textContent)), 'produit créé avec sa fiche complète et ajouté à l\'ordonnance');
 check(await page.evaluate(() => typeof ouvrirModalNouveauProduitSanitaire === 'undefined' && typeof renderGererProduits === 'undefined'), 'ancienne fenêtre et ancien écran « Gérer les produits » retirés');

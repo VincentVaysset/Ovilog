@@ -56,7 +56,7 @@ const br = await mob.evaluate(() => ({
 check(br.champ && br.icone && br.erreur, 'champ de scan nu avec icône, ids conservés (#scan-open, #scan-open-err) : ' + JSON.stringify(br));
 eq(br.placeholder, 'Scanner ou saisir un n°', 'texte du champ visible');
 check(!br.ancienLabel, 'plus de libellé au-dessus du champ');
-eq(br.info, 'Tape un n° pour filtrer, du plus âgé au plus jeune. Touche une brebis pour ouvrir sa fiche.', 'ligne d\'info');
+eq(br.info, 'Tapez un n° pour filtrer, du plus âgé au plus jeune. Touchez une brebis pour ouvrir sa fiche.', 'ligne d\'info');
 check(br.cartes === 1 && br.lignes === 4 && br.ancien === 0, 'une seule carte, 4 lignes (brebis actives), plus de cartes par animal : ' + JSON.stringify([br.cartes, br.lignes, br.ancien]));
 check(br.filtres === 0, 'ni filtres ni tuiles');
 check(br.fab, 'bouton « + » conservé');
@@ -93,7 +93,7 @@ const be = await mob.evaluate(() => ({
   sieol: [...document.querySelectorAll('.al-ligne')].map(l => !!l.querySelector('.compact-tag')), filtres: document.querySelectorAll('#app select:not(.tt-trier-par select), .reg-tuile').length
 }));
 check(be.champ && be.erreur && be.cartes === 1 && be.lignes === 2 && be.ancien === 0 && be.filtres === 0, 'Béliers : champ nu, une carte, 2 lignes (actifs seulement) : ' + JSON.stringify(be));
-eq(be.info, 'Du plus âgé au plus jeune. Touche un bélier pour ouvrir sa fiche.', 'info Béliers');
+eq(be.info, 'Du plus âgé au plus jeune. Touchez un bélier pour ouvrir sa fiche.', 'info Béliers');
 eq(be.ajout, '+ Ajouter un bélier', 'bouton conservé');
 eq(be.pastilles.map(p => p.slice(0, 2)), [['vert', 'Actif'], ['vert', 'Actif']], 'Actif en vert ; le bélier vendu n\'est plus dans « Actifs »');
 eq(await mob.textContent('#onglets-liste-beliers'), 'Actifs (2)Sortis (1)', 'onglets Béliers : le bélier vendu (sorti pendant la campagne) est dans « Sortis »');

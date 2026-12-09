@@ -47,7 +47,7 @@ for (const bureau of [false, true]) {
   await p.evaluate(() => ouvrirFicheProduitModal({}));
   await p.fill('#fp-nom', 'Produit C'); await p.fill('#fp-viande', '0'); await p.fill('#fp-lait', '0');
   await p.click('#fp-ok');
-  check(await p.evaluate(() => /Choisis le type/.test(document.getElementById('fp-err').textContent)), nom + ' : type obligatoire, jamais par défaut');
+  check(await p.evaluate(() => /Choisissez le type/.test(document.getElementById('fp-err').textContent)), nom + ' : type obligatoire, jamais par défaut');
   await p.click('#fp-type .tab-btn[data-val="Traitement"]'); await p.click('#fp-ok');
   check(await p.evaluate(() => /catégorie du traitement/.test(document.getElementById('fp-err').textContent)), nom + ' : catégorie obligatoire pour un traitement');
   await p.selectOption('#fp-categorie', 'Antiparasitaire'); await p.click('#fp-ok');

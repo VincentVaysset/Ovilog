@@ -114,7 +114,7 @@ console.log('OK 4 délai viande : pastille dans la liste, carte d\'information p
 await ouvrir();
 await page.click('#mv-valider');
 let errs = await $t('#mv-erreurs');
-check(/Choisis le type de mouvement/.test(errs) && /Sélectionne au moins une brebis/.test(errs), 'type et animal manquants : ' + errs);
+check(/Choisissez le type de mouvement/.test(errs) && /Sélectionnez au moins une brebis/.test(errs), 'type et animal manquants : ' + errs);
 await page.click('.mv-type[data-val="Vente"]'); await page.click('tr.clic[data-id="B"]');
 await page.click('#mv-valider');
 check(/acheteur est obligatoire/.test(await $t('#mv-erreurs')), 'acheteur obligatoire pour une vente');

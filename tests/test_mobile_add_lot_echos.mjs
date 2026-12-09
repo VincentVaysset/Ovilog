@@ -146,7 +146,7 @@ await mob.click('#echo-type-list [data-val="constat"]'); await mob.click('#echo-
 await mob.click('#btn-save-lot-reforme'); await mob.waitForTimeout(100);
 const lf = await mob.evaluate(() => { const l = DB.lots[1]; return { type: l.type, date: l.dateCreation, j: l.journal, m: l.membres.map(e => e.slice(-5)) }; });
 eq(lf, { type: 'reforme', date: '2026-10-03', j: 1, m: ['80002'] }, 'lot de réforme créé par critères (constat Vide)');
-check(await mob.evaluate(() => { render('add-lot'); document.getElementById('f-lot-nom').value = 'X'; document.getElementById('f-lot-date').value = ''; document.getElementById('btn-save-lot').click(); return document.getElementById('err').textContent; }) === 'Renseigne la date.', 'date obligatoire sur le lot de recherche');
+check(await mob.evaluate(() => { render('add-lot'); document.getElementById('f-lot-nom').value = 'X'; document.getElementById('f-lot-date').value = ''; document.getElementById('btn-save-lot').click(); return document.getElementById('err').textContent; }) === 'Renseignez la date.', 'date obligatoire sur le lot de recherche');
 console.log('OK 4 création : recherche (nom et date tapés au clavier, 3 doubles, journalisé) ; réforme (constat Vide) ; critères sans effet sur nom / date ; date obligatoire.');
 
 // ================================================================ 5. aucune écriture sur les brebis ; données réelles en lecture seule

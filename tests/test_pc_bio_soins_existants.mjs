@@ -46,7 +46,7 @@ const $t = sel => page.evaluate(s => document.querySelector(s) ? document.queryS
 await jeu(true);
 await page.evaluate(() => { carnetSanitaireEtat = null; render('sanitaire'); });
 await page.waitForSelector('#cs-bandeau-bio');
-check(/4 soins enregistrés avec la 1.0.198 sans indicateur bio/.test(await $t('#cs-bandeau-bio')) && /Rien n'est modifié sans ton clic/.test(await $t('#cs-bandeau-bio')), 'bandeau sur le carnet : 4 soins (2 de la brebis, 1 Séléphérol d\'agneau, 1 archivé) : ' + await $t('#cs-bandeau-bio'));
+check(/4 soins enregistrés avec la 1.0.198 sans indicateur bio/.test(await $t('#cs-bandeau-bio')) && /Rien n'est modifié sans votre clic/.test(await $t('#cs-bandeau-bio')), 'bandeau sur le carnet : 4 soins (2 de la brebis, 1 Séléphérol d\'agneau, 1 archivé) : ' + await $t('#cs-bandeau-bio'));
 await page.click('#cs-voir-bio'); await page.waitForSelector('#sb-table');
 check(await page.evaluate(() => document.querySelectorAll('#sb-table tr[data-i]').length) === 4, '4 lignes : l\'ancien soin (avant 1.0.198) et le soin déjà bio n\'y sont pas');
 check(await page.evaluate(() => window.__saves === 0 && JSON.stringify(DB) === window.__avant && window.__backups.length === 0), 'affichage seul : rien écrit, aucune sauvegarde déclenchée');
@@ -76,7 +76,7 @@ await page.evaluate(() => { window.__backupOk = { ok: false, cancelled: true, ra
 await page.click('#sb-appliquer');
 check(/annulé/.test(await $t('#sb-msg')) && await page.evaluate(() => JSON.stringify(DB) === window.__avant), 'export annulé : rien modifié');
 await page.click('#sb-rien'); await page.click('#sb-appliquer');
-check(/Coche au moins un soin/.test(await $t('#sb-msg')), 'aucun soin coché : refusé');
+check(/Cochez au moins un soin/.test(await $t('#sb-msg')), 'aucun soin coché : refusé');
 console.log('OK 2 sécurité : confirmation refusée, sauvegarde en échec ou annulée, aucun soin coché : rien n\'est modifié.');
 
 // ================================================================ 3. application : sauvegarde AVANT, soins cochés seulement, figés

@@ -2,9 +2,13 @@
    A. Paramètres › Synchro et sauvegarde (PC et mobile) : texte affiché de tout l'écran (« En savoir plus » compris), question de la
       déconnexion et question de l'import d'une sauvegarde : aucun tutoiement ; nouveau texte « En savoir plus » (rien à exporter ni à
       réimporter, l'import remplace tout le troupeau sur tous les appareils) et question d'import « sur tous les appareils du compte ».
+   B. Toute l'appli : aucun texte de www/index.html (chaînes, hors commentaires) ne tutoie : pronoms tu / te / toi / ton / ta / tes / t',
+      impératifs qui ne peuvent être que du « tu » (choisis, reviens, fais, mets…), et verbe en tête de phrase (« Sélectionne au moins… »,
+      « Touche une brebis… ») ou juste après « : » (« … : coche la bonne »). Les noms de variables, de styles et le code ne comptent pas.
    saveData REMPLACÉ, aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { readFileSync } from 'fs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 // Tutoiement : pronoms et déterminants de la 2e personne du singulier, mot entier (lettres accentuées comprises), et « t' » devant un mot
 const RE_TU = /(^|[^\p{L}'’])(tu|te|toi|ton|ta|tes)(?=$|[^\p{L}'’])|(^|[^\p{L}])t['’](?=\p{L})/iu;
@@ -46,4 +50,33 @@ for (const pc of [true, false]) {
   await ctx.close();
 }
 await browser.close();
+
+// ---------- B. toute l'appli : textes du fichier de l'appli
+{
+  const src = readFileSync(process.env.OVILOG_SOURCE_APP || new URL('../www/index.html', import.meta.url), 'utf8').split('\n');
+  const L = 'a-zà-öø-ÿ';
+  const PRON = new RegExp(`(^|[^${L}0-9_'’.#\\-{\\[(])(tu|te|toi|ton|ta|tes|toi-même)(?=$|[\\s,.!?;:»)…<"'’])|(^|[^${L}0-9_])t['’](?=[${L}])`, 'iu');
+  const IMP_TU = /(^|[^a-zà-öø-ÿ'’])(choisis|reviens|attends|fais|mets|prends|reprends|dis-nous|relis|écris|réessaie|bipe-la)(?=[\s,.!?;:»)…<"']|$)/iu;
+  const VERBES = 'Sélectionne|Renseigne|Indique|Précise|Ajoute|Coche|Décoche|Tape|Touche|Clique|Appuie|Scanne|Bipe|Pense|Installe|Vérifie|Utilise|Relance|Termine|Complète|Corrige|Ferme|Garde|Enregistre|Ouvre|Crée|Saisis|Libère|Contacte|Valide|Recommence';
+  const DEBUT_PHRASE = new RegExp(`(^|[.!?—]\\s+|«\\s*)(${VERBES})(-le|-la|-les)?\\s`, 'u');
+  const APRES_DEUX_POINTS = new RegExp(`\\s[:;]\\s+(${VERBES.toLowerCase()})(-le|-la|-les)?\\s`, 'u');
+  const trouves = [];
+  let bloc = false;
+  src.forEach((ligne, i) => {
+    let l = ligne;
+    if (bloc) { if (!l.includes('*/')) return; l = l.split('*/').slice(1).join('*/'); bloc = false; }
+    while (l.includes('/*')) { const [a, ...b] = l.split('/*'); const r = b.join('/*'); if (r.includes('*/')) l = a + r.split('*/').slice(1).join('*/'); else { l = a; bloc = true; break; } }
+    if (/^\s*\/\//.test(l)) return;
+    l = l.replace(/\s\/\/\s.*$/, '').replace(/<!--.*?-->/g, '');
+    const chaines = [...l.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)].map(m => m[1] ?? m[2] ?? m[3] ?? '');
+    chaines.forEach(c => {
+      const t = c.replace(/\\'/g, "'").replace(/\$\{[^}]*\}/g, ' ').replace(/<[^>]*>/g, ' ');
+      if (!/[a-zà-ÿ]{3,} [a-zà-ÿ]{2,}/i.test(t)) return;   // du texte, pas un nom de style ou de variable
+      const m = t.match(PRON) || t.match(IMP_TU) || t.match(DEBUT_PHRASE) || t.match(APRES_DEUX_POINTS);
+      if (m) trouves.push((i + 1) + ' : « ' + t.trim().slice(0, 120) + ' »');
+    });
+  });
+  check(!trouves.length, 'B : tutoiement dans les textes de l\'appli (' + trouves.length + ') :\n' + trouves.slice(0, 30).join('\n'));
+  console.log('B. toute l\'appli : aucun texte au tutoiement');
+}
 console.log('test_vouvoiement : OK');

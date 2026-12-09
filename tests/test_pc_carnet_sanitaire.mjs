@@ -60,7 +60,7 @@ check(!/ANMV|anmv/.test(await page.evaluate(() => document.getElementById('pc-ca
 // Suivant à vide : toutes les erreurs
 await page.click('#cs-suivant');
 let err = await $t('#cs-erreurs');
-for (const m of ['Choisis le produit', 'dose par animal', 'voie d\'administration', 'délai viande', 'délai lait']) check(new RegExp(m).test(err), 'erreur attendue « ' + m + ' » : ' + err);
+for (const m of ['Choisissez le produit', 'dose par animal', 'voie d\'administration', 'délai viande', 'délai lait']) check(new RegExp(m).test(err), 'erreur attendue « ' + m + ' » : ' + err);
 check(await page.evaluate(() => document.querySelector('.pc-etapes .s.on').textContent.startsWith('1')) && await nbSoins() === 1 && await page.evaluate(() => window.__saves) === 0, 'toujours écran 1, rien d\'écrit');
 console.log('OK 1 écran 1 : préremplissages, colonne droite, champs obligatoires signalés, rien d\'écrit.');
 
@@ -164,7 +164,7 @@ console.log('OK 3 écran 2 : 8 actifs (brebis/antenaises/agnelles/béliers/agnea
 
 // ================================================================ 4. enregistrement : un soin par animal, annulation du lot
 await page.click('#cs-enregistrer');
-check(/Sélectionne au moins un animal/.test(await $t('#cs-msg')) && await nbSoins() === 1, 'aucun animal : refusé');
+check(/Sélectionnez au moins un animal/.test(await $t('#cs-msg')) && await nbSoins() === 1, 'aucun animal : refusé');
 await page.click('#cs-reset');
 await page.click('.cs-cat[data-cat="agneaux"]');   // agneaux exclus de ce lot : scénario inchangé (test séparé pour leur inclusion)
 await page.click('#cs-tout');          // 5 brebis + 1 agnelle + 1 bélier

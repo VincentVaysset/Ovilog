@@ -267,7 +267,7 @@ for (const pc of [false, true]) {
   // champs vides : indication en AMBRE (pas une erreur) ; mauvais mot de passe : la seule vraie erreur, en ROUGE
   await d.page.click('#btn-auth-submit');
   const ambre = await d.page.evaluate(() => { const e = document.getElementById('auth-err'); return { cls: e.className, fond: getComputedStyle(e).backgroundColor, txt: e.textContent }; });
-  check(/alerte/.test(ambre.cls) && ambre.fond === 'rgb(251, 238, 215)' && /Renseigne/.test(ambre.txt), 'H ' + nom + ' : champs vides = indication ambre : ' + JSON.stringify(ambre));
+  check(/alerte/.test(ambre.cls) && ambre.fond === 'rgb(251, 238, 215)' && /Renseignez/.test(ambre.txt), 'H ' + nom + ' : champs vides = indication ambre : ' + JSON.stringify(ambre));
   await d.page.fill('#f-auth-email', mail); await d.page.fill('#f-auth-password', 'mauvais-mot-de-passe');
   await d.page.click('#btn-auth-submit');
   await h.attendre(d, () => /bloc/.test(document.getElementById('auth-err').className), { label: 'H ' + nom + ' : erreur rouge' });
