@@ -130,7 +130,7 @@ export function ficheHtml(f, opts = {}) {
 
 // Rendu : HTML puis PDF A4 ; rend par fiche { pages, depasse (contenu plus haut que la page), cadre (bandeau, pastilles, pied présents) }
 export async function rendreFiches(sortie, fichiers, opts = {}) {
-  const require = createRequire(import.meta.url);
+  const require = createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'tests', 'package.json'));   // Playwright est installé avec les tests (tests/node_modules sur GitHub)
   const { chromium } = require('playwright');
   mkdirSync(sortie, { recursive: true });
   const fiches = (fichiers && fichiers.length ? fichiers : readdirSync(DOSSIER_FICHES).filter(x => x.endsWith('.md')).map(x => path.join(DOSSIER_FICHES, x)))
