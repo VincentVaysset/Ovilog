@@ -38,7 +38,7 @@ for (const bureau of [true, false]) {
   eq(await page.evaluate(() => document.getElementById('app').textContent.split('1.0.204').length - 1), bureau ? 1 : 0, nom + ' : version affichée UNE seule fois' + (bureau ? '' : ' (mobile de test : version de développement)'));
   if (!bureau) check(await page.evaluate(() => (document.getElementById('app').textContent.match(/Version installée/g) || []).length === 1), 'mobile : « Version installée » une seule fois');
   eq(await page.evaluate(() => [...document.querySelectorAll('#card-mes-donnees .btn')].map(b => b.textContent + (b.classList.contains('btn-primary') ? '*' : ''))), ['Exporter mes données*', 'Importer une sauvegarde'], nom + ' : boutons');
-  check(await page.evaluate(() => document.querySelector('#card-mes-donnees details') && !document.querySelector('#card-mes-donnees details').open && /réimporte-les/.test(document.querySelector('#card-mes-donnees details').textContent)), nom + ' : conseil de réimport derrière « En savoir plus »');
+  check(await page.evaluate(() => document.querySelector('#card-mes-donnees details') && !document.querySelector('#card-mes-donnees details').open && /rien à exporter ni à réimporter/.test(document.querySelector('#card-mes-donnees details').textContent)), nom + ' : texte sur la synchro et l\'import derrière « En savoir plus »');
   eq(await page.evaluate(() => document.getElementById('prm-etat-sauvegarde').textContent.trim()), 'Aucune sauvegarde vérifiée sur cet appareil', nom + ' : avant tout export');
   // ---- maintenance repliée
   check(await page.evaluate(() => { const d = document.getElementById('prm-maintenance'); return !!d && !d.open; }) && !(await visible(page, '#btn-dd-analyser')), nom + ' : Maintenance repliée par défaut');
