@@ -25,8 +25,10 @@ dans le même commit, la page et les fiches concernées (règle de `CLAUDE.md`, 
 
 - Une fiche au gabarit commence par `# Titre`, puis les en-têtes `Où :`, `Numéro :` (deux chiffres, unique), `Rubrique :`
   (mot du bandeau vert), `Résumé :`, `Durée :`, `Fréquence :`, `Appareil :`.
-- Puis, dans cet ordre, les sept sections `## Il vous faut`, `## Avant de lancer, on coche`, `## La recette, pas à pas` (6 étapes
-  au plus, numérotées « 1. »), `## Ce qui change`, `## Ce qui reste`, `## Les pièges`, `## C'est réussi quand…` ; seul `**gras**`
-  est mis en forme.
+- Le cadre est commun à toutes les fiches (bandeau vert, titre, résumé, pastilles durée / fréquence / appareil, couleurs, pied
+  de page). Le contenu, lui, est libre : chaque fiche choisit de 3 à 5 blocs utiles (`## Titre du bloc`), jamais un bloc rempli
+  pour la forme (exception : la fiche 01, validée avant ce format, garde ses 7 blocs). Sous le titre d'un bloc, facultatifs : `Couleur :` (blanc, vert, bleu, ambre, rouge) et `Largeur :` (demi, pleine).
+- Lignes d'un bloc : `- ` puce, `[ ] ` case à cocher, `1. ` étape numérotée (6 au plus), `% VALEUR : légende` morceau de numéro
+  décomposé, toute autre ligne = paragraphe ; seul `**gras**` est mis en forme. Exemples toujours fictifs.
 - Rendu : `node tools/fiches/generer_fiches.mjs <dossier de sortie>` (HTML et PDF A4 au modèle validé, police Roboto de l'appli,
-  sans réseau ; `OVILOG_VERSION=1.0.N` ajoute le n° de version au pied). Contrôle : `test_fiches_gabarit` (une page, sections, étapes).
+  sans réseau ; `OVILOG_VERSION=1.0.N` ajoute le n° de version au pied). Contrôle : `test_fiches_gabarit` (cadre, une page A4, nombre de blocs) ; libellés entre « » : `test_manuel_libelles`.

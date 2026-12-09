@@ -11,17 +11,17 @@ Appareil : Mobile ou PC
 ## Il vous faut
 
 - La date de début de campagne réglée dans les Paramètres
-- Un seul appareil ouvert sur Ovilog, les autres fermés
+- Conseillé : un seul appareil ouvert sur Ovilog, les autres fermés
 - Du réseau (Wi-Fi ou 4G) : le changement est vérifié auprès du serveur
 - Un endroit où ranger la sauvegarde : Drive, clé USB ou mail
 
 ## Avant de lancer, on coche
 
-- La date de début de campagne est arrivée.
-- « Brebis à régulariser » et « Sorties à régulariser » sont réglées.
-- Le tri des agnelles est fini : seules les gardées deviennent brebis.
-- Les agneaux ont un devenir (vente ou mort).
-- Pas de bannière « Synchro en attente ».
+[ ] La date de début de campagne est arrivée.
+[ ] « Brebis à régulariser » et « Sorties à régulariser » sont réglées.
+[ ] Le tri des agnelles est fini : seules les gardées deviennent brebis.
+[ ] Les agneaux ont un devenir (vente ou mort).
+[ ] Pas de bannière « Synchro en attente ».
 
 ## La recette, pas à pas
 
@@ -34,15 +34,16 @@ Appareil : Mobile ou PC
 
 ## Ce qui change
 
+Couleur : vert
 - Les agnelles gardées deviennent brebis.
-- Les bêtes vendues ou mortes quittent les listes Brebis et Béliers.
-- Les ventes et morts de l'ancienne campagne quittent les fiches.
+- Les bêtes vendues ou mortes quittent les listes Brebis et Béliers, et leurs ventes et morts quittent les fiches.
 - Le lait de la nouvelle campagne part de zéro.
 - Agneaux sans devenir : « Mise à jour inventaire ».
 - L'en-tête affiche la nouvelle campagne.
 
 ## Ce qui reste
 
+Couleur : bleu
 - Le registre garde tout, sorties comprises.
 - Les bilans et le lait des campagnes passées.
 - Les fiches des animaux : mises bas, contrôles, soins, échos, notes.
@@ -50,12 +51,14 @@ Appareil : Mobile ou PC
 
 ## Les pièges
 
+Couleur : rouge
 - **Ne jamais relancer.** En cas de souci : « Restaurer l'état d'avant bascule » (Paramètres › Campagne, une seule fois), ou la bulle de contact.
 - **Avant la date habituelle**, Ovilog demande de confirmer : sans raison précise, on attend.
-- **Hors réseau ou deux appareils ouverts** : Ovilog refuse le changement, rien n'est modifié. Fermez l'autre appareil, retrouvez du réseau.
+- **Hors réseau, ou si un autre appareil a déjà lancé le changement** : Ovilog refuse, rien n'est modifié.
 
 ## C'est réussi quand…
 
+Couleur : ambre
 - l'écran « Changement de campagne effectué » s'affiche ;
 - l'en-tête affiche la nouvelle campagne ;
 - l'autre appareil, rouvert ensuite, affiche les mêmes chiffres ;
