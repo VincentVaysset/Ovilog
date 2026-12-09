@@ -39,6 +39,8 @@ const ecritures = async () => (await h.journal(uid)).length;
 const A = await h.ouvrir();
 await h.inscrire(A, mail, MDP);
 await h.attendre(A, () => window.OvilogSync.getState().loggedIn, { label: 'A connecté' });
+// compte neuf rangé par versions AVANT la création des fiches : les fiches créées par l'appli n'ont donc jamais de copie figée (gel), à coup sûr
+await h.attendreServeur(A.uid, 'meta', r => r.exists && r.data && r.data.schemaDonnees >= 3, 'compte neuf rangé par versions au serveur');
 await A.page.evaluate(n => {
   const eid = i => '25000000045' + String(60000 + i).padStart(5, '0');
   DB.campagneDebut = campagneAnneeDebutPourDate(new Date().toISOString().slice(0, 10)); DB.campagneInitialisee = true;
@@ -60,24 +62,39 @@ for (const d of [B, C]) await h.attendre(d, n => (DB.brebis || []).length === n,
 await h.attendreCalme(uid, 3000);
 for (const d of [A, B, C]) await instrumenter(d);
 
-// --- 1. repos, avec les deux cas qui relancent un envoi automatique à la réception (apresFusionV2) : fiche posée par un appareil ancien, pas
-// encore rangée (sans el) ; fiche rangée dont un appareil d'avant la livraison 1 réécrit la liste des soins d'un bloc (≠ gel : recupererEcrituresAnciennesV).
-// Attendu : UNE remise en forme (rangement, reprise du soin), puis plus aucune écriture ni aucun redessin.
-// b1 rangée par versions (champ el) ; sa copie figée gel n'existe que si la fiche a été écrite AVANT que le compte neuf soit marqué rangé
-// (ordre des premières écritures, variable d'un essai à l'autre) : absente, le test la pose (même état qu'une fiche rangée depuis l'ancien format)
-const docB1 = (await h.serveur(uid, 'brebis')).docs.b1;
-check(docB1 && docB1.el, 'b1 est rangée par versions (champ el)');
-const gelB1 = docB1.gel && Array.isArray(docB1.gel.sanitaire) ? docB1.gel : { sanitaire: [] };
-check(!(docB1.sanitaire || []).length && !gelB1.sanitaire.length, 'b1 sans soin au départ');
-await h.ecrireServeur(uid, [
-  { type: 'set', path: 'users/' + uid + '/brebis/ancienne', data: { id: 'ancienne', eid: '250000000456' + '69999', numeroCourtTravailSieol: '999', statut: 'active', createdAt: 1,
-    echographies: [], agnelages: [], sanitaire: [{ date: '2026-11-02', produit: 'Produit A', type: 'Traitement', dose: '2 cc' }], notes: [], mouvements: [{ type: 'Entrée', cause: 'Achat', date: '2024-01-01' }], controleLaitier: [], modesRepro: [] } },
-  { type: 'update', path: 'users/' + uid + '/brebis/b1', data: { ...(docB1.gel ? {} : { gel: gelB1 }), sanitaire: gelB1.sanitaire.concat([{ date: '2026-11-21', produit: 'Produit Ancien', type: 'Traitement' }]) } }]);
-await h.attendreServeur(uid, 'brebis', r => r.docs.ancienne && r.docs.ancienne.el, 'fiche de l\'appareil ancien rangée par versions', 40000);
-await h.attendreServeur(uid, 'brebis', r => (r.docs.b1.gel.sanitaire || []).some(x => x.produit === 'Produit Ancien'), 'soin de l\'appareil ancien repris (copie figée à jour)', 40000);
-for (const d of [A, B, C]) await h.attendre(d, () => (DB.brebis || []).some(b => b.id === 'ancienne') && DB.brebis.find(b => b.id === 'b1').sanitaire.some(x => x.produit === 'Produit Ancien'), { label: 'fiche ancienne et soin repris reçus', timeout: 30000 });
+// --- 1. repos, avec les cas qui relancent un envoi automatique à la réception (apresFusionV2). Deux cas SÉPARÉS, chacun certain :
+//   a. AVEC copie figée : fiche posée par un appareil ancien (pas rangée, sans el), rangée par l'appli (el + gel), puis réécrite d'un bloc par
+//      l'appareil ancien (liste des soins ≠ gel) : le soin ajouté est repris (recupererEcrituresAnciennesV) sur tous les appareils.
+//   b. SANS copie figée (compte neuf : fiche créée par l'appli sur un compte déjà rangé, cas d'une démo ou d'un nouveau client) : la même
+//      réécriture d'un bloc ne fait ni erreur, ni doublon, ni boucle ; la fiche reste lisible et identique sur les trois appareils.
+// Attendu ensuite : plus aucune écriture ni aucun redessin pendant 60 s.
+const soinAncien = { date: '2026-11-21', produit: 'Produit Ancien', type: 'Traitement' };
+await h.ecrireServeur(uid, [{ type: 'set', path: 'users/' + uid + '/brebis/ancienne', data: { id: 'ancienne', eid: '250000000456' + '69999', numeroCourtTravailSieol: '999', statut: 'active', createdAt: 1,
+  echographies: [], agnelages: [], sanitaire: [{ date: '2026-11-02', produit: 'Produit A', type: 'Traitement', dose: '2 cc' }], notes: [], mouvements: [{ type: 'Entrée', cause: 'Achat', date: '2024-01-01' }], controleLaitier: [], modesRepro: [] } }]);
+await h.attendreServeur(uid, 'brebis', r => r.docs.ancienne && r.docs.ancienne.el && r.docs.ancienne.gel && Array.isArray(r.docs.ancienne.gel.sanitaire), 'fiche de l\'appareil ancien rangée (el + copie figée)', 40000);
+await h.attendreCalme(uid, 2000);
+// a. avec copie figée
+const gelAncienne = (await h.serveur(uid, 'brebis')).docs.ancienne.gel;
+check(gelAncienne.sanitaire.length === 1, 'a : copie figée de la fiche ancienne = son soin d\'origine');
+await h.ecrireServeur(uid, [{ type: 'update', path: 'users/' + uid + '/brebis/ancienne', data: { sanitaire: gelAncienne.sanitaire.concat([soinAncien]) } }]);
+await h.attendreServeur(uid, 'brebis', r => (r.docs.ancienne.gel.sanitaire || []).some(x => x.produit === 'Produit Ancien'), 'a : soin de l\'appareil ancien repris (copie figée à jour)', 40000);
+for (const d of [A, B, C]) await h.attendre(d, () => { const f = (DB.brebis || []).find(b => b.id === 'ancienne'); return !!f && f.sanitaire.length === 2 && f.sanitaire.some(x => x.produit === 'Produit Ancien'); }, { label: 'a : soin repris reçu', timeout: 30000 });
 await h.attendreCalme(uid, 3000);
-console.log('1. remise en forme faite : fiche ancienne rangée, soin de l\'appareil ancien repris');
+console.log('1a. avec copie figée : fiche ancienne rangée, soin de l\'appareil ancien repris partout');
+// b. sans copie figée
+const docB1 = (await h.serveur(uid, 'brebis')).docs.b1;
+check(docB1 && docB1.el && !docB1.gel, 'b : b1 rangée par versions SANS copie figée (compte neuf)');
+const avantB1 = await Promise.all([A, B, C].map(d => d.page.evaluate(() => JSON.stringify(DB.brebis.find(b => b.id === 'b1')))));
+await h.ecrireServeur(uid, [{ type: 'update', path: 'users/' + uid + '/brebis/b1', data: { sanitaire: [soinAncien] } }]);
+await h.dormir(5000);
+await h.attendreCalme(uid, 3000);
+for (const [k, d] of [A, B, C].entries()) {
+  const f = await d.page.evaluate(() => DB.brebis.find(b => b.id === 'b1'));
+  check(f && f.eid === JSON.parse(avantB1[k]).eid && f.sanitaire.length <= 1 && f.sanitaire.every(x => x.produit === 'Produit Ancien'), 'b : b1 lisible, sans doublon de soin (appareil ' + 'ABC'[k] + ')');
+}
+const soinsB1 = await Promise.all([A, B, C].map(d => d.page.evaluate(() => JSON.stringify(DB.brebis.find(b => b.id === 'b1').sanitaire))));
+check(soinsB1.every(x => x === soinsB1[0]), 'b : b1 identique sur les trois appareils');
+console.log('1b. sans copie figée : ni erreur, ni doublon, b1 identique partout (soin ' + (JSON.parse(soinsB1[0]).length ? 'repris' : 'non repris') + ')');
 await A.page.evaluate(() => render('home'));
 await B.page.evaluate(() => render('list'));
 await C.page.evaluate(() => render('home'));
