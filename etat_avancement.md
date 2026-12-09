@@ -117,6 +117,7 @@ ampagne, Listes, Imports sur PC, Sauvegarde ; Lecteur sur mobile), première con
 
 ## 6. Pistes pour plus tard
 
+- **DÉCISION DU PROPRIÉTAIRE (09/12/2026) : le Bilan économique reste réservé à son compte, définitivement.** Ovilog = gestion du troupeau et de la production, pas un outil comptable : jamais de fonction économique pour les autres éleveurs (ni Bilan économique, ni prix du lait, ni montants), ni dans le manuel. Le réglage de compte `bilanEconomiqueActif` / `bilanEconomiqueDisponible` reste tel quel (compte neuf : jamais disponible). Les pistes ci-dessous qui parlent de grilles de paiement ou d'alimenter le Bilan économique ne concernent que son compte.
 - Multi-grilles de paiement du lait (au-delà de la grille actuelle) : spécifié, en pause.
 - Paternité des IA en suivi CLO : même principe que le CLS (import par lot, père qui suit l'agneau), mais avec l'index production et l'index ISOL des brebis à la place du seul ISOL (décision du propriétaire, 30/10/2026 : à faire plus tard). Index viande : plus tard aussi.
 - Tri des agnelles : filtres sur les colonnes — FAIT le 28/11 (filtre « entonnoir » du pré-tri).
