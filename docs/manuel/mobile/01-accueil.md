@@ -1,0 +1,19 @@
+# Accueil
+
+Où : Mobile (titre « Mon troupeau »)
+
+## Ce qu'on y lit
+
+- Tuiles « Brebis », « Agnelles », « Béliers » : les animaux présents. Un toucher ouvre la liste.
+- Carte « Mises bas » : le pourcentage réalisé, « Restantes », « Prolificité », « Agneaux nés ». Dessous, trois lignes grises :
+  les agneaux nés, les agneaux sortis (morts, vendus, en inventaire, gardés au tri) et les agneaux restants, dont ceux sans n°.
+- « À surveiller » : « Attendues à la traite » (tous leurs agneaux sont partis) et « Sous délai d'attente ».
+- Carte « Dernière échographie » : le résultat du dernier passage d'écho.
+- Carte « Contrôle laitier · moyenne par contrôle ».
+
+## Bon à savoir
+
+- Les mises bas attendues comptent les brebis présentes, moins les vides définitives, plus les brebis sorties après leur mise bas.
+- Un agneau adopté compte chez sa vraie mère : aucun double comptage.
+- Des pastilles ambre n'apparaissent qu'en cas de besoin : « Conflits de synchro », « Doublons à vérifier », « Saisies à récupérer »,
+  « Sauvegardes à mettre à l'abri ». Voir la page Paramètres.

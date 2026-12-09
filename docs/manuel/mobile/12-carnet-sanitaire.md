@@ -1,0 +1,25 @@
+# Carnet sanitaire
+
+Où : Mobile
+
+Onglets : « Nouveau soin », « Soins réalisés », « Sous délai », « Produits », « Ordonnances ».
+
+## Nouveau soin
+
+1. Le soin : date, durée, type (Vaccin, Traitement, Autre), catégorie, produit, dose, voie. Les délais viennent de la fiche produit.
+2. Les animaux : bipez, tapez un n° ou cochez. Un agneau pas encore bouclé est proposé par sa mère (« sans n° »).
+- Le n° d'ordonnance est facultatif : vous pourrez le compléter plus tard.
+
+## Soins réalisés
+
+- Tous les soins, du plus récent au plus ancien, avec filtres (n°, période, type, produit, catégorie).
+- « Modifier » et « Suppr. » sur chaque soin ; un bandeau « Annuler » suit chaque geste.
+- « Export Excel » et « Export PDF » suivent les filtres.
+
+## Sous délai et produits
+
+- « Sous délai » : onglets « Brebis », « Agnelles », « Agneaux », « Béliers ». « Contrôle de lot » : bipez un lot pour vérifier
+  qu'aucune brebis n'est sous délai. « Créer un lot avec ces animaux », « Export PDF ».
+- « Produits » ouvre « Produits et délais » : une fiche par produit, délais lait et viande (0 autorisé), « À quoi il sert »,
+  « Donné à chaque agneau au bouclage ».
+- Élevage bio : délais doublés (48 h minimum selon le produit), écran « Traitements sur 12 mois ».

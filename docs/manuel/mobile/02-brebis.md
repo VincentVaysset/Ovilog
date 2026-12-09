@@ -1,0 +1,24 @@
+# Brebis
+
+Où : Mobile
+
+## La liste
+
+- Deux onglets : « Actives » et « Sorties ». « Sorties » montre les brebis sorties pendant la campagne en cours (puces « Tous »,
+  « Vendus », « Morts », « Autres ») ; les plus anciennes sont dans le registre.
+- Ordre : les plus âgées d'abord, puis par n°.
+- Tapez un n° pour filtrer ; un bip ouvre directement la fiche.
+- Rond « + » en bas : écran « Nouvelle brebis » (« Scanner ou saisir le n° »). Sans date d'entrée, la fiche indique
+  « Date d'entrée : inconnue ».
+
+## La fiche
+
+- Onglets : « Ident. », « Repro & Écho », « Sanitaire », « Contrôles », « Mouv. », « Carrière », « Index », « Notes ».
+- Boutons : « + Échographie », « + Agnelage », « + Carnet sanitaire », « + Mouvement », « + Note ».
+- Identité : n° officiel, n° électronique (puce), n° d'ordre, n° de travail. « Corriger le n° officiel » n'existe que pour une brebis
+  sans historique.
+- Statut de reproduction : « Mise bas », « Vide définitive », « Avortée », « Pseudogestation », « Gestante (en cours) », « Vide »,
+  « Aucune info repro ». « Marquer vide définitive » (et « Annuler ») est demandé avec une confirmation.
+- « Supprimer cette brebis » n'existe que pour une brebis sans soin, sans sortie, sans repro et sans lait. Sinon : enregistrez une
+  sortie (vente, mort).
+- Un élément de la fiche (soin, écho, note…) se supprime en un geste, puis un bandeau « Annuler » reste quelques secondes.
