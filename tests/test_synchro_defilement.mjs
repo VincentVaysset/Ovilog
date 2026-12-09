@@ -63,12 +63,16 @@ for (const d of [A, B, C]) await instrumenter(d);
 // --- 1. repos, avec les deux cas qui relancent un envoi automatique à la réception (apresFusionV2) : fiche posée par un appareil ancien, pas
 // encore rangée (sans el) ; fiche rangée dont un appareil d'avant la livraison 1 réécrit la liste des soins d'un bloc (≠ gel : recupererEcrituresAnciennesV).
 // Attendu : UNE remise en forme (rangement, reprise du soin), puis plus aucune écriture ni aucun redessin.
-const gelB1 = (await h.serveur(uid, 'brebis')).docs.b1.gel;
-check(gelB1 && Array.isArray(gelB1.sanitaire), 'b1 est rangée par versions (copie figée gel)');
+// b1 rangée par versions (champ el) ; sa copie figée gel n'existe que si la fiche a été écrite AVANT que le compte neuf soit marqué rangé
+// (ordre des premières écritures, variable d'un essai à l'autre) : absente, le test la pose (même état qu'une fiche rangée depuis l'ancien format)
+const docB1 = (await h.serveur(uid, 'brebis')).docs.b1;
+check(docB1 && docB1.el, 'b1 est rangée par versions (champ el)');
+const gelB1 = docB1.gel && Array.isArray(docB1.gel.sanitaire) ? docB1.gel : { sanitaire: [] };
+check(!(docB1.sanitaire || []).length && !gelB1.sanitaire.length, 'b1 sans soin au départ');
 await h.ecrireServeur(uid, [
   { type: 'set', path: 'users/' + uid + '/brebis/ancienne', data: { id: 'ancienne', eid: '250000000456' + '69999', numeroCourtTravailSieol: '999', statut: 'active', createdAt: 1,
     echographies: [], agnelages: [], sanitaire: [{ date: '2026-11-02', produit: 'Produit A', type: 'Traitement', dose: '2 cc' }], notes: [], mouvements: [{ type: 'Entrée', cause: 'Achat', date: '2024-01-01' }], controleLaitier: [], modesRepro: [] } },
-  { type: 'update', path: 'users/' + uid + '/brebis/b1', data: { sanitaire: gelB1.sanitaire.concat([{ date: '2026-11-21', produit: 'Produit Ancien', type: 'Traitement' }]) } }]);
+  { type: 'update', path: 'users/' + uid + '/brebis/b1', data: { ...(docB1.gel ? {} : { gel: gelB1 }), sanitaire: gelB1.sanitaire.concat([{ date: '2026-11-21', produit: 'Produit Ancien', type: 'Traitement' }]) } }]);
 await h.attendreServeur(uid, 'brebis', r => r.docs.ancienne && r.docs.ancienne.el, 'fiche de l\'appareil ancien rangée par versions', 40000);
 await h.attendreServeur(uid, 'brebis', r => (r.docs.b1.gel.sanitaire || []).some(x => x.produit === 'Produit Ancien'), 'soin de l\'appareil ancien repris (copie figée à jour)', 40000);
 for (const d of [A, B, C]) await h.attendre(d, () => (DB.brebis || []).some(b => b.id === 'ancienne') && DB.brebis.find(b => b.id === 'b1').sanitaire.some(x => x.produit === 'Produit Ancien'), { label: 'fiche ancienne et soin repris reçus', timeout: 30000 });
