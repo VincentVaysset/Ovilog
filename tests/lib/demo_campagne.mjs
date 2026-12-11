@@ -211,6 +211,7 @@ export function opsDemo() {
     reglages(a) {
       DB.campagneDebut = 2026; DB.campagneDateDebut = '2026-10-01'; DB.campagneDateFin = '2027-09-30';
       DB.bilanEconomiqueActif = false; DB.bilanEconomiqueDisponible = false;   // compte neuf : pas de Bilan économique
+      DB.schemaDonnees = schemaVersionsListes();   // compte neuf : fiches et listes rangées par versions dès le départ (comme une sauvegarde d'aujourd'hui)
       DB.exploitation = Object.assign({}, DB.exploitation, { typeSuivi: 'cls', nbControlesSuivi: 4, campagneMoisDebut: 10, campagneJourDebut: 1 });
       DB.acheteurs = a.acheteurs.slice(); DB.intervenants = a.intervenants.slice();
       DB.causesMortalite = a.causes.slice(); DB.causesMortaliteAgneaux = a.causesAgneaux.slice();
