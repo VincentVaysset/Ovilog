@@ -73,7 +73,7 @@ const g = await page.evaluate(() => {
   const d = bilanLactationPcData(2026);
   return { lit, eff, tank: d.litrageTank, moy: d.moyenneEffectifCalculee, moyOvilog: moyennePresenceMensuelleCampagne(2026), nMois: d.mensuel.length, lbls: [...document.querySelectorAll('#pc-lactation .pc-bar-lbls')].map(x => x.textContent) };
 });
-check(g.lit.join('|') === '0|0|1,2|5,0|0|4,8|0|0|0|0|0|0', 'litrage par mois (milliers de L) : ' + g.lit.join('|'));
+check(g.lit.join('|').replace(/\s/g, ' ') === '0|0|1 200|5 000|0|4 800|0|0|0|0|0|0', 'litrage par mois en litres entiers : ' + g.lit.join('|'));
 check(g.nMois === 12 && g.tank === 11000, 'somme des 12 mois = litrage du tank : ' + g.tank);
 check(g.moy === g.moyOvilog, 'moyenne mensuelle de l\'effectif = moyennePresenceMensuelleCampagne : ' + g.moy + ' / ' + g.moyOvilog);
 check(g.eff.length === 12 && g.eff[0] === '8' && g.eff[2] === '8' && g.eff[3] === '7', 'effectif : 8 brebis jusqu\'à la vente (15/12), 7 ensuite : ' + g.eff.join(','));

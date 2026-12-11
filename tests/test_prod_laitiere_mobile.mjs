@@ -55,18 +55,22 @@ await page.focus('#f-lait-date'); await page.keyboard.type('10032026', { delay: 
 await page.click('#f-lait-qte'); await page.keyboard.type('412.5', { delay: 40 });
 check(await page.evaluate(() => document.getElementById('f-lait-date').value + '|' + document.getElementById('f-lait-qte').value + '|' + document.activeElement.id) === '2026-10-03|412.5|f-lait-qte', 'date et litres tapés au clavier, focus conservé');
 await page.click('#q-checkbox');
+// un litrage de tank est un nombre entier : virgule ou point = message, rien n'est enregistré
+await page.click('#btn-save-lait'); await page.waitForTimeout(100);
+check(/nombre entier, sans virgule/.test(await $t('#lait-err')) && await page.evaluate(() => !DB.laitTank.some(l => l.date === '2026-10-03') && window.__saves === 0), 'litrage à virgule refusé avec un message, rien d\'enregistré');
+await page.fill('#f-lait-qte', '412');
 await page.click('#btn-save-lait'); await page.waitForTimeout(100);
 const r2 = await page.evaluate(() => ({ r: DB.laitTank.find(l => l.date === '2026-10-03'), p: DB.prelevementsQualite.find(x => x.date === '2026-10-03') }));
-eq(r2.r, { date: '2026-10-03', quantite: 412.5 }, 'relevé enregistré');
-check(r2.p && r2.p.volumeLait === 412.5 && r2.p.tb === null && r2.p.tp === null && r2.p.cellules === null && r2.p.listeria === null && r2.p.campagne === 2026, 'la case crée un prélèvement SANS analyses, volume = relevé : ' + JSON.stringify(r2.p));
-eq([await $t('#pl-litres-mois'), await $t('#pl-litres-campagne')], ['1 422,5 L', '1 422,5 L'], 'totaux mis à jour (décimale conservée)');
+eq(r2.r, { date: '2026-10-03', quantite: 412 }, 'relevé enregistré');
+check(r2.p && r2.p.volumeLait === 412 && r2.p.tb === null && r2.p.tp === null && r2.p.cellules === null && r2.p.listeria === null && r2.p.campagne === 2026, 'la case crée un prélèvement SANS analyses, volume = relevé : ' + JSON.stringify(r2.p));
+eq([await $t('#pl-litres-mois'), await $t('#pl-litres-campagne')], ['1 422 L', '1 422 L'], 'totaux mis à jour (litres entiers)');
 console.log('OK 2 Tank : litrage du mois / de la campagne, graphique, relevé du jour tapé au clavier, la case crée un prélèvement sans analyses.');
 
 // ================================================================ 3. écrasement avec confirmation, note de doublon, case verrouillée si le prélèvement existe
 await page.fill('#f-lait-date', '2026-10-03'); await page.dispatchEvent('#f-lait-date', 'input');
-check(/existe déjà pour le 03\/10\/2026 \(412,5 L\)/.test(await $t('#lait-doublon-note')) && await page.evaluate(() => document.getElementById('q-checkbox').checked && document.getElementById('q-checkbox').disabled) && /Un prélèvement qualité existe déjà/.test(await $t('#q-doublon-note')), 'note de doublon ; case cochée et verrouillée (prélèvement existant)');
+check(/existe déjà pour le 03\/10\/2026 \(412 L\)/.test(await $t('#lait-doublon-note')) && await page.evaluate(() => document.getElementById('q-checkbox').checked && document.getElementById('q-checkbox').disabled) && /Un prélèvement qualité existe déjà/.test(await $t('#q-doublon-note')), 'note de doublon ; case cochée et verrouillée (prélèvement existant)');
 await page.fill('#f-lait-qte', '420'); confirms.length = 0; reponse = false; await page.click('#btn-save-lait');
-check(confirms.length === 1 && /412,5 L\)\. Le remplacer par 420 L/.test(confirms[0]) && await page.evaluate(() => DB.laitTank.find(l => l.date === '2026-10-03').quantite) === 412.5, 'écrasement : confirmation, refus = rien');
+check(confirms.length === 1 && /412 L\)\. Le remplacer par 420 L/.test(confirms[0]) && await page.evaluate(() => DB.laitTank.find(l => l.date === '2026-10-03').quantite) === 412, 'écrasement : confirmation, refus = rien');
 reponse = true; await page.click('#btn-save-lait'); await page.waitForTimeout(100);
 check(await page.evaluate(() => DB.laitTank.find(l => l.date === '2026-10-03').quantite === 420 && DB.prelevementsQualite.find(p => p.date === '2026-10-03').volumeLait === 420 && DB.prelevementsQualite.filter(p => p.date === '2026-10-03').length === 1), 'confirmé : relevé mis à jour, volume du prélèvement réaligné, pas de doublon');
 console.log('OK 3 relevé existant : note, confirmation avant écrasement, volume du prélèvement réaligné, case verrouillée.');

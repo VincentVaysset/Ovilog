@@ -5592,7 +5592,17 @@ function fmtGroupe(n, dec) {
   return (n < 0 ? '−' : '') + ent.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + (frac !== undefined ? ',' + frac : '');
 }
 // Litres : entier sans décimale, sinon une décimale (les relevés tank se saisissent au dixième : jamais d'arrondi qui fausserait un total)
-function fmtLitres(v) { if (v === null || v === undefined || isNaN(v)) return '—'; const r = Math.round(v * 10) / 10; return fmtGroupe(r, Number.isInteger(r) ? 0 : 1); }
+// Litrage du TANK affiché (relevés, mois, cumul, campagne, prélèvements, résumés de contrôle, exports) : toujours un nombre ENTIER ;
+// une somme est arrondie une seule fois, après addition ; une ancienne valeur à virgule s'affiche arrondie, jamais convertie.
+function fmtLitres(v) { if (v === null || v === undefined || isNaN(v)) return '—'; return fmtGroupe(Math.round(v), 0); }
+// Saisie d'un litrage de tank : nombre entier seulement ; une virgule ou un point = message, rien n'est enregistré.
+function lireLitrageTank(champ) {
+  const t = String(champ && champ.value !== undefined ? champ.value : '').trim().replace(/\s+/g, '');
+  if (/[.,]/.test(t)) return { erreur: 'Le litrage du tank est un nombre entier, sans virgule.' };
+  if (!t && champ && champ.validity && champ.validity.badInput) return { erreur: 'Le litrage du tank est un nombre entier, sans virgule.' };
+  if (!/^\d+$/.test(t)) return { erreur: 'Saisissez une quantité valide.' };
+  return { q: parseInt(t, 10) };
+}
 function fmtCellulesMilliers(v) { return v === null || v === undefined || isNaN(v) ? '—' : fmtGroupe(v / 1000, 0); }
 function moisLibelleLong(key) {
   const [y, m] = key.split('-').map(Number);
@@ -10730,8 +10740,10 @@ function renderBilanCampagne() {
     }
     const litrageInput = document.getElementById('bilan-lactation-litrage-total');
     if (litrageInput) litrageInput.onchange = () => {
-      const v = litrageInput.value !== '' ? parseFloat(litrageInput.value) : null;
-      saveChampLactation('litrageTotal', (v !== null && !isNaN(v)) ? v : null);
+      if (litrageInput.value === '' && !(litrageInput.validity && litrageInput.validity.badInput)) { saveChampLactation('litrageTotal', null); return; }
+      const lu = lireLitrageTank(litrageInput);
+      if (lu.erreur) { messageCharte('Litrage non enregistré', lu.erreur); return; }
+      saveChampLactation('litrageTotal', lu.q);
     };
     const brebisInput = document.getElementById('bilan-lactation-brebis-traite');
     if (brebisInput) brebisInput.onchange = () => {
@@ -10982,7 +10994,7 @@ function bilanLactationHtml() {
 
     <div class="card" style="margin-bottom:10px;">
       <label>Litrage total produit sur la campagne (L)</label>
-      <input type="number" step="0.1" id="bilan-lactation-litrage-total" placeholder="ex: 78450" value="${ind.litrageTotal !== null ? ind.litrageTotal : ''}">
+      <input type="number" step="1" id="bilan-lactation-litrage-total" placeholder="ex: 78450" value="${ind.litrageTotal !== null ? ind.litrageTotal : ''}">
       ${champCorrigeBadgeHtml(ind.litrageTotalCorrige, 'btn-reset-lactation-litrage')}
       ${ind.brebisTraiteComptage ? `<label style="display:block;margin-top:14px;">Brebis passées à la traite · chiffre saisi, pour contrôle</label>
       <input type="number" step="1" id="bilan-lactation-brebis-traite" placeholder="facultatif" value="${ind.brebisTraiteSaisie !== null ? ind.brebisTraiteSaisie : ''}">
@@ -11083,7 +11095,7 @@ function bilanLactationDesktopHtml() {
   const n1 = v => 'N-1 : ' + v;
   // ---- graphiques
   const maxL = Math.max(...d.mensuel.map(m => m.litres));
-  const barresLitrage = pcBarres(d.mensuel.map(m => ({ label: m.label, valeur: m.litres, texte: m.litres > 0 ? fmtDecimal(m.litres / 1000, 1) : '0' })), { hauteur: 150, couleur: 'var(--ch-vert-pastel)', couleurPic: 'var(--primary)' });
+  const barresLitrage = pcBarres(d.mensuel.map(m => ({ label: m.label, valeur: m.litres, texte: fmtLitres(m.litres) })), { hauteur: 150, couleur: 'var(--ch-vert-pastel)', couleurPic: 'var(--primary)' });
   const moyEff = ind.moyennePresence !== null && ind.moyennePresence !== undefined ? ind.moyennePresence : d.moyenneEffectifCalculee;
   const barresEffectif = pcBarres(d.mensuel.map(m => ({ label: m.label, valeur: m.effectif, texte: String(m.effectif) })), { hauteur: 150, couleur: 'var(--ch-vert-pastel)', couleurPic: 'var(--ch-vert-pastel)', moyenne: moyEff > 0 ? { valeur: moyEff, label: 'moyenne ' + fmtDecimal(moyEff, 0) } : null });
   // ---- valeurs modifiables (mêmes champs, mêmes identifiants et mêmes gestionnaires que l'écran mobile)
@@ -11142,7 +11154,7 @@ function bilanLactationDesktopHtml() {
       <div class="card">
         <p class="brd-ttl">Valeurs de la campagne</p>
         <p class="brd-note">Pré-remplies par Ovilog, modifiables. Une correction manuelle est signalée et jamais écrasée automatiquement.</p>
-        ${ligneValeur('Litrage total produit (L)', 'Pré-rempli depuis le tank de production laitière', 'bilan-lactation-litrage-total', ind.litrageTotal, ind.litrageTotalCorrige, 'btn-reset-lactation-litrage', '0.1')}
+        ${ligneValeur('Litrage total produit (L)', 'Pré-rempli depuis le tank de production laitière', 'bilan-lactation-litrage-total', ind.litrageTotal, ind.litrageTotalCorrige, 'btn-reset-lactation-litrage', '1')}
         ${ind.brebisTraiteComptage ? `<div class="pc-li" style="cursor:default;">
       <div class="a"><div>Brebis passées à la traite · chiffre saisi, pour contrôle</div><div class="b" id="lact-comptage-traites">${echapperHtml(texteComptageTraites(ind))}</div></div>
       <input type="number" step="1" id="bilan-lactation-brebis-traite" value="${ind.brebisTraiteSaisie !== null ? ind.brebisTraiteSaisie : ''}" placeholder="facultatif" style="width:110px;text-align:right;padding:6px 8px;border-radius:10px;font-weight:700;">
@@ -19926,8 +19938,8 @@ function renderControleLaitier() {
           ${resumesCampagne.map(x => `<button type="button" class="opt-btn cl-recap-opt${x.controle === recapControle ? ' selected' : ''}" data-val="${x.controle}">C${x.controle}</button>`).join('')}
         </div>
         ` : ''}
-        <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;"><span style="color:var(--text-muted);">Tank (lait total)</span><strong>${fmtDecimal(r.laitTotal, 2)} L</strong></div>
-        <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;"><span style="color:var(--text-muted);">Cumul éprouvettes</span><strong>${fmtDecimal(r.laitControle, 2)} L</strong></div>
+        <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;"><span style="color:var(--text-muted);">Tank (lait total)</span><strong>${fmtLitres(r.laitTotal)} L</strong></div>
+        <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;"><span style="color:var(--text-muted);">Cumul éprouvettes</span><strong>${fmtLitres(r.laitControle)} L</strong></div>
         <div style="display:flex;justify-content:space-between;padding:4px 0;font-size:13px;"><span style="color:var(--text-muted);">Brebis contrôlées</span><strong>${r.nbBrebis}</strong></div>
         <div class="row" style="margin-top:10px;margin-bottom:0;">
           ${tuileLitrage(r.nbBrebis, 'Troupeau', litrageTroupeau)}
@@ -23039,7 +23051,7 @@ function prelevementVide(date, volume) {
 // déjà ; elle n'en supprime jamais. Le volume d'un prélèvement existant reste aligné sur le relevé (resyncPrelevementQualiteVolume). Retourne { ecrase, ancienne, prelevementCree }.
 function enregistrerReleveTank(date, quantite, avecPrelevement) {
   DB.laitTank = DB.laitTank || []; DB.prelevementsQualite = DB.prelevementsQualite || [];
-  const q = Math.round(quantite * 10) / 10;
+  const q = quantite;
   const idx = DB.laitTank.findIndex(l => l.date === date);
   const res = { ecrase: idx !== -1, ancienne: idx !== -1 ? DB.laitTank[idx].quantite : null, prelevementCree: false };
   if (idx !== -1) DB.laitTank[idx].quantite = q; else DB.laitTank.push({ date, quantite: q });
@@ -23111,7 +23123,7 @@ function openReleveSheet(date, apres) {
       <button type="button" class="sheet-close-btn" id="rs-close">✕</button>
       <div style="font-weight:700;font-size:16px;margin-bottom:12px;">Relevé du ${formatDateFr(date)}</div>
       <label for="rs-litres">Litres</label>
-      <input type="number" step="0.1" inputmode="decimal" id="rs-litres" value="${l.quantite}">
+      <input type="number" step="1" inputmode="numeric" id="rs-litres" value="${l.quantite}">
       <label class="row" style="align-items:center;gap:10px;margin:12px 0 4px;"><input type="checkbox" id="rs-prelev" style="width:19px;height:19px;margin:0;"${prelev ? ' checked disabled' : ''}><span style="font-size:14.5px;font-weight:600;">Prélèvement qualité ce jour</span></label>
       ${prelev ? '<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Un prélèvement qualité existe déjà ce jour : ses résultats se saisissent dans l\'onglet Qualité.</div>' : ''}
       <div id="rs-err" class="error-box hidden"></div>
@@ -23122,8 +23134,9 @@ function openReleveSheet(date, apres) {
   const fermer = () => { if (overlay.parentNode) document.body.removeChild(overlay); };
   overlay.querySelector('#rs-close').onclick = fermer;
   overlay.querySelector('#rs-save').onclick = () => {
-    const q = parseFloat(overlay.querySelector('#rs-litres').value);
-    if (isNaN(q) || q < 0) { const e = overlay.querySelector('#rs-err'); e.textContent = 'Saisissez une quantité valide.'; e.classList.remove('hidden'); return; }
+    const lu = lireLitrageTank(overlay.querySelector('#rs-litres'));
+    if (lu.erreur) { const e = overlay.querySelector('#rs-err'); e.textContent = lu.erreur; e.classList.remove('hidden'); return; }
+    const q = lu.q;
     enregistrerReleveTank(date, q, overlay.querySelector('#rs-prelev').checked);
     saveData(DB); fermer(); fin();
   };
@@ -23172,7 +23185,7 @@ function plTankHtml() {
       <div style="font-size:15px;font-weight:700;margin-bottom:10px;">Relevé du jour</div>
       <div class="grid2">
         <div><label for="f-lait-date">Date</label><input type="date" id="f-lait-date" value="${today}"></div>
-        <div><label for="f-lait-qte">Litres</label><input type="number" step="0.1" inputmode="decimal" id="f-lait-qte" placeholder="0"></div>
+        <div><label for="f-lait-qte">Litres</label><input type="number" step="1" inputmode="numeric" id="f-lait-qte" placeholder="0"></div>
       </div>
       <div id="lait-doublon-note" class="hidden" style="font-size:12px;color:var(--warning);margin-top:6px;"></div>
       <label class="row" style="align-items:center;gap:10px;cursor:pointer;margin:12px 0 4px;"><input type="checkbox" id="q-checkbox" style="width:19px;height:19px;margin:0;flex-shrink:0;"><span style="font-size:14.5px;font-weight:600;">Prélèvement qualité ce jour</span></label>
@@ -23199,11 +23212,11 @@ function plTankBrancher() {
   sync();
   document.getElementById('btn-save-lait').onclick = () => {
     const err = document.getElementById('lait-err');
-    const qte = parseFloat(qteInput.value);
+    const lu = lireLitrageTank(qteInput);
     if (!dateInput.value) { err.textContent = 'Renseignez la date.'; err.classList.remove('hidden'); return; }
-    if (isNaN(qte) || qte < 0) { err.textContent = 'Saisissez une quantité valide.'; err.classList.remove('hidden'); return; }
+    if (lu.erreur) { err.textContent = lu.erreur; err.classList.remove('hidden'); return; }
     err.classList.add('hidden');
-    const date = dateInput.value, quantite = Math.round(qte * 10) / 10;
+    const date = dateInput.value, quantite = lu.q;
     const exist = DB.laitTank.find(l => l.date === date);
     // Écrasement d'un relevé existant : confirmation explicite rappelant l'ancienne et la nouvelle valeur (la note passive peut être manquée)
     if (exist && !confirm('Un relevé existe déjà pour le ' + formatDateFr(date) + ' (' + fmtLitres(exist.quantite) + ' L). Le remplacer par ' + fmtLitres(quantite) + ' L ?')) return;
@@ -23323,7 +23336,7 @@ function plPcTankHtml(camps) {
       <p class="brd-ttl">${nouveau ? 'Nouveau relevé' : 'Relevé du ' + formatDateFr(plPcDate)}</p>
       <div class="brd-grid2" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;">
         <div><label for="pc-rel-date">Date</label><input type="date" id="pc-rel-date" value="${nouveau ? dateNouveau : plPcDate}"${nouveau ? '' : ' disabled'}></div>
-        <div><label for="pc-rel-qte">Litres</label><input type="number" step="0.1" inputmode="decimal" id="pc-rel-qte" value="${existant ? existant.quantite : ''}" placeholder="0"></div>
+        <div><label for="pc-rel-qte">Litres</label><input type="number" step="1" inputmode="numeric" id="pc-rel-qte" value="${existant ? existant.quantite : ''}" placeholder="0"></div>
       </div>
       <div id="pc-rel-note" class="brd-note hidden" style="margin:6px 0 0;"></div>
       <label class="row" style="align-items:center;gap:10px;cursor:pointer;margin:12px 0 4px;"><input type="checkbox" id="pc-rel-prelev" style="width:19px;height:19px;margin:0;flex-shrink:0;"${prelev ? ' checked disabled' : ''}><span style="font-size:14px;font-weight:600;">Prélèvement qualité ce jour</span></label>
@@ -23375,12 +23388,12 @@ function plPcTankBrancher() {
   };
   if (nouveau) { dateInput.addEventListener('input', sync); sync(); if (!(DB.laitTank || []).some(x => x.date === dateInput.value)) qte.value = ''; }
   document.getElementById('pc-rel-save').onclick = () => {
-    const q = parseFloat(qte.value), date = dateInput.value;
+    const lu = lireLitrageTank(qte), q = lu.q, date = dateInput.value;
     if (!date) { err.textContent = 'Renseignez la date.'; err.classList.remove('hidden'); return; }
-    if (isNaN(q) || q < 0) { err.textContent = 'Saisissez une quantité valide.'; err.classList.remove('hidden'); return; }
+    if (lu.erreur) { err.textContent = lu.erreur; err.classList.remove('hidden'); return; }
     err.classList.add('hidden');
     const exist = (DB.laitTank || []).find(l => l.date === date);
-    if (nouveau && exist && !confirm('Un relevé existe déjà pour le ' + formatDateFr(date) + ' (' + fmtLitres(exist.quantite) + ' L). Le remplacer par ' + fmtLitres(Math.round(q * 10) / 10) + ' L ?')) return;
+    if (nouveau && exist && !confirm('Un relevé existe déjà pour le ' + formatDateFr(date) + ' (' + fmtLitres(exist.quantite) + ' L). Le remplacer par ' + fmtLitres(q) + ' L ?')) return;
     enregistrerReleveTank(date, q, cb.checked);
     saveData(DB);
     plPcCampagne = campagneAnneeDebutPourDate(date); plPcMoisTank = date.slice(0, 7); plPcDate = date;
@@ -23565,7 +23578,7 @@ function openQualiteSheet(record) {
   function headerEdit(rec) {
     overlay.querySelector('#qs-header').innerHTML = `
       <h3 style="margin:0 0 2px;">${formatDateFr(rec.date)}</h3>
-      <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 16px;">${rec.volumeLait} L le jour du prélèvement · Campagne ${campagneAnneeDebutPourDate(rec.date) + 1}</p>
+      <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 16px;">${fmtLitres(rec.volumeLait)} L le jour du prélèvement · Campagne ${campagneAnneeDebutPourDate(rec.date) + 1}</p>
     `;
     deleteBtn.classList.remove('hidden'); // toujours un enregistrement existant ici (édition directe, ou bascule sur doublon)
   }
@@ -30033,11 +30046,12 @@ async function exportCalendrierTankPdf(campagne) {
 // ---- Tank (Excel) : mêmes colonnes que le PDF Tank + une 2e feuille avec tous les relevés de la campagne ----
 function tankXlsxFeuilles(campagne) {
   const d = tankCampagneData(campagne);
+  const L = v => v === null || v === undefined || isNaN(v) ? '' : Math.round(v);   // litres de tank : nombre entier (comme fmtLitres à l'écran)
   const rows = [['Mois', 'Relevés', 'Litres', 'Moyenne par relevé (L)', 'Cumul campagne (L)']];
-  d.mois.forEach(m => rows.push([m.libelle, m.nbReleves || '', m.litres === null ? '' : m.litres, m.moyenneReleve === null ? '' : Math.round(m.moyenneReleve * 10) / 10, m.cumul === null ? '' : m.cumul]));
-  rows.push([d.titre, d.total.nbReleves, d.total.litres, d.total.moyenneReleve === null ? '' : Math.round(d.total.moyenneReleve * 10) / 10, d.total.litres]);
+  d.mois.forEach(m => rows.push([m.libelle, m.nbReleves || '', L(m.litres), L(m.moyenneReleve), L(m.cumul)]));
+  rows.push([d.titre, d.total.nbReleves, L(d.total.litres), L(d.total.moyenneReleve), L(d.total.litres)]);
   const releves = [['Date', 'Litres', 'Prélèvement qualité']];
-  d.mois.forEach(m => m.releves.forEach(r => releves.push([formatDateFr(r.date), r.quantite, r.prelevement ? 'Oui' : ''])));
+  d.mois.forEach(m => m.releves.forEach(r => releves.push([formatDateFr(r.date), L(r.quantite), r.prelevement ? 'Oui' : ''])));
   return [{ name: 'Tank', colWidths: [18, 10, 12, 22, 20], rows }, { name: 'Relevés', colWidths: [14, 10, 20], rows: releves }];
 }
 async function buildTankXlsxBytes(campagne) { return buildXlsxWorkbook(tankXlsxFeuilles(campagne)); }
@@ -30049,7 +30063,7 @@ function qualiteXlsxFeuilles(campagne) {
   const rows = [['Date', 'Volume (L)', 'TB (g/L)', 'TP (g/L)', 'MSU (g/L)', 'Cellules (/mL)', 'Flore totale (UFC/mL)', 'Coliformes (milliers/mL)', 'Butyriques (spores/L)', 'Listéria', 'Salmonelles']];
   prelevementsCampagne(campagne).forEach(p => {
     const msu = (p.tb !== null && p.tb !== undefined && p.tp !== null && p.tp !== undefined) ? Math.round((p.tb + p.tp) * 100) / 100 : '';
-    rows.push([formatDateFr(p.date), nb(p.volumeLait), nb(p.tb), nb(p.tp), msu, nb(p.cellules), nb(p.floreTotale), nb(p.coliformes), nb(p.butyriques), tri(p.listeria), tri(p.salmonelles)]);
+    rows.push([formatDateFr(p.date), nb(p.volumeLait) === '' ? '' : Math.round(p.volumeLait), nb(p.tb), nb(p.tp), msu, nb(p.cellules), nb(p.floreTotale), nb(p.coliformes), nb(p.butyriques), tri(p.listeria), tri(p.salmonelles)]);
   });
   return [{ name: 'Prélèvements', colWidths: [12, 11, 10, 10, 11, 14, 20, 22, 20, 12, 13], rows }];
 }
@@ -30757,7 +30771,7 @@ function buildBilanLactationPdfBytes(campagne) {
     entete: { fond: pdfHexCouleur(PDF_CHARTE.vert), texte: PDF_COULEURS.blanc }, alterne: [pdfHexCouleur(PDF_CHARTE.ligneAlt), PDF_COULEURS.blanc]
   });
   const maxL = Math.max(...D.mensuel.map(m => m.litres));
-  if (maxL > 0) doc.barresMensuelles({ titre: 'Litrage par mois', droite: 'Tank · ' + periodeMoisCampagneLibelle(campagne) + ' · en milliers de litres', points: D.mensuel.map(m => ({ label: m.label, valeur: m.litres, texte: m.litres > 0 ? fmtDecimal(m.litres / 1000, 1) : '0' })), couleur: PDF_COULEURS.vert, couleurPic: PDF_COULEURS.vertFonce });
+  if (maxL > 0) doc.barresMensuelles({ titre: 'Litrage par mois', droite: 'Tank · ' + periodeMoisCampagneLibelle(campagne) + ' · en litres', points: D.mensuel.map(m => ({ label: m.label, valeur: m.litres, texte: fmtLitres(m.litres) })), couleur: PDF_COULEURS.vert, couleurPic: PDF_COULEURS.vertFonce });
   else { doc.section('Litrage par mois'); doc.note('Aucune saisie tank sur cette campagne.'); }
   const moyEff = ind.moyennePresence !== null && ind.moyennePresence !== undefined ? ind.moyennePresence : D.moyenneEffectifCalculee;
   if (D.mensuel.some(m => m.effectif > 0)) doc.barresMensuelles({ titre: 'Brebis présentes, moyenne mensuelle', droite: 'Effectif au premier jour de chaque mois · trait pointillé = moyenne ' + fmtDecimal(moyEff, 0), points: D.mensuel.map(m => ({ label: m.label, valeur: m.effectif, texte: String(m.effectif) })), couleur: PDF_COULEURS.vert, moyenne: moyEff > 0 ? { valeur: moyEff } : null });
@@ -30781,7 +30795,7 @@ async function exportBilanLactationXlsx(campagne) {
   const indN1 = bilanLactationIndicateurs(campagne - 1, optsLactationEcran());
   const rows = [
     ['Indicateur', 'Campagne ' + campagneLabel(campagne), 'Campagne ' + campagneLabel(campagne - 1)],
-    ['Litrage total produit (L)', ind.litrageTotal, indN1.litrageTotal],
+    ['Litrage total produit (L)', ind.litrageTotal === null || ind.litrageTotal === undefined ? ind.litrageTotal : Math.round(ind.litrageTotal), indN1.litrageTotal === null || indN1.litrageTotal === undefined ? indN1.litrageTotal : Math.round(indN1.litrageTotal)],
     ['Brebis passées à la traite', ind.brebisTraite, indN1.brebisTraite],
     ['Litrage / brebis traite (L)', ind.litragePartraite, indN1.litragePartraite],
     ['Litrage / brebis présente (L)', ind.litrageParPresente, indN1.litrageParPresente],
@@ -32237,8 +32251,8 @@ function renderImportControleLaitierSieol() {
           <div style="border-top:1px solid var(--border);padding:10px 0;">
             <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Résumé du contrôle ${r.controle} déjà enregistré</div>
             <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:8px;">
-              <span>Actuel : tank ${fmtDecimal(existant.laitTotal, 2)} L</span>
-              <span style="color:var(--coral-fg);">Nouveau : tank ${fmtDecimal(r.laitTotal, 2)} L</span>
+              <span>Actuel : tank ${fmtLitres(existant.laitTotal)} L</span>
+              <span style="color:var(--coral-fg);">Nouveau : tank ${fmtLitres(r.laitTotal)} L</span>
             </div>
             <div class="row" style="margin-bottom:0;">
               <button type="button" class="btn btn-secondary btn-conflit-resume" data-idx="${r.__idx}" data-choix="garder" style="flex:1;">Garder l'actuel</button>

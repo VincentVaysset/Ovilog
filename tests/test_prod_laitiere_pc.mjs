@@ -81,11 +81,14 @@ console.log('OK 2 campagne passée : « Dernier mois », tableau de la seule cam
 await page.fill('#pc-rel-qte', ''); await page.click('#pc-rel-qte'); await page.keyboard.type('333.5', { delay: 40 });
 check(await page.evaluate(() => document.getElementById('pc-rel-qte').value === '333.5' && document.activeElement.id === 'pc-rel-qte'), 'litres tapés au clavier, focus conservé');
 await page.click('#pc-rel-prelev'); await page.click('#pc-rel-save'); await page.waitForTimeout(100);
+// un litrage de tank est un nombre entier : 333.5 refusé avec un message, rien d'enregistré
+check(await page.evaluate(() => /nombre entier, sans virgule/.test(document.getElementById('app').textContent) && DB.laitTank.find(l => l.date === '2025-12-04').quantite === 300 && window.__saves === 0), 'litrage à virgule refusé avec un message, rien d\'enregistré');
+await page.fill('#pc-rel-qte', '333'); await page.click('#pc-rel-save'); await page.waitForTimeout(100);
 const r3 = await page.evaluate(() => ({ r: DB.laitTank.find(l => l.date === '2025-12-04'), p: DB.prelevementsQualite.find(x => x.date === '2025-12-04'), s: window.__saves }));
-eq(r3.r, { date: '2025-12-04', quantite: 333.5 }, 'relevé modifié');
-check(r3.p && r3.p.volumeLait === 333.5 && r3.p.tb === null && r3.p.cellules === null && r3.p.listeria === null && r3.s === 1, 'prélèvement créé sans analyses, un seul enregistrement : ' + JSON.stringify(r3));
-eq(await $$t('#pc-tank-releves .pc-rel'), ['04\/12\/2025 Analyse333,5 L', '05\/12\/2025 Analyse310 L'], 'liste mise à jour (pastille Analyse)');
-eq((await cells('#pc-tank-mois'))[1], ['Décembre 2025', '2', '643,5', '', '843,5'], 'tableau mis à jour');
+eq(r3.r, { date: '2025-12-04', quantite: 333 }, 'relevé modifié');
+check(r3.p && r3.p.volumeLait === 333 && r3.p.tb === null && r3.p.cellules === null && r3.p.listeria === null && r3.s === 1, 'prélèvement créé sans analyses, un seul enregistrement : ' + JSON.stringify(r3));
+eq(await $$t('#pc-tank-releves .pc-rel'), ['04\/12\/2025 Analyse333 L', '05\/12\/2025 Analyse310 L'], 'liste mise à jour (pastille Analyse)');
+eq((await cells('#pc-tank-mois'))[1], ['Décembre 2025', '2', '643', '', '843'], 'tableau mis à jour');
 await page.click('#pl-onglets [data-onglet="qualite"]');
 await page.click('.pc-qmois-row[data-cle="2025-12"]');
 check((await $$t('.pc-prelev')).some(x => x.includes('04\/12\/2025') && x.includes('résultats à saisir')), 'dans Qualité : mention « résultats à saisir »');
