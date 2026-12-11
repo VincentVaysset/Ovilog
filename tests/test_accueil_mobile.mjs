@@ -198,12 +198,15 @@ eq(await m.evaluate(() => (document.getElementById('ac-echo-aucune') || {}).text
 
 // ================================================================ 6. Contrôle laitier : moyenne et nombre de brebis par contrôle, plus de « relevés au total »
 await m.evaluate(jeu, ''); await m.evaluate(() => {
-  DB.resumeControleLaitier = [{ campagne: 2026, controle: 1, laitTroupeau: 2100, nbBrebis: 398 }, { campagne: 2026, controle: 2, laitTroupeau: 1800, nbBrebis: 391 }];
+  // contrôles importés par le modèle Excel Ovilog (aucun résumé SIEOL) : l'Accueil lit les mêmes données que l'écran Contrôle laitier
+  DB.resumeControleLaitier = [];
+  DB.brebis[0].controleLaitier = [{ campagne: 2026, controle: 1, date: '2026-12-10', quantite: 2000 }, { campagne: 2026, controle: 2, date: '2027-01-10', quantite: 1700 }];
+  DB.brebis[1].controleLaitier = [{ campagne: 2026, controle: 1, date: '2026-12-10', quantite: 2200 }, { campagne: 2026, controle: 2, date: '2027-01-10', quantite: 1900 }];
   render('home');
 });
 const cl = await m.evaluate(() => ({ titre: document.querySelector('#ac-controle-laitier .ac-titre').textContent, cols: [...document.querySelectorAll('#ac-controle-laitier .ac-cl div')].map(d => [d.querySelector('span').textContent, d.querySelector('b').textContent, d.querySelector('small').textContent]), texte: document.getElementById('app').textContent }));
 eq(cl.titre, 'Contrôle laitier · moyenne par contrôle', 'titre');
-eq(cl.cols, [['1er contrôle', '2,10 L', '398 brebis'], ['2e contrôle', '1,80 L', '391 brebis']], 'moyenne et nombre de brebis par contrôle : C1 à Cn de la campagne (2 contrôles importés = 2 colonnes, jamais plus)');
+eq(cl.cols, [['1er contrôle', '2,10 L', '2 brebis'], ['2e contrôle', '1,80 L', '2 brebis']], 'moyenne et nombre de brebis par contrôle, mêmes données que l\'écran Contrôle laitier, sans résumé SIEOL : C1 à Cn de la campagne (2 contrôles = 2 colonnes, jamais plus)');
 check(!/relevé\(s\) enregistré\(s\)/.test(cl.texte), 'plus de « relevés enregistrés au total »');
 check(await m.evaluate(() => !/Répartition par stade/.test(document.getElementById('app').textContent)), 'plus d\'ancienne carte « Répartition par stade »');
 console.log('OK 6 Contrôle laitier : moyenne et brebis par contrôle.');

@@ -9,7 +9,7 @@ Où : Mobile (titre « Mon troupeau »)
   les agneaux nés, les agneaux sortis (morts, vendus, en inventaire, gardés au tri) et les agneaux restants, dont ceux sans n°.
 - « À surveiller » : « Attendues à la traite » (tous leurs agneaux sont partis) et « Sous délai d'attente ».
 - Carte « Dernière échographie » : le résultat du dernier passage d'écho.
-- Carte « Contrôle laitier · moyenne par contrôle ».
+- Carte « Contrôle laitier · moyenne par contrôle » : les mêmes moyennes que l'écran Contrôle laitier, quel que soit l'import.
 
 ## Bon à savoir
 
