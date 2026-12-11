@@ -2773,6 +2773,17 @@ function poserIdsElements(db, mode) {
 /* Garde-fou du FORMAT des données du compte (lot 4) : `meta.schemaDonnees` dit quel rangement le compte utilise ; un appareil dont l'appli
    ne connaît pas ce rangement (version plus ancienne) n'envoie PLUS RIEN vers le cloud (ses saisies restent sur l'appareil) et affiche
    « Mettre à jour l'application ». Cette version connaît le format 1 (listes d'origine) ; le rangement élément par élément sera le 2. */
+// Restauration : format des données = le plus récent entre la sauvegarde, l'appareil et le serveur (jamais plus ancien qu'avant) ; date du rangement reprise avec
+function formatRestaurationJamaisAbaisse(base, connus) {
+  (connus || []).forEach(f => {
+    if (!f || typeof f.schemaDonnees !== 'number') return;
+    if (!(typeof base.schemaDonnees === 'number' && base.schemaDonnees >= f.schemaDonnees)) {
+      base.schemaDonnees = f.schemaDonnees;
+      if (f.rangementVersionsDate) base.rangementVersionsDate = f.rangementVersionsDate;
+    }
+  });
+  return base;
+}
 function schemaDonneesVersionCourante() { return 4; }   // 2 = fiches rangées par versions (lot 4, livraison 2) ; 3 = listes du compte aussi (livraison 3) ; 4 = verrou de version posé
 function donneesVerrouillees() { return ((typeof DB !== 'undefined' && DB && DB.schemaDonnees) || 0) > schemaDonneesVersionCourante(); }
 /* Verrou de version (27/11, avant la conversion des libellés) : le compte porte une VERSION MINIMALE (document verrous/{uid} à la racine,
@@ -38237,7 +38248,13 @@ function renderParametresSauvegarde(content) {
         // migrateData comble les champs qui n'existaient pas encore dans une
         // sauvegarde plus ancienne, pour éviter toute erreur sur un champ
         // manquant juste après la restauration.
+        // Le FORMAT des données ne recule jamais (11/12) : une sauvegarde d'avant le rangement par versions (sans format, ou 1 / 2) restaurée sur un
+        // compte au format 3 ou plus est CONVERTIE au format actuel ; sinon l'appareil se croyait revenu en arrière et les listes du compte ne partaient plus
+        const formatAvant = { schemaDonnees: DB.schemaDonnees, rangementVersionsDate: DB.rangementVersionsDate };
+        const formatServeur = window.OvilogSync && typeof window.OvilogSync.formatConnu === 'function' ? window.OvilogSync.formatConnu() : {};
         DB = migrateData(parsed);
+        formatRestaurationJamaisAbaisse(DB, [formatAvant, formatServeur]);
+        if (window.OvilogSync && typeof window.OvilogSync.autoriserVidageListes === 'function') window.OvilogSync.autoriserVidageListes();
         saveData(DB);
         alert('Import réussi.\n\nVos données précédentes (' + backupResume + ') ont été sauvegardées avant d\'être remplacées : '
           + (exportVisible
@@ -40964,6 +40981,24 @@ function retirerAttenteV2(op) {
 }
 function compteRangeParVersions() { return ((DB && DB.schemaDonnees) || 0) >= schemaVersionsFiches(); }
 // Opérations d'UNE fiche d'une collection versionnée. Rend false si la fiche doit attendre (rien n'est écrit).
+/* Garde-fou des listes du compte (11/12) : un envoi qui RETIRERAIT des éléments d'une liste est refusé (rien n'est envoyé, erreur technique notée)
+   1) depuis un appareil qui n'a jamais appliqué les listes du compte (il ne peut rien avoir supprimé lui-même) ;
+   2) quand il viderait d'un coup une liste d'au moins 2 éléments, sauf geste explicite de l'éleveur qui l'a autorisé (sync.v2.vidageVoulu : restauration
+   d'une sauvegarde). Retirer un élément, ou le dernier d'une liste, reste un geste normal. Rend la raison du refus, ou null. */
+function refusVidageListeCompte(id, rec, eff) {
+  if (!eff || !eff.el) return null;
+  const cle = x => x === null || x === undefined ? null : (typeof x === 'object' ? (x.id !== undefined ? 'i:' + x.id : 'o:' + texteIdentiteElement(x)) : 'v:' + x);   // valeurs simples (acheteurs…) : la valeur elle-même
+  const serveur = ((materialiserFicheV(eff) || {}).items || []).map(cle).filter(Boolean);
+  if (!serveur.length) return null;
+  const local = new Set((rec.items || []).map(cle));
+  const retires = serveur.filter(x => !local.has(x));
+  if (!retires.length) return null;
+  const voulu = sync.v2.vidageVoulu && sync.v2.vidageVoulu[id];
+  if (voulu && Date.now() - voulu < 120000) return null;     // geste explicite de l'éleveur (restauration), valable 2 min
+  if (!sync.v2.listesAppliquees) return retires.length + ' élément(s), appareil qui n\'a jamais reçu les listes du compte';
+  if (serveur.length >= 2 && retires.length === serveur.length) return 'liste entière (' + serveur.length + ' éléments) vidée d\'un coup';
+  return null;
+}
 function opsFicheVersionnee(colName, colRef, rec, old, ops) {
   const id = rec.id;
   const raw = rawEffectifV2(colName, id);
@@ -40992,6 +41027,15 @@ function opsFicheVersionnee(colName, colRef, rec, old, ops) {
     ops.push({ type: 'update', ref: doc(colRef, id), data: versSdkV2(ecr.data), colName, id, newValue: old !== undefined ? old : materialiserFicheV(raw), v2: entree });
   }
   const eff = rawEffectifV2(colName, id);
+  if (colName === 'listesCompte') {
+    const refus = refusVidageListeCompte(id, rec, eff);
+    if (refus) {
+      console.error('Garde-fou listes du compte : envoi refusé (' + id + ') : ' + refus);
+      if (typeof window.captureErreur === 'function') window.captureErreur({ name: 'GardeFouListesCompte', message: 'suppression refusée : ' + refus, stack: '' });
+      sync.v2.vidagesRefuses = (sync.v2.vidagesRefuses || 0) + 1;
+      return true;
+    }
+  }
   const opts = { parents: sync.v2.parents[colName][id] || {}, resolutions: sync.v2.resolutions[colName][id] || {}, sansPurge: !!sync.v2.sansPurge[colName][id] };
   opts.toutRes = Object.keys(opts.resolutions).length > 0;     // tout ce qu'écrit un choix de l'éleveur reste annulable (jamais effacé avant 10 min)
   opts.fusions = sync.v2.fusions[colName][id] || {};
@@ -41029,7 +41073,10 @@ function buildAnimalCollectionOps(colName, records, ops) {
   // normale ne doit pas les créer avant elle, sans sauvegarde.
   if (colName === 'registre' && DB.registreCollectionMigree20260930 !== true) { sync.ecrituresRetenues = true; return; }
   // Fiches rangées par versions : jamais d'envoi pendant le rangement, ni avant d'avoir reçu au moins une fois les documents (versions connues)
-  if (colName === 'listesCompte' && !listesCompteActives()) return;      // listes du compte pas encore rangées : elles partent avec meta, comme avant
+  // listes du compte jamais appliquées sur cet appareil pendant cette séance (reçues mais format du compte pas encore connu) : RIEN n'est envoyé,
+  // sinon ses listes vides partaient comme des suppressions (perte du 11/12) ; l'envoi reprend dès qu'elles sont appliquées (reprendreListesRetenues)
+  if (colName === 'listesCompte' && listesCompteActives(sync.lastSynced.meta) && !sync.v2.listesAppliquees) { sync.v2.listesRetenues = true; return; }
+  if (colName === 'listesCompte' && !listesCompteActives(sync.lastSynced.meta)) return;      // listes du compte pas encore rangées : elles partent avec meta, comme avant (MÊME règle que buildMetaOp : jamais exclues des deux)
   if (estVersionnee(colName) && (sync.v2.passageEnCours || !sync.v2.charge[colName])) { sync.ecrituresRetenues = true; sync.v2.retenue = true; return; }
   const colRef = collection(fbDb, 'users', sync.uid, colName);
   const lastMap = sync.lastSynced[colName];
@@ -41050,6 +41097,7 @@ function buildAnimalCollectionOps(colName, records, ops) {
   Object.keys(lastMap).forEach(id => {
     if (!seenIds.has(id)) ops.push({ type: 'delete', ref: doc(colRef, id), colName, id, newValue: undefined });
   });
+  if (colName === 'listesCompte') sync.v2.vidageVoulu = null;   // vidage permis par une restauration : pour CET envoi seulement
 }
 
 /* Étape B, temps 1 (copie meta.registre) : sur un compte dont le registre est migré dans sa collection dédiée (drapeau
@@ -41722,16 +41770,25 @@ function rejouerListesV2() {
   const arrBrut = sync.v2.brutsListes.map(brutListeAvecAncienne);
   const bruts = new Map(arrBrut.map(r => [r.id, r]));
   const arr = arrBrut.map(r => (r && r.el) ? copieNetteV(materialiserFicheV(r)) : r);
-  const ancienneRef = sync.lastSynced.listesCompte || {};     // vide tant que les listes n'ont jamais été appliquées sur cet appareil : le compte fait foi
-  sync.lastSynced.listesCompte = {};
-  arr.forEach(r => { sync.lastSynced.listesCompte[r.id] = deepClean(r); });
   applyOrQueueRemoteUpdate('listesCompte', () => {
+    // listes pas encore actives (format du compte inconnu ici) : RIEN n'est noté comme reçu, sinon le prochain envoi prendrait les listes
+    // vides de l'appareil pour des suppressions (perte du 11/12) ; elles seront rejouées à l'arrivée du document principal
     if (!listesCompteActives(sync.lastSynced.meta)) return;
+    const ancienneRef = sync.lastSynced.listesCompte || {};     // vide tant que les listes n'ont jamais été appliquées sur cet appareil : le compte fait foi
+    sync.lastSynced.listesCompte = {};
+    arr.forEach(r => { sync.lastSynced.listesCompte[r.id] = deepClean(r); });
     recevoirBrutsV2('listesCompte', bruts);
     setRecordsArrayForSync('listesCompte', fusionnerInstantaneDistant('listesCompte', arr, ancienneRef));
     sync.v2.listesAppliquees = true;
     apresFusionV2('listesCompte');
+    reprendreListesRetenues();
   });
+}
+// Envoi des listes du compte retenu en attendant leur application sur cet appareil : relancé une fois, juste après
+function reprendreListesRetenues() {
+  if (!sync.v2.listesRetenues || !sync.v2.listesAppliquees) return;
+  sync.v2.listesRetenues = false;
+  setTimeout(() => { if (sync.uid && !sync.applyingRemote) syncAllToCloud(DB).catch(e => console.error('Listes du compte : envoi retenu', e)); }, 0);
 }
 function apresFusionV2(colName) {
   const premiere = !sync.v2.charge[colName];
@@ -42013,7 +42070,7 @@ async function startListeners(dejaAppairePrecedemment) {
       applyOrQueueRemoteUpdate(colName, () => {
         if (bruts) recevoirBrutsV2(colName, bruts);
         let fusion = fusionnerInstantaneDistant(colName, arr, ancienneRef);
-        if (colName === 'listesCompte') sync.v2.listesAppliquees = true;
+        if (colName === 'listesCompte') { sync.v2.listesAppliquees = true; setTimeout(reprendreListesRetenues, 0); }
         if (bruts) apresFusionV2(colName);
         if (premiereFusion && (colName === 'brebis' || colName === 'beliers' || colName === 'agnelles')) fusion = ecarterCollisionsPremiereLecture(colName, fusion, arr);
         setRecordsArrayForSync(colName, fusion);
@@ -42597,6 +42654,10 @@ function friendlyAuthError(e) {
 }
 
 window.OvilogSync = {
+  // Format des données connu du SERVEUR (document principal reçu), pour qu'une restauration ne le fasse jamais reculer ici
+  formatConnu() { const m = (sync.uid && sync.lastSynced.meta) || {}; return { schemaDonnees: typeof m.schemaDonnees === 'number' ? m.schemaDonnees : null, rangementVersionsDate: m.rangementVersionsDate || null }; },
+  // Restauration d'une sauvegarde (geste explicite) : elle peut vider les listes du compte (garde-fou refusVidageListeCompte levé 2 min)
+  autoriserVidageListes() { sync.v2.vidageVoulu = {}; champsListesCompte().forEach(c => { sync.v2.vidageVoulu[c] = Date.now(); }); },
   // verrou de version du compte connecté : { versionMinimale, connu, duServeur, conversion } (versionMinimale 0 = aucun verrou)
   verrouVersion() {
     if (!sync.uid) return null;
