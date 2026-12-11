@@ -59,6 +59,7 @@ check(/N° officiel invalide \("ABC123", attendu 11 ou 15 chiffres\)/.test(ap) &
 check(/Indicatif différent de l'exploitation \(1\)/.test(ap) && /Lignes : 10\./.test(ap), 'aperçu : avertissement indicatif pour la seule « née » d\'un autre indicatif (ligne 10, pas la ligne 9 « achetée ») : ' + ap.slice(0, 900));
 const ambre = await page.evaluate(() => { const e = document.getElementById('import-avertissement-indicatif'); const ref = document.createElement('i'); ref.style.background = 'var(--ch-ambre-pastel)'; document.body.appendChild(ref); const att = getComputedStyle(ref).backgroundColor; ref.remove(); return e ? { fond: getComputedStyle(e).backgroundColor, attendu: att, nb: document.querySelectorAll('#import-avertissement-indicatif').length } : null; });
 check(ambre && ambre.fond === ambre.attendu && ambre.nb === 1, 'avertissement présenté dans un encart ambre de la charte (fond --ch-ambre-pastel), un seul : ' + JSON.stringify(ambre));
+check(/12\/09\/2025/.test(ap) && /03\/01\/2026/.test(ap) && !/\d{2}-\d{2}-\d{4}/.test(ap), 'aperçu : dates lues au format jj/mm/aaaa, jamais « 12-09-2025 » : ' + ap.slice(0, 600));
 check(/Seront créées \(4\)/.test(ap), 'brebis à créer : 11 chiffres, 15 chiffres, achetée, née autre indicatif = 4 : ' + ap.slice(0, 900));
 const retour = await confirmer();
 eq(retour, '6 nouvelle(s) fiche(s) créée(s), 0 fiche(s) existante(s) complétée(s).', 'message de fin (4 brebis + 1 bélier + 1 agnelle, la fiche ancienne reconnue comme doublon)');
