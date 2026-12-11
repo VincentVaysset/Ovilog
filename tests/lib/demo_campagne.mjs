@@ -6,7 +6,8 @@
 
    Base : les animaux d'un fichier « Nouveaux animaux » importé (brebis, béliers, agnelles de l'année avec mère et père) ;
    construireBaseDemo(indicatif) en fabrique une de même forme (indicatif fictif) pour le test permanent.
-   Campagne : début le 01/10/2026 (campagne 2027), « aujourd'hui » = DATE_DEMO. */
+   Deux campagnes : 2026 complète (01/10/2025 → 30/09/2026), vrai changement de campagne au 01/10/2026, puis 2027 en cours jusqu'à
+   DATE_DEMO (« aujourd'hui », jamais de date dans le futur). */
 
 export const DATE_DEMO = '2026-12-10';
 export const ACHETEURS = ['Coopérative Exemple', 'Négoce Exemple'];
@@ -60,146 +61,266 @@ export function construireBaseDemo(indicatif) {
   return { brebis, beliers, agnelles, exploitation: { nom: 'Exploitation de démonstration', indicatifMarquage: indicatif, adresse: 'Lieu-dit Les Prés', campagneMoisDebut: 10, campagneJourDebut: 1, numeroCheptel: '00000001', telephone: '' } };
 }
 
-/* Plan de la campagne d'après la base : groupes, dates, portées, puis la liste ordonnée des saisies { date, op, args }. */
-export function planDemo(base) {
-  const r = rng(2027);
+/* Plan des DEUX campagnes d'après la base (le troupeau d'aujourd'hui) :
+   - campagne 2026 (01/10/2025 → 30/09/2026) COMPLÈTE : troupeau = brebis de la base sauf les antenaises d'aujourd'hui (nées pendant
+     cette campagne : ce sont ses agnelles gardées au tri) + 10 vieilles brebis fictives (n° 9xxxx) réformées, vendues ou mortes ;
+     lots IA et éponges, échos, toutes les mises bas, tous les agneaux réglés (tri, ventes, morts), traite, 4 contrôles laitiers,
+     tank quotidien en litres entiers, qualité du lait, vides définitives, réformes : Synthèse DÉFINITIVE avant la bascule ;
+   - vraie bascule (changement de campagne de l'appli) au 01/10/2026 : les agnelles gardées deviennent les antenaises ;
+   - campagne 2027 en cours jusqu'à DATE_DEMO : lots (posés en été), échos, mises bas d'octobre à décembre (agnelles de la base),
+     premières ventes, tri, début de traite, 2 contrôles, tank.
+   Rien dans le futur. Même plan à chaque fois (graines fixes). */
+const ROUND20 = v => Math.round(v / 20) * 20;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function vieillesBrebis(ind) {
+  return Array.from({ length: 10 }, (_, i) => {
+    const date = '2018-' + pad(10 + (i % 3), 2) + '-' + pad(3 + i * 2, 2);
+    return { id: 'V9' + pad(i + 1, 4), eid: '2500' + ind + '9' + pad(i + 1, 4), createdAt: 1, dateEntree: date, pere: '', mere: '', echographies: [], agnelages: [], sanitaire: [],
+      mouvements: [{ type: 'Entrée', date, cause: 'Import Nouveaux animaux (née)' }], controleLaitier: [], statut: 'active',
+      numeroLongTravailSieol: '19' + pad(i + 1, 4), numeroCourtTravailSieol: '9' + pad(i + 1, 2) };
+  });
+}
+
+/* Une campagne. P = { an (année de début), brebis (présentes au départ, objets), antenaises (EID), antenaisesAgnelles (lot éponge posé
+   sur des agnelles), femelles [{ n (5 chiffres), pere, mere (EID) }] (femelles de la base nées cette campagne), chiffreAgn, nDepart,
+   complet, fin, vieilles, ind, graine }. Rend { evenements, tank, prelevements, groupes }. */
+function planCampagne(P) {
+  const r = rng(P.graine);
   const pick = arr => arr[Math.floor(r() * arr.length)];
   const melange = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const ind = base.exploitation.indicatifMarquage;
-  const nat = e => String(e).slice(-11);
-  const brebis = base.brebis.slice().sort((a, b) => a.eid.localeCompare(b.eid));
-  const parNat = new Map(brebis.map(b => [nat(b.eid), b]));
+  const an = P.an, an1 = an + 1, A = (md, y) => (y || an) + '-' + md;
+  const ev = [];
+  const add = (date, op, args) => { if (date <= P.fin) ev.push({ date, op, args: args || {} }); };
+  const estAnt = new Set(P.antenaises);
+  const vieilles = new Set((P.vieilles ? [].concat(P.vieilles.reforme, P.vieilles.vides, [P.vieilles.mortePleine]) : []).map(b => b.eid));
+  const brebis = P.brebis.slice().sort((a, b) => a.eid.localeCompare(b.eid));
+  const adultes = brebis.filter(b => !estAnt.has(b.eid));
+  // femelles de la base nées cette campagne : chacune chez sa mère (déclarée dans la base) ; mère inconnue, antenaise ou vieille = une autre adulte
   const femellesParMere = new Map();
-  base.agnelles.forEach(a => { const m = parNat.get(nat(a.mere)); if (!m) throw new Error('mère inconnue : ' + a.mere); if (!femellesParMere.has(m.eid)) femellesParMere.set(m.eid, []); femellesParMere.get(m.eid).push(a); });
-  const meresAgnelles = brebis.filter(b => femellesParMere.has(b.eid));
-  // antenaises = brebis du millésime le plus jeune (année d'entrée la plus récente des brebis nées ici) ; leur chiffre de n° d'ordre
-  const anJeune = brebis.reduce((m, b) => Math.max(m, +String(b.dateEntree || '0').slice(0, 4)), 0);
-  const chiffreAnt = (brebis.find(b => String(b.dateEntree || '').startsWith(String(anJeune))) || {}).eid[10];
-  const antenaises = brebis.filter(b => b.eid[10] === chiffreAnt);
-  const autres = melange(brebis.filter(b => b.eid[10] !== chiffreAnt && !femellesParMere.has(b.eid)));
-  if (antenaises.length < 20 || meresAgnelles.length < 20 || autres.length < 60) throw new Error('base trop petite pour la démo');
-  // Groupes : RE = mères d'agnelles du lot IA (vides à la 1re écho, retour de bélier) ; MN = autres mères d'agnelles + reste hors lot
+  const ajoutF = (eid, f) => { if (!femellesParMere.has(eid)) femellesParMere.set(eid, []); femellesParMere.get(eid).push(f); };
+  const possibles = melange(adultes.filter(b => !vieilles.has(b.eid)));
+  let k = 0;
+  P.femelles.forEach(f => {
+    const m = f.mere && adultes.find(b => !vieilles.has(b.eid) && b.eid.slice(-11) === String(f.mere).slice(-11));
+    if (m && (femellesParMere.get(m.eid) || []).length < 3) ajoutF(m.eid, f);
+    else { let c; do { c = possibles[k++ % possibles.length]; } while ((femellesParMere.get(c.eid) || []).length >= 2); ajoutF(c.eid, f); }
+  });
+  const meresAgnelles = adultes.filter(b => femellesParMere.has(b.eid));
+  const reste = melange(adultes.filter(b => !femellesParMere.has(b.eid) && !vieilles.has(b.eid)));
   const mA = melange(meresAgnelles);
   const nbRE = Math.round(mA.length * 0.6);
   const RE = mA.slice(0, nbRE), MNmeres = mA.slice(nbRE);
-  const iaAutres = autres.slice(0, 60 - RE.length);
+  const nIA = 60 - RE.length;
+  // vieilles (campagne complète) : 7 dans l'IA directe (6 réformées après le dernier contrôle, 1 morte pendant la traite),
+  // 2 vides définitives (1 morte, 1 vendue en réforme), 1 morte pleine avant sa mise bas
+  const V = P.vieilles;
+  const autres = V ? V.reforme.concat(reste.slice(0, nIA - 7), V.vides, reste.slice(nIA - 7, nIA - 4), [V.mortePleine], reste.slice(nIA - 4)) : reste;   // MNautresPleines[1] = la vieille morte pleine
+  if (P.antenaises.length < 20 || meresAgnelles.length < 15 || autres.length < 60) throw new Error('base trop petite pour la démo (' + P.antenaises.length + '/' + meresAgnelles.length + '/' + autres.length + ')');
+  const iaAutres = autres.slice(0, nIA);
   const IAdirect = iaAutres.slice(0, 27), IAavortement = iaAutres[27], IAavortee = iaAutres[28], IApseudo = iaAutres[29];
-  const IAreste = iaAutres.slice(30);                       // vides à la 1re écho
-  const IAresteVides = IAreste.slice(0, 4), IAresteRetour = IAreste.slice(4);
-  const MNautres = autres.slice(60 - RE.length);
-  const MNautresVides = MNautres.slice(0, 4), MNautresPleines = MNautres.slice(4);
-  const EPpleines = antenaises.slice(0, antenaises.length - 5), EPvides = antenaises.slice(-5);
-  const EPrattrapees = EPvides.slice(0, 2), EPvidesDef = EPvides.slice(2);
-  const DATE_IA = '2026-06-15', DATE_EP = '2026-07-14', ECHO1 = '2026-08-28', ECHO2 = '2026-09-15';
-  const ev = [];
-  const add = (date, op, args) => ev.push({ date, op, args: args || {} });
+  const IAreste = iaAutres.slice(30), IAresteVides = IAreste.slice(0, 4), IAresteRetour = IAreste.slice(4);
+  const MNautres = autres.slice(nIA), MNautresVides = MNautres.slice(0, 4), MNautresPleines = MNautres.slice(4);
+  const ant = P.antenaises.slice().sort();
+  const EPpleines = ant.slice(0, ant.length - 5), EPvides = ant.slice(-5), EPrattrapees = EPvides.slice(0, 2), EPvidesDef = EPvides.slice(2);
+  const DATE_IA = A('06-15'), DATE_EP = A('07-14'), ECHO1 = A('08-28'), ECHO2 = A('09-15'), ECHO_ANT = A('10-06');
 
-  // Réglages de compte (listes, produits, suivi laitier) avant tout
-  add('2026-05-02', 'reglages', { produits: PRODUITS, acheteurs: ACHETEURS, intervenants: INTERVENANTS, causes: CAUSES_ADULTES, causesAgneaux: CAUSES_AGNEAUX });
-  add(DATE_IA, 'lot', { id: 'lot-ia-demo', nom: 'IA juin 2026', mode: 'IA', date: DATE_IA, eids: RE.concat(iaAutres).map(b => b.eid) });
-  add(DATE_EP, 'lot', { id: 'lot-ep-demo', nom: 'Éponges antenaises juillet 2026', mode: 'EP', date: DATE_EP, eids: antenaises.map(b => b.eid) });
-  // Échographies : 1er passage (lots IA et éponge), « dernière écho » (repasses + groupe hors lot)
-  const echo = (b, stade, special) => ({ eid: b.eid, stade, special: special || null });
-  add(ECHO1, 'echos', { dernier: false, liste: [].concat(
-    IAdirect.map(b => echo(b, 'IA')), [echo(IAavortement, 'IA'), echo(IAavortee, 'IA')],
-    RE.map(b => echo(b, 'Vide')), [echo(IApseudo, 'Vide')], IAreste.map(b => echo(b, 'Vide')),
-    EPpleines.map(b => echo(b, 'Début')), EPvides.map(b => echo(b, 'Vide'))) });
-  add(ECHO2, 'echos', { dernier: true, liste: [].concat(
-    RE.map(b => echo(b, 'Retour 1')), IAresteRetour.map(b => echo(b, 'Retour 1')), IAresteVides.map(b => echo(b, 'Vide')),
-    [echo(IAavortee, 'Vide', 'Avortée'), echo(IApseudo, 'Vide', 'Pseudogestation')],
-    EPrattrapees.map(b => echo(b, 'Retour 1')), EPvidesDef.map(b => echo(b, 'Vide')),
-    MNmeres.map(b => echo(b, 'Fin')), MNautresPleines.map(b => echo(b, 'Milieu')), MNautresVides.map(b => echo(b, 'Vide'))) });
+  add(DATE_IA, 'lot', { id: 'lot-ia-' + an1, nom: 'IA juin ' + an, mode: 'IA', date: DATE_IA, campagne: an, cible: 'Brebis', eids: RE.concat(iaAutres).map(b => b.eid) });
+  add(DATE_EP, 'lot', { id: 'lot-ep-' + an1, nom: 'Éponges antenaises juillet ' + an, mode: 'EP', date: DATE_EP, campagne: an, cible: P.antenaisesAgnelles ? 'Agnelles' : 'Brebis', eids: ant });
+  const echo = (eid, stade, special) => ({ eid, stade, special: special || null });
+  add(ECHO1, 'echos', { campagne: an, dernier: false, liste: [].concat(IAdirect.map(b => echo(b.eid, 'IA')), [echo(IAavortement.eid, 'IA'), echo(IAavortee.eid, 'IA')],
+    RE.map(b => echo(b.eid, 'Vide')), [echo(IApseudo.eid, 'Vide')], IAreste.map(b => echo(b.eid, 'Vide'))) });
+  add(ECHO2, 'echos', { campagne: an, dernier: true, liste: [].concat(RE.map(b => echo(b.eid, 'Retour 1')), IAresteRetour.map(b => echo(b.eid, 'Retour 1')), IAresteVides.map(b => echo(b.eid, 'Vide')),
+    [echo(IAavortee.eid, 'Vide', 'Avortée'), echo(IApseudo.eid, 'Vide', 'Pseudogestation')],
+    MNmeres.map(b => echo(b.eid, 'Fin')), MNautresPleines.map(b => echo(b.eid, 'Milieu')), MNautresVides.map(b => echo(b.eid, 'Vide'))) });
+  // antenaises : écho après le changement de campagne (elles sont brebis à cette date)
+  add(ECHO_ANT, 'echos', { campagne: an, dernier: true, liste: [].concat(EPpleines.map(e => echo(e, 'Début')), EPrattrapees.map(e => echo(e, 'Retour 1')), EPvidesDef.map(e => echo(e, 'Vide'))) });
+  add(A('10-05'), 'soinCollectif', { produit: 'Ovivaccin', eids: brebis.map(b => b.eid).concat(P.antenaisesAgnelles ? ant : []).filter((e, i, t) => t.indexOf(e) === i), intervenant: 'Éleveur' });
+  add(A('10-08'), 'journal', { type: 'Tonte', note: 'Tonte des antenaises avant les mises bas.' });
 
-  // Changement de campagne (01/10/2026) : les antenaises (agnelles de l'an dernier) passent brebis
-  add('2026-10-01', 'renouvellement', { eids: antenaises.map(b => b.eid) });
-  // Vaccin collectif de toutes les brebis
-  add('2026-10-05', 'soinCollectif', { produit: 'Ovivaccin', eids: brebis.map(b => b.eid), intervenant: 'Éleveur' });
-  add('2026-10-08', 'journal', { type: 'Tonte', note: 'Tonte des antenaises avant les mises bas.' });
-
-  // Mises bas
-  // nouveaux agneaux : même chiffre de millésime que les agnelles de l'année, n° à la suite du plus grand
-  const chiffreAgn = base.agnelles[0].eid[10];
-  let nAgneau = Math.max(...base.agnelles.map(a => +a.eid.slice(-4)));
-  const nouveauN = () => chiffreAgn + pad(++nAgneau, 4);
+  // ---- Mises bas (dates dans les zones où l'appli pose le code d'office)
+  let nAgneau = P.nDepart;
+  const nouveauN = () => P.chiffreAgn + pad(++nAgneau, 4);
   const portee = () => { const x = r(); return x < 0.45 ? 1 : x < 0.95 ? 2 : 3; };
   const sexe = () => (r() < 0.5 ? 'Mâle' : 'Femelle');
   const misesBas = [];
   const etaler = (liste, debut, fin) => liste.map((b, i) => ({ b, date: jour(debut, Math.round(i * (Date.parse(fin) - Date.parse(debut)) / 86400000 / Math.max(1, liste.length - 1))) }));
-  // MN : mères d'agnelles (femelles déjà numérotées + parfois un mâle)
-  const avecFemelles = (b, date, code) => {
-    const fem = femellesParMere.get(b.eid).map(a => ({ sexe: 'Femelle', n: a.eid.slice(-5), pere: a.pere }));
+  const avecFemelles = (eid, date, code) => {
+    const fem = femellesParMere.get(eid).map(f => ({ sexe: 'Femelle', n: f.n, pere: f.pere, base: true }));
     const lambs = fem.slice();
     if (fem.length === 1 && r() < 0.45) lambs.push({ sexe: 'Mâle', n: nouveauN() });
-    misesBas.push({ eid: b.eid, date, code, lambs });
+    misesBas.push({ eid, date, code, lambs });
   };
-  etaler(MNmeres, '2026-10-12', '2026-11-28').forEach(x => avecFemelles(x.b, x.date, 'MN'));
-  etaler(RE, '2026-11-22', '2026-12-09').forEach(x => avecFemelles(x.b, x.date, 'RE'));
-  etaler(IAdirect, '2026-11-06', '2026-11-14').forEach(x => {
-    const n = portee(); misesBas.push({ eid: x.b.eid, date: x.date, code: 'IA', lambs: Array.from({ length: n }, () => ({ sexe: sexe(), n: nouveauN() })) });
-  });
-  etaler(EPpleines.slice(0, 13), '2026-12-05', '2026-12-10').forEach(x => {
-    const n = portee() === 3 ? 2 : portee(); misesBas.push({ eid: x.b.eid, date: x.date, code: 'EP', lambs: Array.from({ length: n }, () => ({ sexe: sexe(), n: nouveauN() })) });
-  });
-  // 3 mort-nés (portées IA doubles), 1 adoption (agneau d'une triple, ou d'une double, élevé par une mère d'un simple)
+  const nouveaux = (eid, date, code, max) => { let n = portee(); if (max) n = Math.min(n, max); misesBas.push({ eid, date, code, lambs: Array.from({ length: n }, () => ({ sexe: sexe(), n: nouveauN() })) }); };
+  etaler(MNmeres, A('10-12'), A('11-28')).forEach(x => avecFemelles(x.b.eid, x.date, 'MN'));
+  etaler(RE, A('11-22'), A('12-09')).forEach(x => avecFemelles(x.b.eid, x.date, 'RE'));
+  etaler(IAdirect, A('11-06'), A('11-14')).forEach(x => nouveaux(x.b.eid, x.date, 'IA'));
+  etaler(EPpleines, A('12-05'), A('12-13')).forEach(x => nouveaux(x.b, x.date, 'EP', 2));
+  etaler(IAresteRetour, A('12-10'), A('12-20')).forEach(x => nouveaux(x.b.eid, x.date, 'RE'));
+  etaler(EPrattrapees.map(e => ({ eid: e })), A('12-24'), A('01-05', an1)).forEach(x => nouveaux(x.b.eid, x.date, 'RE', 2));
+  etaler(MNautresPleines.filter((b, i) => i !== 1), A('12-08'), A('01-25', an1)).forEach(x => nouveaux(x.b.eid, x.date, 'MN'));   // [1] meurt pleine le 28/10
+  misesBas.forEach(m => { m.lambs.forEach(l => { l.ne = m.date; l.mere = m.eid; }); });
   const ia = misesBas.filter(m => m.code === 'IA');
-  ia.filter(m => m.lambs.length === 2).slice(0, 3).forEach((m, i) => { m.lambs[1] = { sexe: 'Mort-né', sexeMortNe: i === 1 ? 'Femelle' : 'Mâle', cause: i === 0 ? 'Faiblesse à la naissance' : '' }; });
+  ia.filter(m => m.lambs.length === 2).slice(0, 3).forEach((m, i) => { m.lambs[1] = { sexe: 'Mort-né', sexeMortNe: i === 1 ? 'Femelle' : 'Mâle', cause: i === 0 ? 'Faiblesse à la naissance' : '', ne: m.date, mere: m.eid }; });
   const donneuse = ia.find(m => m.lambs.length === 3) || ia.filter(m => m.lambs.length === 2 && m.lambs.every(l => l.sexe !== 'Mort-né'))[0];
   const adoptive = ia.find(m => m.lambs.length === 1 && m.eid !== donneuse.eid);
   donneuse.lambs[donneuse.lambs.length - 1].adoptive = adoptive.eid;
-  // Agneaux pas encore bouclés : les mises bas des deux derniers jours
-  misesBas.filter(m => m.date >= jour(DATE_DEMO, -1)).forEach(m => m.lambs.forEach(l => { if (l.sexe !== 'Mort-né' && !l.pere) l.n = ''; }));
+  // campagne en cours : les agneaux des deux derniers jours ne sont pas encore bouclés
+  if (!P.complet) misesBas.filter(m => m.date >= jour(P.fin, -1)).forEach(m => m.lambs.forEach(l => { if (l.sexe !== 'Mort-né' && !l.base) l.n = ''; }));
   misesBas.forEach(m => add(m.date, 'miseBas', m));
-  add('2026-10-25', 'avortement', { eid: IAavortement.eid, nb: 2, traite: true });
+  add(A('10-25'), 'avortement', { eid: IAavortement.eid, nb: 2, traite: true });
 
-  // Soins individuels
-  const lambIA = ia[0].lambs.find(l => l.sexe !== 'Mort-né' && l.n);
-  add('2026-10-20', 'soin', { eid: MNautresPleines[0].eid, produit: 'Vermiclair', intervenant: 'Éleveur', motif: 'Strongles' });
-  add('2026-11-16', 'soin', { eid: '2500' + ind + lambIA.n, produit: 'Inflamoxin', intervenant: INTERVENANTS[0], motif: 'Boiterie' });
-  // Morts : 1 brebis pleine (avant mise bas), 1 vide définitive ; 2 agneaux
-  add('2026-10-28', 'sortieBrebis', { eid: MNautresPleines[1].eid, type: 'Mort', cause: 'Entérotoxémie' });
-  add('2026-11-10', 'sortieBrebis', { eid: MNautresVides[0].eid, type: 'Mort', cause: 'Pneumonie' });
-  const agneauMort1 = ia[2].lambs.find(l => l.sexe === 'Mâle' && l.n) || ia[2].lambs.find(l => l.n);
-  const mereRE = misesBas.filter(m => m.code === 'RE' && m.date <= '2026-11-28').find(m => m.lambs.some(l => l.sexe === 'Mâle' && l.n));
-  add('2026-11-20', 'mortAgneau', { n: agneauMort1.n, cause: 'Diarrhée' });
-  add('2026-12-03', 'mortAgneau', { n: mereRE ? mereRE.lambs.find(l => l.sexe === 'Mâle' && l.n).n : misesBas.find(m => m.code === 'MN').lambs[0].n, cause: 'Écrasé' });
-  // Tri des agnelles et vente groupée : portées MN d'octobre (mères ensuite à la traite)
-  const octobre = misesBas.filter(m => m.code === 'MN' && m.date < '2026-11-01');
-  const femOct = octobre.flatMap(m => m.lambs.filter(l => l.sexe === 'Femelle').map(l => l.n));
-  const gardOct = femOct.slice(0, Math.min(6, femOct.length - 2)), ecartOct = femOct.slice(gardOct.length);
-  add('2026-11-18', 'tri', { garder: gardOct, ecarter: ecartOct });
-  const malesOct = octobre.flatMap(m => m.lambs.filter(l => l.sexe === 'Mâle' && l.n).map(l => l.n));
-  add('2026-11-20', 'venteAgneaux', { n: malesOct.concat(ecartOct), acheteur: ACHETEURS[0] });
-  const femNov = misesBas.filter(m => (m.code === 'MN' || m.code === 'IA') && m.date >= '2026-11-01' && m.date <= '2026-11-20').flatMap(m => m.lambs.filter(l => l.sexe === 'Femelle' && l.n).map(l => l.n));
-  add('2026-12-09', 'tri', { garder: femNov.slice(0, 2), ecarter: femNov.slice(2, 4) });
-  // Traite : mères d'octobre (agneaux réglés) + avortée « traite » ; 1 pas traite ; 2 mises à la traite
-  const traites = octobre.map(m => m.eid);
-  const pasTraite = traites[traites.length - 1];
-  const auControle = traites.slice(0, -1).concat([IAavortement.eid]);
-  add('2026-11-21', 'pasTraite', { eid: pasTraite });
-  const qte = () => 1000 + Math.round(r() * 120) * 10;
+  // ---- Soins, morts
+  // agneau soigné : campagne complète = un agneau de l'IA ; campagne en cours = un agneau encore là aujourd'hui (né après le 15/11)
+  const lambIA = P.complet ? ia[0].lambs.find(l => l.sexe !== 'Mort-né' && l.n)
+    : misesBas.filter(m => m.date >= A('11-15') && m.date <= jour(P.fin, -5)).flatMap(m => m.lambs).find(l => l.sexe === 'Mâle' && l.n);
+  add(A('10-20'), 'soin', { eid: MNautresPleines[0].eid, produit: 'Vermiclair', intervenant: 'Éleveur', motif: 'Strongles' });
+  add(P.complet ? A('11-16') : jour(lambIA.ne, 3), 'soin', { eid: '2500' + P.ind + lambIA.n, produit: 'Inflamoxin', intervenant: INTERVENANTS[0], motif: 'Boiterie' });
+  const sorties = new Map();   // eid brebis -> date de sortie
+  const sortieBrebis = (eid, date, type, cause) => { add(date, 'sortieBrebis', { eid, type, cause }); sorties.set(eid, date); };
+  sortieBrebis(MNautresPleines[1].eid, A('10-28'), 'Mort', 'Entérotoxémie');
+  sortieBrebis(MNautresVides[0].eid, A('11-10'), 'Mort', 'Pneumonie');
+  const mortsAgneaux = new Map();   // n -> date
+  const agneauMort1 = ia[2].lambs.find(l => l.sexe === 'Mâle' && l.n) || ia[2].lambs.find(l => l.n && !l.base);
+  const mereRE = misesBas.filter(m => m.code === 'RE' && m.date <= A('11-28')).find(m => m.lambs.some(l => l.sexe === 'Mâle' && l.n));
+  const agneauMort2 = mereRE ? mereRE.lambs.find(l => l.sexe === 'Mâle' && l.n) : null;
+  add(A('11-20'), 'mortAgneau', { n: agneauMort1.n, cause: 'Diarrhée' }); mortsAgneaux.set(agneauMort1.n, A('11-20'));
+  if (agneauMort2) { add(A('12-03'), 'mortAgneau', { n: agneauMort2.n, cause: 'Écrasé' }); mortsAgneaux.set(agneauMort2.n, A('12-03')); }
+
+  // ---- Devenir des agneaux : séances de tri (femelles d'au moins 25 jours), vente le lendemain (mâles et écartées)
+  // séances de tri / vente : tous les 10 jours (campagne complète), toutes les semaines et la veille d'aujourd'hui (campagne en cours)
+  const seances = [];
+  const pas = P.complet ? 10 : 7, derniere = P.complet ? A('02-28', an1) : jour(P.fin, -1);
+  for (let d = A('11-10'); d <= derniere; d = jour(d, pas)) seances.push(d);
+  if (seances[seances.length - 1] !== derniere && !P.complet) seances.push(derniere);
+  const vivants = misesBas.flatMap(m => m.lambs).filter(l => l.sexe !== 'Mort-né' && l.n && !mortsAgneaux.has(l.n));
+  const regle = new Map(), ecartees = new Set();   // n -> date où l'agneau est réglé (gardée, vendu) ; écartées au tri
+  mortsAgneaux.forEach((d, n) => regle.set(n, d));
+  seances.forEach(s => {
+    const ageMin = l => (!P.complet && l.base ? 20 : 25);   // campagne en cours : les agnelles du fichier triées dès 20 jours
+    const prets = vivants.filter(l => !regle.has(l.n) && jour(l.ne, ageMin(l)) <= s);
+    const fem = prets.filter(l => l.sexe === 'Femelle' && !ecartees.has(l.n));
+    const garder = fem.filter(l => l.base).map(l => l.n), ecarter = fem.filter(l => !l.base).map(l => l.n);
+    if (garder.length || ecarter.length) add(s, 'tri', { garder, ecarter });
+    garder.forEach(n => regle.set(n, s)); ecarter.forEach(n => ecartees.add(n));
+    // vente le lendemain : mâles et écartées d'au moins 30 jours (une écartée plus jeune attend la séance suivante)
+    const vendre = prets.filter(l => !(l.sexe === 'Femelle' && l.base) && jour(l.ne, 30) <= jour(s, 1)).map(l => l.n);
+    if (vendre.length) add(jour(s, 1), 'venteAgneaux', { n: vendre, acheteur: ACHETEURS[0] });
+    vendre.forEach(n => regle.set(n, jour(s, 1)));
+  });
+
+  // ---- Traite : une mère est mise à la traite quand tous les agneaux qu'elle élève sont réglés
+  // dernière vieille de l'IA directe : morte pendant la traite ; 6 autres réformées (vendues) après le dernier contrôle
+  if (V) sortieBrebis(V.reforme[6].eid, A('04-10', an1), 'Mort', 'Mammite');
+  const eleves = new Map();
+  misesBas.forEach(m => m.lambs.forEach(l => { if (l.sexe === 'Mort-né') return; const e = l.adoptive || m.eid; if (!eleves.has(e)) eleves.set(e, []); eleves.get(e).push(l); }));
+  const debutsTraite = [];
+  misesBas.forEach(m => {
+    const ls = eleves.get(m.eid) || [];
+    if (ls.some(l => !l.n || !regle.has(l.n))) return;   // agneau pas encore réglé (ou pas bouclé) : allaitante
+    const d = ls.length ? ls.map(l => regle.get(l.n)).sort().pop() : jour(m.date, 3);
+    if (sorties.has(m.eid) && sorties.get(m.eid) <= d) return;
+    debutsTraite.push({ eid: m.eid, debut: d, ant: estAnt.has(m.eid), vieille: vieilles.has(m.eid) });
+  });
+  debutsTraite.push({ eid: IAavortement.eid, debut: A('10-28'), ant: false, vieille: vieilles.has(IAavortement.eid) });
+  debutsTraite.sort((a, b) => a.debut.localeCompare(b.debut) || a.eid.localeCompare(b.eid));
+  // pas traites : une mère de triplés (allaitante) et, pour la campagne complète, une vieille au pis abîmé ; les autres traites
+  const triple = misesBas.find(m => m.lambs.filter(l => l.sexe !== 'Mort-né').length === 3 && debutsTraite.some(t => t.eid === m.eid));
+  const pasTraites = new Set([triple ? triple.eid : debutsTraite[debutsTraite.length - 1].eid]);
+  const finTraite = A('08-20', an1);
+  const traites = debutsTraite.filter(t => !pasTraites.has(t.eid) && t.debut <= P.fin);
+  debutsTraite.filter(t => pasTraites.has(t.eid) && t.debut <= P.fin).forEach(t => add(t.debut, 'pasTraite', { eid: t.eid }));
+  const dateReforme = A('07-20', an1);
+  traites.forEach(t => {
+    add(t.debut, 'miseTraite', { eids: [t.eid] });
+    t.pic = (t.vieille ? 1.0 + 0.6 * r() : 1.3 + 1.1 * r()) * (t.ant ? 0.75 : 1);
+    t.fin = sorties.has(t.eid) ? sorties.get(t.eid) : V && V.reforme.slice(0, 6).some(b => b.eid === t.eid) ? dateReforme : finTraite;
+  });
+  const litres = (t, d) => {
+    if (d < t.debut || d >= t.fin) return 0;
+    const k = (Date.parse(d) - Date.parse(t.debut)) / 86400000;
+    const y = t.pic * (k < 25 ? 0.8 + 0.2 * k / 25 : Math.max(0, 1 - (k - 25) / 290));
+    return y < 0.35 ? 0 : y;
+  };
+  // tarie = premier jour sans lait (rendement trop bas) avant la fin prévue
+  traites.forEach(t => { let d = t.debut; while (d < t.fin && litres(t, d) > 0) d = jour(d, 1); t.tarie = d; t.fin = d; });
+  // ---- Tank : un relevé par jour de traite, litres entiers = lait des brebis traites ce jour-là
   const tank = [];
-  for (let d = '2026-11-21'; d <= DATE_DEMO; d = jour(d, 1)) tank.push({ date: d, quantite: Math.round(auControle.length * (1.55 + r() * 0.2) * 10) / 10 + (d >= '2026-12-01' ? 3 : 0) });
-  add('2026-11-24', 'controle', { n: 1, tank: tank.find(x => x.date === '2026-11-24').quantite, liste: auControle.map(eid => ({ eid, q: qte() })) });
-  add('2026-11-25', 'journal', { type: 'Visite vétérinaire', note: 'Visite sanitaire annuelle, rien à signaler.' });
-  add('2026-12-01', 'miseTraite', { eids: [ia[3].eid, ia[4].eid] });
-  add('2026-12-02', 'venteBrebis', { eids: IAresteVides.slice(0, 3).map(b => b.eid), acheteur: ACHETEURS[1] });
-  add('2026-12-06', 'soin', { eid: auControle[0], produit: 'Mammicilline', intervenant: INTERVENANTS[0], motif: 'Mammite' });
-  add('2026-12-08', 'controle', { n: 2, tank: tank.find(x => x.date === '2026-12-08').quantite, liste: auControle.map(eid => ({ eid, q: qte() - 100 })) });
-  // Tank : un relevé par jour depuis le début de la traite ; 2 prélèvements qualité
-  add(DATE_DEMO, 'tank', { releves: tank, prelevements: [
-    { date: '2026-11-30', volumeLait: 14, tb: 72.5, tp: 54.1, cellules: 410000, floreTotale: 28000, coliformes: 12, butyriques: 300, listeria: 'negatif', salmonelles: 'negatif' },
-    { date: '2026-12-08', volumeLait: 17, tb: 73.8, tp: 55.0, cellules: 520000, floreTotale: 35000, coliformes: 20, butyriques: 400, listeria: 'negatif', salmonelles: 'negatif' }] });
-  // 6 notes
-  const gardee = gardOct[0];
+  if (traites.length) for (let d = traites[0].debut; d <= P.fin && d < finTraite; d = jour(d, 1)) {
+    const q = Math.round(traites.reduce((s, t) => s + litres(t, d), 0));
+    if (q > 0) tank.push({ date: d, quantite: q });
+  }
+  const tankDu = d => (tank.find(x => x.date === d) || {}).quantite || null;
+  // ---- Contrôles laitiers (CLS) : quantité de l'éprouvette en mL, multiple de 20, de 100 à 2 500 ; tarie depuis = code 09 sans lait
+  const datesCtl = P.complet ? [A('01-20', an1), A('03-17', an1), A('05-12', an1), A('07-07', an1)] : [P.fin];   // campagne en cours : 1er contrôle aujourd'hui
+  datesCtl.forEach((d, i) => {
+    const liste = [];
+    traites.forEach(t => {
+      if (t.debut > d || (sorties.has(t.eid) && sorties.get(t.eid) <= d)) return;
+      const y = litres(t, d);
+      if (y > 0) liste.push({ eid: t.eid, q: clamp(ROUND20(y * (0.92 + 0.16 * r()) * 1000), 100, 2500) });
+      else if (t.tarie <= d && i > 0 && t.debut <= datesCtl[i - 1]) liste.push({ eid: t.eid, q: null, anomalie: 9 });
+    });
+    add(d, 'controle', { n: i + 1, campagne: an, tank: tankDu(d), liste });
+  });
+  if (V) add(dateReforme, 'venteBrebis', { eids: V.reforme.slice(0, 6).map(x => x.eid), acheteur: ACHETEURS[1] });
+  if (V) add(A('12-02'), 'venteBrebis', { eids: [MNautresVides[1].eid], acheteur: ACHETEURS[1] });
+  if (!P.complet) add(A('12-02'), 'venteBrebis', { eids: IAresteVides.slice(0, 3).map(b => b.eid), acheteur: ACHETEURS[1] });
+  // mammite soignée pendant la traite
+  const t0 = traites.find(t => !t.vieille);
+  if (t0) add(jour(t0.debut, P.complet ? 40 : 15) <= P.fin ? jour(t0.debut, P.complet ? 40 : 15) : P.fin, 'soin', { eid: t0.eid, produit: 'Mammicilline', intervenant: INTERVENANTS[0], motif: 'Mammite' });
+  // ---- Qualité du lait : prélèvements les 5, 15 et 25 du mois, volume = relevé du jour
+  const prelevements = [];
+  tank.filter(x => ['05', '15', '25'].includes(x.date.slice(8))).forEach((x, i) => {
+    prelevements.push({ date: x.date, volumeLait: x.quantite, tb: Math.round((66 + 10 * r()) * 10) / 10, tp: Math.round((50 + 7 * r()) * 10) / 10, cellules: 300000 + Math.round(r() * 60) * 10000,
+      floreTotale: 10000 + Math.round(r() * 50) * 1000, coliformes: 5 + Math.round(r() * 50), butyriques: 100 + Math.round(r() * 14) * 100, listeria: 'negatif', salmonelles: 'negatif' });
+  });
+  add(A('11-25'), 'journal', { type: 'Visite vétérinaire', note: 'Visite sanitaire annuelle, rien à signaler.' });
+  return { evenements: ev, tank, prelevements,
+    groupes: { misesBas: misesBas.filter(m => m.date <= P.fin).length + 1, traites: traites.length, IAdirect, RE, MNautresPleines, IAavortee, lambIA, ia, femellesGardees: [...regle.keys()].filter(n => vivants.some(l => l.n === n && l.base)) } };
+}
+
+export function planDemo(base) {
+  const ind = base.exploitation.indicatifMarquage;
+  const chiffre = b => b.eid[10];
+  // millésimes de la base : antenaises d'aujourd'hui = le plus jeune (nées pendant la campagne 2026), celles de la campagne 2026 = le suivant
+  const anEntree = b => +String(b.dateEntree || '0').slice(0, 4);
+  const anJeune = base.brebis.reduce((m, b) => Math.max(m, anEntree(b)), 0);
+  const cJeune = chiffre(base.brebis.find(b => anEntree(b) === anJeune));
+  const ant27 = base.brebis.filter(b => chiffre(b) === cJeune);
+  const anPrec = base.brebis.filter(b => chiffre(b) !== cJeune).reduce((m, b) => Math.max(m, anEntree(b)), 0);
+  const cPrec = chiffre(base.brebis.find(b => chiffre(b) !== cJeune && anEntree(b) === anPrec));
+  const vieilles = vieillesBrebis(ind);
+  const brebis26 = base.brebis.filter(b => chiffre(b) !== cJeune).concat(vieilles);
+  const V = { reforme: vieilles.slice(0, 7), vides: vieilles.slice(7, 9), mortePleine: vieilles[9] };
+  const nMax = (liste, c) => liste.reduce((m, x) => x.eid[10] === c ? Math.max(m, +x.eid.slice(-4)) : m, 0);
+  const mereDe = b => b.mereEid || (b.mere ? '2500' + String(b.mere).slice(-11) : '');
+  const p26 = planCampagne({ an: 2025, brebis: brebis26, antenaises: brebis26.filter(b => chiffre(b) === cPrec).map(b => b.eid), antenaisesAgnelles: false,
+    femelles: ant27.map(b => ({ n: b.eid.slice(-5), pere: b.pere || '', mere: mereDe(b) })), chiffreAgn: cJeune, nDepart: nMax(ant27, cJeune),
+    complet: true, fin: '2026-09-30', vieilles: V, ind, graine: 2026 });
+  const p27 = planCampagne({ an: 2026, brebis: base.brebis.filter(b => chiffre(b) !== cJeune), antenaises: ant27.map(b => b.eid), antenaisesAgnelles: true,
+    femelles: base.agnelles.map(a => ({ n: a.eid.slice(-5), pere: a.pere || '', mere: a.motherEid || (a.mere ? '2500' + String(a.mere).slice(-11) : '') })), chiffreAgn: base.agnelles[0].eid[10],
+    nDepart: nMax(base.agnelles, base.agnelles[0].eid[10]), complet: false, fin: DATE_DEMO, ind, graine: 2027 });
+  const ev = [];
+  const add = (date, op, args) => ev.push({ date, op, args: args || {} });
+  add('2025-05-02', 'reglages', { produits: PRODUITS, acheteurs: ACHETEURS, intervenants: INTERVENANTS, causes: CAUSES_ADULTES, causesAgneaux: CAUSES_AGNEAUX });
+  ev.push(...p26.evenements);
+  add('2026-09-30', 'controleSynthese', {});
+  add('2026-10-01', 'bascule', { debut: '2026-10-01', fin: '2027-09-30' });
+  add('2026-10-02', 'numerosTravail', { liste: ant27.map(b => ({ eid: b.eid, court: b.numeroCourtTravailSieol || null, long: b.numeroLongTravailSieol || null })) });
+  ev.push(...p27.evenements);
+  // notes
+  const g = p27.groupes;
+  const gardee = g.femellesGardees[0];
   add(DATE_DEMO, 'notes', { notes: [
-    { cle: { brebis: auControle[1] }, date: '2026-11-26', texte: 'Quartier gauche un peu dur, à surveiller.', categorie: null },
-    { cle: { brebis: IAavortee.eid }, date: '2026-09-15', texte: 'Avortée à l\'écho, réforme à prévoir.', categorie: null },
-    { cle: { brebis: RE[0].eid }, date: '2026-11-23', texte: 'Mise bas difficile, aidée.', categorie: null },
+    { cle: { brebis: p26.groupes.IAdirect[10].eid }, date: '2026-02-14', texte: 'Bonne laitière, à garder.', categorie: null },
+    { cle: { brebis: g.IAavortee.eid }, date: '2026-09-15', texte: 'Avortée à l\'écho, réforme à prévoir.', categorie: null },
+    { cle: { brebis: g.RE[0].eid }, date: '2026-11-23', texte: 'Mise bas difficile, aidée.', categorie: null },
     { cle: { belier: base.beliers[0].eid }, date: '2026-10-02', texte: 'Boite de l\'antérieur droit, parage fait.', categorie: null },
-    { cle: { agneau: lambIA.n }, date: '2026-11-16', texte: 'Boiterie, traité.', categorie: null },
-    { cle: { agnelle: gardee }, date: '2026-11-18', texte: 'Belle conformation, mère bonne laitière.', categorie: null }] });
+    { cle: { agneau: g.lambIA.n }, date: jour(g.lambIA.ne, 3), texte: 'Boiterie, traité.', categorie: null }].concat(gardee ? [{ cle: { agnelle: gardee }, date: '2026-11-20', texte: 'Belle conformation, mère bonne laitière.', categorie: null }] : []) });
+  add(DATE_DEMO, 'tank', { releves: p26.tank.concat(p27.tank), prelevements: p26.prelevements.concat(p27.prelevements) });
   ev.sort((a, b) => a.date.localeCompare(b.date));
-  return { evenements: ev, groupes: { IA: RE.length + iaAutres.length, EP: antenaises.length, misesBas: misesBas.length + 1 } };
+  return { evenements: ev, brebisDepart: brebis26, groupes: { misesBas26: p26.groupes.misesBas, misesBas27: p27.groupes.misesBas, misesBas: p27.groupes.misesBas, traites26: p26.groupes.traites, traites27: p27.groupes.traites } };
 }
 
 /* Opérations jouées DANS la page (texte injecté une fois). Chaque op lit la base au moment du geste. */
@@ -209,7 +330,8 @@ export function opsDemo() {
   const err = m => { throw new Error('démo : ' + m); };
   window.__demoOps = {
     reglages(a) {
-      DB.campagneDebut = 2026; DB.campagneDateDebut = '2026-10-01'; DB.campagneDateFin = '2027-09-30';
+      // compte ouvert pour la campagne 2026 (01/10/2025 → 30/09/2026) ; la campagne 2027 viendra par le changement de campagne de l'appli
+      DB.campagneDebut = 2025; DB.campagneDateDebut = '2025-10-01'; DB.campagneDateFin = '2026-09-30'; DB.campagneDateDemarrage = '2025-10-01'; DB.campagneInitialisee = true;
       DB.bilanEconomiqueActif = false; DB.bilanEconomiqueDisponible = false;   // compte neuf : pas de Bilan économique
       DB.schemaDonnees = schemaVersionsListes();   // compte neuf : fiches et listes rangées par versions dès le départ (comme une sauvegarde d'aujourd'hui)
       DB.exploitation = Object.assign({}, DB.exploitation, { typeSuivi: 'cls', nbControlesSuivi: 4, campagneMoisDebut: 10, campagneJourDebut: 1 });
@@ -224,8 +346,8 @@ export function opsDemo() {
       saveData(DB);
     },
     lot(a) {
-      const animaux = a.eids.map(e => parEid(e) || err('lot : ' + e));
-      const lot = creerLotReproductionJournalise({ id: a.id, nom: a.nom, mode: a.mode, cible: 'Brebis', dateCreation: a.date, dateEvenement: a.date, campagneMisesBas: 2026 }, a.eids);
+      const animaux = a.eids.map(e => parEid(e) || (DB.agnelles || []).find(x => cleanEid(x.eid) === cleanEid(e)) || err('lot : ' + e));
+      const lot = creerLotReproductionJournalise({ id: a.id, nom: a.nom, mode: a.mode, cible: a.cible, dateCreation: a.date, dateEvenement: a.date, campagneMisesBas: a.campagne }, a.eids);
       animaux.forEach(b => { b.modesRepro = b.modesRepro || []; b.modesRepro.push({ date: a.date, mode: a.mode, campagne: campagneMisesBasDuLot(lot), codeSieol: REPRO_CODE_SIEOL[a.mode], lotId: lot.id }); });
       saveData(DB);
     },
@@ -233,8 +355,8 @@ export function opsDemo() {
       a.liste.forEach(x => {
         const b = parEid(x.eid) || err('écho : ' + x.eid);
         b.echographies = b.echographies || [];
-        b.echographies.push({ id: idAleatoireElement(), type: 'stade', date: jourAujourdhuiISO(), stade: x.stade, agneaux: null, nombreAgneaux: null, special: x.special, parasitisme: null, campagne: 2026 });
-        if (a.dernier && x.stade === 'Vide') marquerVideDefinitive(b, 2026);
+        b.echographies.push({ id: idAleatoireElement(), type: 'stade', date: jourAujourdhuiISO(), stade: x.stade, agneaux: null, nombreAgneaux: null, special: x.special, parasitisme: null, campagne: a.campagne });
+        if (a.dernier && x.stade === 'Vide') marquerVideDefinitive(b, a.campagne);
       });
       saveData(DB);
     },
@@ -274,9 +396,24 @@ export function opsDemo() {
       cible.sanitaire = cible.sanitaire || []; cible.sanitaire.push(soin);
       saveData(DB);
     },
-    renouvellement(a) {
-      a.eids.forEach(e => { const b = parEid(e); b.mouvements = b.mouvements || []; b.mouvements.push({ type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: jourAujourdhuiISO() }); });
-      DB.campagneDateDemarrage = jourAujourdhuiISO(); DB.campagneInitialisee = true; saveData(DB);
+    // Fin de la campagne 2026 : Synthèse DÉFINITIVE (rien à régulariser), sans écart
+    controleSynthese() {
+      const bt = bilanTechniqueData();
+      if (bt.provisoire) err('Synthèse encore provisoire avant le changement de campagne : ' + JSON.stringify(bt.restes) + ' ' + JSON.stringify(bilanARegulariserData().groupes.aRegulariser.map(x => x.sheep ? x.sheep.eid : x.eid || x)).slice(0, 300) + ' sorties ' + JSON.stringify(sortiesARegulariserData()).slice(0, 300));
+      if (bt.ecarts.length) err('Synthèse avec écart : ' + bt.ecarts.map(e => e.texte).join(' | '));
+    },
+    // Vrai changement de campagne de l'appli (appareil jamais connecté : bascule locale ; la sauvegarde visible est simulée)
+    async bascule(a) {
+      sauvegardeVisibleAvantMutation = async () => ({ ok: true });
+      purgeOldAutoBackups = async () => {};
+      const r = await executerChangementCampagne({ debut: a.debut, fin: a.fin });
+      if (!r || !r.ok) err('changement de campagne : ' + JSON.stringify(r));
+      if ((r.agnellesEnConflit || []).length || (r.agneauxSortisInventaire || 0)) err('changement de campagne : ' + JSON.stringify(r));
+    },
+    // n° de travail des antenaises (comme l'import « N° de travail »)
+    numerosTravail(a) {
+      a.liste.forEach(x => { const b = parEid(x.eid) || err('n° de travail : ' + x.eid); if (x.court) b.numeroCourtTravailSieol = x.court; if (x.long) b.numeroLongTravailSieol = x.long; });
+      saveData(DB);
     },
     sortieBrebis(a) { const b = parEid(a.eid); CATEGORIE_ANIMAL_CONFIG.brebis.applySortie(b, a.type, a.cause, null, jourAujourdhuiISO(), null); saveData(DB); },
     venteBrebis(a) {
@@ -301,14 +438,14 @@ export function opsDemo() {
       a.ecarter.forEach(n => { if (!ecarterAgnelleTri(trouve(n))) err('écarter ' + n); });
       return cands ? cands.length : null;
     },
-    pasTraite(a) { marquerNonTraite(parEid(a.eid), (DB.motifsNonTraite || [])[0] || ''); saveData(DB); },
-    miseTraite(a) { a.eids.forEach(e => marquerMiseTraite(parEid(e))); saveData(DB); },
+    pasTraite(a) { marquerNonTraite(parEid(a.eid) || err('pas traite ' + a.eid), (DB.motifsNonTraite || [])[0] || ''); saveData(DB); },
+    miseTraite(a) { a.eids.forEach(e => marquerMiseTraite(parEid(e) || err('mise à la traite ' + e))); saveData(DB); },
     controle(a) {
-      a.liste.forEach(x => { const b = parEid(x.eid); b.controleLaitier = b.controleLaitier || []; b.controleLaitier.push({ id: idAleatoireElement(), campagne: 2026, controle: a.n, date: jourAujourdhuiISO(), quantite: x.q }); });
+      a.liste.forEach(x => { const b = parEid(x.eid) || err('contrôle ' + x.eid); b.controleLaitier = b.controleLaitier || []; b.controleLaitier.push(Object.assign({ id: idAleatoireElement(), campagne: a.campagne, controle: a.n, date: jourAujourdhuiISO(), quantite: x.q }, x.anomalie ? { anomalie: x.anomalie } : {})); });
       // résumé du troupeau, comme l'import SIEOL du contrôle laitier (suivi CLS) : l'Accueil le lit
-      const total = a.liste.reduce((s, x) => s + x.q, 0);
-      upsertResumeControleLaitier(2026, a.n, { date: jourAujourdhuiISO(), laitTotal: a.tank || Math.round(total / 100) / 10, laitControle: null, coefAc: null, nbBrebis: a.liste.length, nbEch: null,
-        nbAntenaises: null, laitAntenaises: null, nbAdultes: null, laitAdultes: null, laitTroupeau: Math.round(total / a.liste.length) });
+      const avecLait = a.liste.filter(x => x.q), total = avecLait.reduce((s, x) => s + x.q, 0);
+      upsertResumeControleLaitier(a.campagne, a.n, { date: jourAujourdhuiISO(), laitTotal: a.tank || Math.round(total / 1000), laitControle: Math.round(total / 1000), coefAc: null, nbBrebis: avecLait.length, nbEch: null,
+        nbAntenaises: null, laitAntenaises: null, nbAdultes: null, laitAdultes: null, laitTroupeau: Math.round(total / avecLait.length) });
       saveData(DB);
     },
     tank(a) {
@@ -337,12 +474,13 @@ export function opsDemo() {
    (même contenu que « Exporter mes données »). */
 export async function fabriquerCompteDemo(page, base) {
   const plan = planDemo(base);
-  await page.clock.setFixedTime(new Date('2026-05-01T09:00:00'));
+  // le troupeau au départ de la campagne 2026 : la base sans les antenaises d'aujourd'hui (nées pendant cette campagne) + les vieilles
+  await page.clock.setFixedTime(new Date('2025-05-01T09:00:00'));
   await page.evaluate(b => {
     const vide = migrateData({ brebis: [] });
     DB = migrateData(Object.assign(vide, { brebis: b.brebis, beliers: b.beliers, agnelles: [], exploitation: Object.assign({}, vide.exploitation, b.exploitation) }));
     saveData(DB);
-  }, base);
+  }, { brebis: plan.brebisDepart, beliers: base.beliers, exploitation: base.exploitation });
   await page.evaluate('(' + opsDemo.toString() + ')()');
   let jourPrec = null, rang = 0;
   for (const e of plan.evenements) {

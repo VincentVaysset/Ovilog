@@ -33,6 +33,17 @@ try {
   }
   const demo = JSON.parse(json);
   console.log('1. Campagne de démo : ' + demo.brebis.length + ' brebis, ' + demo.brebis.reduce((n, b) => n + (b.agnelages || []).length, 0) + ' mises bas');
+  // deux campagnes : 2026 complète (résumé figé au changement de campagne), 2027 en cours ; rien dans le futur ; tank en litres entiers ;
+  // contrôles laitiers de 100 à 2 500 mL, multiples de 20
+  if (!process.env.OVILOG_DEMO_JSON) {
+    check(demo.campagneDebut === 2026 && demo.resumesCampagne && demo.resumesCampagne[2025], 'démo : campagne 2027 en cours, résumé de la campagne 2026 figé au changement de campagne');
+    const futur = [...new Set((json.match(/"(\d{4}-\d{2}-\d{2})/g) || []).map(x => x.slice(1)).filter(d => d > DATE_DEMO && d !== demo.campagneDateFin))];
+    check(!futur.length, 'démo : aucune date dans le futur : ' + futur.slice(0, 5).join(', '));
+    check(demo.laitTank.length > 200 && demo.laitTank.every(l => Number.isInteger(l.quantite) && l.quantite > 0), 'démo : relevés du tank quotidiens, en litres entiers');
+    const q = demo.brebis.flatMap(b => (b.controleLaitier || []).map(c => c.quantite)).filter(v => typeof v === 'number');
+    check(q.length > 300 && q.every(v => v >= 100 && v <= 2500 && v % 20 === 0), 'démo : quantités des contrôles de 100 à 2 500 mL, multiples de 20');
+    check(new Set(demo.brebis.flatMap(b => (b.controleLaitier || []).filter(c => c.campagne === 2025).map(c => c.controle))).size === 4, 'démo : 4 contrôles laitiers en 2026');
+  }
 
   // ---------- Chargement sur le faux serveur : PC (import), puis mobile (connexion au même compte)
   const LOCAL = !!process.env.OVILOG_PARCOURS_LOCAL;   // captures : chaque appareil importe la sauvegarde pour lui seul, sans synchro
@@ -115,7 +126,12 @@ try {
       if (exportsFaits.has(cle)) continue; exportsFaits.add(cle);
       const vueAvant = await dev.page.evaluate(() => currentView);
       try {
-        const [dl] = await Promise.all([dev.page.waitForEvent('download', { timeout: 15000 }), dev.page.click('[data-parcours-export="' + i + '"]')]);
+        const attente = dev.page.waitForEvent('download', { timeout: 15000 });
+        await dev.page.click('[data-parcours-export="' + i + '"]');
+        // plusieurs campagnes avec des relevés du tank : l'appli demande laquelle exporter (la campagne en cours, proposée en premier)
+        const choix = await dev.page.waitForSelector('.export-camp-opt', { timeout: 800 }).catch(() => null);
+        if (choix) await choix.click();
+        const dl = await attente;
         const f = await dl.path(); const b = readFileSync(f);
         const pdf = /PDF/.test(boutons[i]);
         if (pdf ? b.slice(0, 4).toString() !== '%PDF' : b.slice(0, 2).toString() !== 'PK') noter(ou, boutons[i] + ' : fichier invalide (' + dl.suggestedFilename() + ')');

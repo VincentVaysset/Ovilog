@@ -3,7 +3,7 @@
         exploitation : variable OVILOG_DEMO_EXPLOITATION = JSON { nom, indicatifMarquage, adresse, numeroCheptel }, jamais écrite dans le dépôt)
      node tools/demo/generer_compte_demo.mjs --synthetique <INDICATIF> <sortie.json>         (base fictive de même forme)
      node tools/demo/generer_compte_demo.mjs <base.json> <sortie.json>                      (sauvegarde d'un compte où l'on n'a fait que cet import)
-   La campagne est jouée par l'appli (tests/lib/demo_campagne.mjs) servie sur http://localhost:8998 (python3 -m http.server 8998 dans www/).
+   Les deux campagnes (2026 complète, changement de campagne, 2027 en cours) sont jouées par l'appli (tests/lib/demo_campagne.mjs) servie sur http://localhost:8998 (python3 -m http.server 8998 dans www/).
    La sortie se recharge par Paramètres › Synchro et sauvegarde › « Importer une sauvegarde ». Ni l'entrée ni la sortie ne vont dans le dépôt. */
 import { readFileSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
