@@ -75,6 +75,12 @@ for (const largeur of [1200, 1400]) {
   await page.click('#tri-toast-annuler');
   const apres = await page.evaluate(() => ({ fiches: JSON.stringify(DB.agnelles) === window.__fiches, lambs: JSON.stringify([1, 2].map(n => findLambByEid(E(6, n)))) === window.__lambs, ordre: DB.agnelles.map(a => a.id).join() }));
   check(apres.fiches && apres.lambs && apres.ordre === 'a1,a2', largeur + ' px : « Annuler » restaure la fiche EXACTEMENT (soins, notes, mouvements, place) : ' + JSON.stringify(apres));
+  // colonne Mère de « Gardées » : n° de travail de la mère, comme « À trier » (sinon « n° » + n° d'ordre)
+  await page.evaluate(() => { DB.brebis[0].numeroCourtTravailSieol = '0117'; });
+  await ouvrir('gardees');
+  const meres = await page.evaluate(() => [...document.querySelectorAll('a.ta-mere')].map(a => a.textContent));
+  check(meres.length === 2 && meres.every(t => t === '0117'), largeur + ' px : Gardées, colonne Mère en n° de travail (« 0117 », zéro de tête gardé) : ' + JSON.stringify(meres));
+  await page.evaluate(() => { delete DB.brebis[0].numeroCourtTravailSieol; });
   // exports : Excel suit l'onglet, PDF à la charte
   await ouvrir('gardees');
   const labels = await page.evaluate(() => [...document.querySelectorAll('.tri-pc-exports button')].map(b => [b.textContent, b.className]));
