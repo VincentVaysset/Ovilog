@@ -21,8 +21,7 @@ Appareil : Mobile ou PC
 [ ] « Brebis à régulariser » et « Sorties à régulariser » sont réglées.
 [ ] Le tri des agnelles est fini : seules les gardées deviennent brebis.
 [ ] Les agneaux ont un devenir (vente ou mort).
-[ ] Les imports de la campagne sont faits : dernier contrôle laitier, Bilan de lactation SIEOL. Sinon, Ovilog les rappelle en ambre et
-    demande « Continuer quand même ? » ; un import qui arrive après complète la Synthèse de cette campagne.
+[ ] Les imports sont faits : dernier contrôle laitier, Bilan de lactation SIEOL (sinon, rappel en ambre).
 [ ] Pas de bannière « Synchro en attente ».
 
 ## La recette, pas à pas
@@ -32,8 +31,7 @@ Appareil : Mobile ou PC
 3. **Relire les blocs** : agnelles devenues brebis, brebis concernées, agneaux sans devenir.
 4. **Sauvegarde automatique.** Mobile : choisir où ranger le fichier. PC : il se télécharge. Sans fichier, rien ne change.
 5. **« Valider le changement de campagne »**, puis attendre sans toucher à rien.
-6. **Lire « Changement de campagne effectué »** : agnelles devenues brebis, sorties archivées.
-7. **Bilan de campagne › Bilan technique › Synthèse** : la campagne qui se termine y est figée telle qu'elle était ce jour-là.
+6. **Lire « Changement de campagne effectué »** : agnelles devenues brebis, sorties archivées. La Synthèse de la campagne finie est figée.
 
 ## Ce qui change
 
