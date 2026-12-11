@@ -17,6 +17,9 @@ let refuserFeedback = false;
 const userParUid = uid => [...users.values()].find(u => u.uid === uid);
 const collections = new Map(); // uid -> { colName -> { docId -> data } }
 const metas = new Map(); // uid -> data
+const LIMITE_LOT_OCTETS_DEFAUT = 1000000;   // au-delà : « Transaction too big » (voir /batch)
+let limiteLotOctets = LIMITE_LOT_OCTETS_DEFAUT;
+const refusLots = new Map();   // uid -> [{ operations, octets }] : lots refusés pour leur taille
 const journaux = new Map(); // uid -> [{ n, clientId, ops: [{ type, path, lots? }] }] : toutes les écritures REÇUES, dans l'ordre (les tests y vérifient qui a écrit quoi, et quand)
 const versions = new Map(); // uid -> { colName|'meta' -> integer, bumped on every write }
 // Collections à la racine (bulle de contact) : feedback/{id}, admins/{uid} -- avec les MÊMES règles que firestore.rules (connecte, estAdmin, champs permis).
@@ -208,6 +211,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/auth/verifier' && req.method === 'POST') { const u = users.get((await readBody(req)).email); if (u) u.verifie = true; return json(res, u ? 200 : 404, { ok: !!u }); }
     if (url.pathname === '/auth/sendVerification' && req.method === 'POST') { const u = userParUid((await readBody(req)).uid); if (u) u.envois++; return json(res, u ? 200 : 404, { ok: !!u }); }
     if (url.pathname === '/auth/user' && req.method === 'GET') { const u = userParUid(url.searchParams.get('uid')); return json(res, u ? 200 : 404, u ? { emailVerified: u.verifie !== false, envois: u.envois } : { error: 'user-not-found' }); }
+    // Taille d'un lot (vrai serveur : « Transaction too big. Decrease transaction size. » — refus observé le 11/12 sur un lot de 387 opérations,
+    // 1,1 Mo écrit + 150 fiches supprimées). Poids = octets écrits + taille des documents supprimés. Réglable par les tests (/lot/config).
+    if (url.pathname === '/lot/config' && req.method === 'POST') { const b = await readBody(req); limiteLotOctets = b.limiteOctets || LIMITE_LOT_OCTETS_DEFAUT; return json(res, 200, { ok: true }); }
+    if (url.pathname === '/lot/refus' && req.method === 'GET') return json(res, 200, refusLots.get(url.searchParams.get('uid')) || []);
     if (url.pathname === '/batch' && req.method === 'POST') {
       const { uid, ops, clientId, jetonVerifie, authUid } = await readBody(req);
       // Collections à la racine : règles de la bulle de contact (le test peut écrire directement, clientId « test-direct », comme la console)
@@ -262,6 +269,18 @@ const server = http.createServer(async (req, res) => {
         const apres = op.type === 'set' ? op.data : Object.assign({}, current, op.data);
         const taille = Buffer.byteLength(JSON.stringify(apres));
         if (taille > 1048576) return json(res, 400, { error: 'invalid-argument', message: 'Document "' + op.path + '" cannot be written because its size (' + taille.toLocaleString('en-US') + ' bytes) exceeds the maximum allowed size of 1,048,576 bytes.' });
+      }
+      if (clientId !== 'test-direct') {
+        let octets = 0;
+        for (const op of ops) {
+          if (op.type === 'delete') { const { colName, id } = parsePath(op.path); const d = colName === 'meta' ? metas.get(uid) : cols[colName] && cols[colName][id]; octets += d ? Buffer.byteLength(JSON.stringify(d)) : 0; }
+          else octets += Buffer.byteLength(JSON.stringify(op.data || {}));
+        }
+        if (octets > limiteLotOctets) {
+          if (!refusLots.has(uid)) refusLots.set(uid, []);
+          refusLots.get(uid).push({ operations: ops.length, octets });
+          return json(res, 400, { error: 'invalid-argument', message: 'Transaction too big. Decrease transaction size.' });
+        }
       }
       const touched = new Set();
       for (const op of ops) {

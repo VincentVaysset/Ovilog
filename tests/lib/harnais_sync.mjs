@@ -81,6 +81,8 @@ export async function demarrerHarnais() {
   };
   h.journal = async uid => (await fetch('http://127.0.0.1:' + port + '/journal?uid=' + uid)).json();
   h.ecrireServeur = async (uid, ops) => { const r = await fetch('http://127.0.0.1:' + port + '/batch', { method: 'POST', body: JSON.stringify({ uid, ops, clientId: 'test-direct' }) }); if (!r.ok) throw new Error('écriture serveur directe refusée : ' + r.status); };
+  h.limiteLot = async limiteOctets => fetch('http://127.0.0.1:' + port + '/lot/config', { method: 'POST', body: JSON.stringify({ limiteOctets }) });
+  h.lotsRefuses = async uid => (await fetch('http://127.0.0.1:' + port + '/lot/refus?uid=' + uid)).json();
   h.clientId = dev => dev.page.evaluate(() => window.__fakeClientId);
 
   h.inscrire = async (dev, email, mdp) => { await dev.page.evaluate(async ({ e, p }) => { await window.OvilogSync.signup(e, p); }, { e: email, p: mdp }); };

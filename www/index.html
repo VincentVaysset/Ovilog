@@ -40400,7 +40400,8 @@ const MOTS_ERREUR_TECHNIQUES = new Set(('a an the of to in on at by for from wit
   + 'argument arguments expected got received required supported unsupported allowed operation state found exception transaction batch write update delete '
   + 'query snapshot collection field fields path segments index data user auth firestore firebase http https url blob file image canvas context pdf xlsx zip '
   + 'dom play when which while has have nor into its typeerror referenceerror rangeerror syntaxerror evalerror urierror aggregateerror domexception '
-  + 'notallowederror securityerror quotaexceedederror aborterror networkerror invalidstateerror notfounderror unhandledrejection firebaseerror').split(' '));
+  + 'notallowederror securityerror quotaexceedederror aborterror networkerror invalidstateerror notfounderror unhandledrejection firebaseerror '
+  + 'too big large decrease kb server split single one').split(' '));
 function rapportsErreursCoupes() { try { return localStorage.getItem(CLE_ERREURS_COUPEES) === '1'; } catch (e) { return false; } }
 function nettoyerMessageErreur(m) {
   let t = String(m === null || m === undefined ? '' : m);
@@ -41110,7 +41111,7 @@ function buildAnimalCollectionOps(colName, records, ops) {
     }
   }
   Object.keys(lastMap).forEach(id => {
-    if (!seenIds.has(id)) ops.push({ type: 'delete', ref: doc(colRef, id), colName, id, newValue: undefined });
+    if (!seenIds.has(id)) ops.push({ type: 'delete', ref: doc(colRef, id), colName, id, newValue: undefined, poids: poidsDonneesEnvoi(lastMap[id]).octets });
   });
   if (colName === 'listesCompte') sync.v2.vidageVoulu = null;   // vidage permis par une restauration : pour CET envoi seulement
 }
@@ -41395,27 +41396,94 @@ async function poserJetonEcriture(b) {
   const v = await versionAppNumero();
   b.set(refJetonEcriture(), { vApp: typeof v === 'number' ? v : 0, vEcrit: serverTimestamp() });
 }
-async function commitOpsInBatches(ops) {
-  if (!ecritureCloudAutorisee()) return;
-  const parLot = FIRESTORE_BATCH_MAX - 1;   // une place pour le jeton d'écriture
-  for (let i = 0; i < ops.length; i += parLot) {
-    const chunk = ops.slice(i, i + parLot);
-    const batch = writeBatch(fbDb);
-    chunk.forEach(op => {
-      if (op.type === 'set') { if (op.merge) batch.set(op.ref, op.data, { merge: true }); else batch.set(op.ref, op.data); }
-      else if (op.type === 'update') batch.update(op.ref, op.data);
-      else if (op.type === 'delete') batch.delete(op.ref);
-    });
-    await poserJetonEcriture(batch);
-    try {
-      await batch.commit();
-      chunk.forEach(marquerOpAppliquee);
-    } catch (e) {
-      console.error('writeBatch groupé en échec (' + chunk.length + ' opération(s)), repli opération par opération', e);
-      await commitOpsIndividually(chunk);
+/* Taille des lots (11/12, refus réel « Transaction too big. Decrease transaction size. » sur un lot de 387 opérations, 1,1 Mo écrit
+   + 150 fiches supprimées : l'appli rejouait alors le lot opération par opération, et pendant une minute tous les appareils voyaient
+   l'ancien et le nouveau troupeau ensemble). Chaque lot est mesuré AVANT l'envoi et reste sous trois plafonds, avec une large marge
+   sous ce que le vrai serveur refuse : nombre d'opérations, octets écrits (une suppression pèse la fiche qu'elle retire), marques
+   « heure du serveur ». Un lot refusé pour sa taille malgré tout est recoupé en deux (jamais rejoué fiche par fiche) et signalé
+   dans l'onglet « Erreurs » ; le repli opération par opération reste réservé aux autres refus. */
+const LOT_MAX_OPERATIONS = 200, LOT_MAX_OCTETS = 300000, LOT_MAX_HEURES_SERVEUR = 1500;
+function poidsDonneesEnvoi(v) {
+  let octets = 0, heures = 0;
+  const marche = (x, prof) => {
+    if (x === null || x === undefined) { octets += 4; return; }
+    const t = typeof x;
+    if (t === 'string') { octets += x.length + 2; return; }
+    if (t === 'number' || t === 'boolean') { octets += 8; return; }
+    if (t !== 'object' || prof > 40) { octets += 8; return; }
+    if (x.__op === 'serverTimestamp' || x._methodName === 'serverTimestamp') { heures++; octets += 8; return; }
+    if (x.__op || x._methodName) { octets += 8; return; }   // autres marques (deleteField, arrayUnion…) : comptées comme une valeur
+    if (Array.isArray(x)) { x.forEach(e => marche(e, prof + 1)); octets += 2; return; }
+    Object.keys(x).forEach(k => { octets += k.length + 3; marche(x[k], prof + 1); });
+  };
+  marche(v, 0);
+  return { octets, heures };
+}
+function poidsOpEnvoi(op) {
+  if (op.type === 'delete') return { octets: op.poids || 0, heures: 0 };
+  return poidsDonneesEnvoi(op.data);
+}
+// Suppressions envoyées AVEC les nouvelles fiches de la même collection (une suppression, une fiche, …) : un appareil qui lit le compte
+// entre deux lots ne voit jamais l'ancien et le nouveau troupeau ensemble (restauration d'une sauvegarde, remplacement d'un compte)
+function ordonnerOpsEnvoi(ops) {
+  const parCol = new Map();
+  ops.forEach(op => { if (!parCol.has(op.colName)) parCol.set(op.colName, { autres: [], suppr: [] }); parCol.get(op.colName)[op.type === 'delete' ? 'suppr' : 'autres'].push(op); });
+  const res = [];
+  parCol.forEach(({ autres, suppr }) => {
+    for (let i = 0; i < Math.max(autres.length, suppr.length); i++) { if (i < suppr.length) res.push(suppr[i]); if (i < autres.length) res.push(autres[i]); }
+  });
+  return res;
+}
+function decouperLotsEnvoi(ops) {
+  const lots = []; let lot = [], o = 0, h = 0;
+  for (const op of ops) {
+    const p = poidsOpEnvoi(op);
+    if (lot.length && (lot.length + 1 > LOT_MAX_OPERATIONS || o + p.octets > LOT_MAX_OCTETS || h + p.heures > LOT_MAX_HEURES_SERVEUR)) { lots.push(lot); lot = []; o = 0; h = 0; }
+    lot.push(op); o += p.octets; h += p.heures;
+  }
+  if (lot.length) lots.push(lot);
+  return lots;
+}
+const refusTailleLot = e => /too big|too large|exceed|maximum.*(size|bytes)|payload size|decrease/i.test(String((e && e.message) || ''));
+function signalerLotRefuse(chunk, e, suite) {
+  const p = chunk.reduce((a, op) => { const x = poidsOpEnvoi(op); return { octets: a.octets + x.octets, heures: a.heures + x.heures }; }, { octets: 0, heures: 0 });
+  const msg = 'batch write failed (' + chunk.length + ' operation, ' + Math.round(p.octets / 1024) + ' kb, ' + p.heures + ' server time, ' + suite + '): ' + String((e && e.message) || e).slice(0, 160);
+  console.error('Lot refusé : ' + msg);
+  try { if (typeof window.captureErreur === 'function') window.captureErreur({ name: 'LotRefuse', message: msg, stack: '' }); } catch (x) { /* ignoré */ }
+}
+function ecrireOpsDansLot(batch, chunk) {
+  chunk.forEach(op => {
+    if (op.type === 'set') { if (op.merge) batch.set(op.ref, op.data, { merge: true }); else batch.set(op.ref, op.data); }
+    else if (op.type === 'update') batch.update(op.ref, op.data);
+    else if (op.type === 'delete') batch.delete(op.ref);
+  });
+}
+async function envoyerLot(chunk) {
+  const batch = writeBatch(fbDb);
+  ecrireOpsDansLot(batch, chunk);
+  await poserJetonEcriture(batch);
+  try {
+    await batch.commit();
+    chunk.forEach(marquerOpAppliquee);
+  } catch (e) {
+    if (refusTailleLot(e) && chunk.length > 1) {
+      // trop gros pour le serveur : recoupé en deux, dans l'ordre (les suppressions restent avec les nouvelles fiches)
+      signalerLotRefuse(chunk, e, 'split');
+      const m = Math.ceil(chunk.length / 2);
+      await envoyerLot(chunk.slice(0, m));
+      await envoyerLot(chunk.slice(m));
+      return;
     }
+    signalerLotRefuse(chunk, e, refusTailleLot(e) ? 'single' : 'one by one');
+    console.error('writeBatch groupé en échec (' + chunk.length + ' opération(s)), repli opération par opération', e);
+    await commitOpsIndividually(chunk);
   }
 }
+async function commitOpsInBatches(ops) {
+  if (!ecritureCloudAutorisee()) return;
+  for (const chunk of decouperLotsEnvoi(ordonnerOpsEnvoi(ops))) await envoyerLot(chunk);
+}
+if (typeof window !== 'undefined') window.__lotsEnvoi = { decouperLotsEnvoi, ordonnerOpsEnvoi, poidsDonneesEnvoi, LOT_MAX_OPERATIONS, LOT_MAX_OCTETS, LOT_MAX_HEURES_SERVEUR };
 
 async function syncAllToCloud(data) {
   if (!ecritureCloudAutorisee()) return;
