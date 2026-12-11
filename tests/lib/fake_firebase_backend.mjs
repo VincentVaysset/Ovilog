@@ -18,7 +18,7 @@ const userParUid = uid => [...users.values()].find(u => u.uid === uid);
 const collections = new Map(); // uid -> { colName -> { docId -> data } }
 const metas = new Map(); // uid -> data
 const LIMITE_LOT_OCTETS_DEFAUT = 1000000;   // au-delà : « Transaction too big » (voir /batch)
-let limiteLotOctets = LIMITE_LOT_OCTETS_DEFAUT;
+let limiteLotOctets = LIMITE_LOT_OCTETS_DEFAUT, delaiLotMs = 0;   // delaiLotMs : réseau lent, chaque lot d'un appareil met ce temps à arriver
 const refusLots = new Map();   // uid -> [{ operations, octets }] : lots refusés pour leur taille
 const journaux = new Map(); // uid -> [{ n, clientId, ops: [{ type, path, lots? }] }] : toutes les écritures REÇUES, dans l'ordre (les tests y vérifient qui a écrit quoi, et quand)
 const versions = new Map(); // uid -> { colName|'meta' -> integer, bumped on every write }
@@ -213,10 +213,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/auth/user' && req.method === 'GET') { const u = userParUid(url.searchParams.get('uid')); return json(res, u ? 200 : 404, u ? { emailVerified: u.verifie !== false, envois: u.envois } : { error: 'user-not-found' }); }
     // Taille d'un lot (vrai serveur : « Transaction too big. Decrease transaction size. » — refus observé le 11/12 sur un lot de 387 opérations,
     // 1,1 Mo écrit + 150 fiches supprimées). Poids = octets écrits + taille des documents supprimés. Réglable par les tests (/lot/config).
-    if (url.pathname === '/lot/config' && req.method === 'POST') { const b = await readBody(req); limiteLotOctets = b.limiteOctets || LIMITE_LOT_OCTETS_DEFAUT; return json(res, 200, { ok: true }); }
+    if (url.pathname === '/lot/config' && req.method === 'POST') { const b = await readBody(req); if ('limiteOctets' in b) limiteLotOctets = b.limiteOctets || LIMITE_LOT_OCTETS_DEFAUT; if ('delaiMs' in b) delaiLotMs = b.delaiMs || 0; return json(res, 200, { ok: true }); }
     if (url.pathname === '/lot/refus' && req.method === 'GET') return json(res, 200, refusLots.get(url.searchParams.get('uid')) || []);
     if (url.pathname === '/batch' && req.method === 'POST') {
       const { uid, ops, clientId, jetonVerifie, authUid } = await readBody(req);
+      if (delaiLotMs && clientId !== 'test-direct') await new Promise(r => setTimeout(r, delaiLotMs));
       // Collections à la racine : règles de la bulle de contact (le test peut écrire directement, clientId « test-direct », comme la console)
       if (ops.some(op => !op.path.startsWith('users/'))) {
         if (clientId !== 'test-direct') for (const op of ops) { const motif = refusRacine(op, authUid); if (motif) return json(res, 403, { error: 'permission-denied', message: motif }); }

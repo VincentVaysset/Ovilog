@@ -8814,8 +8814,89 @@ function activateSwipes(container, gestes) {   // gestes (facultatif) : { suppri
 // restaurer au retour au lieu de remonter en haut (ex: liste des brebis).
 const scrollPositions = {};
 
+/* Restauration d'une sauvegarde (11/12) : pendant l'envoi, aucun chiffre n'est montré (on voyait un moment l'ancien et le nouveau troupeau
+   ensemble). Appareil qui restaure : écran « Restauration en cours… » jusqu'à ce que le serveur ait tout reçu, puis la marque du compte
+   (`DB.restauration` { id, debut, fin, appareil }, partie dans le PREMIER lot) est fermée. Autres appareils : même écran tant que la marque
+   est ouverte (au plus 15 min ; au-delà, chiffres montrés avec « Restauration interrompue sur un autre appareil »). Hors réseau : chiffres
+   de l'appareil montrés (ils sont justes) avec une ligne ambre, la marque se ferme au retour de la connexion. Affichage seul. */
+const VUES_PORTE_AUTH = new Set(['boot', 'auth', 'premiere-configuration', 'attente-compte', 'verifier-email']);
+const RESTAURATION_DELAI_MAX_MS = 15 * 60000, CLE_RESTAURATION_LOCALE = 'ovilog_restauration_locale';
+let restaurationLocale = null, vueApresRestauration = null, minuteurRestauration = null;
+try { const r = JSON.parse(localStorage.getItem(CLE_RESTAURATION_LOCALE) || 'null'); if (r && r.id) restaurationLocale = Object.assign(r, { etat: 'differee' }); } catch (e) { /* ignoré */ }
+function marqueRestaurationOuverteAutre() {
+  const r = DB && DB.restauration;
+  if (!r || r.fin || !r.debut || r.appareil === idAppareil()) return null;
+  return Date.now() - Date.parse(r.debut) < RESTAURATION_DELAI_MAX_MS ? 'en cours' : 'interrompue';
+}
+function ecranRestaurationActif() {
+  return !!(restaurationLocale && restaurationLocale.etat !== 'differee') || marqueRestaurationOuverteAutre() === 'en cours';
+}
+function demarrerRestaurationLocale() {
+  const s = window.OvilogSync;
+  if (!s || !s.getState().loggedIn) return false;   // appareil sans compte : rien à envoyer, rien à attendre
+  const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  DB.restauration = { id, debut: new Date().toISOString(), fin: null, appareil: idAppareil() };
+  const av = typeof s.avancementEnvoi === 'function' ? s.avancementEnvoi() : { prevues: 0, envoyees: 0 };
+  restaurationLocale = { id, etat: (navigator.onLine === false) ? 'differee' : 'envoi', debut: Date.now(), base: av };
+  try { localStorage.setItem(CLE_RESTAURATION_LOCALE, JSON.stringify({ id })); } catch (e) { /* ignoré */ }
+  suivreRestauration();
+  return true;
+}
+// Suivi : ferme la marque quand tout est envoyé, puis rend les chiffres ; hors réseau, chiffres de l'appareil et nouvel essai plus tard
+function suivreRestauration() {
+  if (minuteurRestauration) return;
+  minuteurRestauration = setInterval(() => {
+    const s = window.OvilogSync, fini = !!(s && typeof s.envoiTermine === 'function' && s.envoiTermine());
+    if (restaurationLocale) {
+      const R = restaurationLocale;
+      // hors réseau, ou envoi qui n'aboutit pas en 1 min : les chiffres de l'appareil (justes) sont montrés, la marque se fermera plus tard
+      if (R.etat === 'envoi' && !fini && (navigator.onLine === false || Date.now() - R.debut > 60000)) { R.etat = 'differee'; if (currentView === 'restauration') render(vueApresRestauration || 'home'); return; }
+      if (fini && navigator.onLine !== false) {
+        if (DB.restauration && DB.restauration.id === R.id && !DB.restauration.fin) { DB.restauration = Object.assign({}, DB.restauration, { fin: new Date().toISOString() }); saveData(DB); return; }
+        restaurationLocale = null;
+        try { localStorage.removeItem(CLE_RESTAURATION_LOCALE); } catch (e) { /* ignoré */ }
+        if (currentView === 'restauration') render(vueApresRestauration || 'home');
+        else if (currentView === 'home') render('home');
+      } else if (currentView === 'restauration') majAvancementRestauration();
+      return;
+    }
+    if (marqueRestaurationOuverteAutre() !== 'en cours') {
+      clearInterval(minuteurRestauration); minuteurRestauration = null;
+      if (currentView === 'restauration') render(vueApresRestauration || 'home');
+    }
+  }, 500);
+}
+function majAvancementRestauration() {
+  const el = document.getElementById('restauration-avancement');
+  if (!el || !restaurationLocale || !window.OvilogSync || typeof window.OvilogSync.avancementEnvoi !== 'function') return;
+  const a = window.OvilogSync.avancementEnvoi(), b = restaurationLocale.base || { prevues: 0, envoyees: 0 };
+  const prevues = a.prevues - b.prevues, envoyees = Math.min(a.envoyees - b.envoyees, prevues);
+  el.textContent = prevues > 0 ? envoyees + ' fiches envoyées sur ' + prevues : 'Préparation de l\'envoi…';
+}
+function renderRestauration() {
+  pageTitle.textContent = 'Restauration en cours';
+  const locale = !!restaurationLocale;
+  app.innerHTML = `<div class="card" id="ecran-restauration" style="max-width:460px;margin:60px auto;text-align:center;">
+    <div style="font-size:18px;font-weight:700;margin-bottom:8px;">Restauration en cours…</div>
+    <p style="font-size:14px;color:var(--ch-texte2);margin:0 0 10px;">${locale
+      ? 'Envoi de la sauvegarde aux autres appareils du compte. Les chiffres s\'afficheront dès que tout sera enregistré.'
+      : 'Restauration en cours sur un autre appareil du compte. Les chiffres s\'afficheront dès que tout sera reçu.'}</p>
+    ${locale ? '<p class="reg-sous" id="restauration-avancement" style="margin:0;">Préparation de l\'envoi…</p>' : ''}
+  </div>`;
+  majAvancementRestauration();
+  suivreRestauration();
+}
+// Accueil : restauration pas encore envoyée (hors réseau) ou interrompue sur un autre appareil
+function poserBandeauRestauration() {
+  let t = null;
+  if (restaurationLocale && restaurationLocale.etat === 'differee') { t = 'Restauration pas encore envoyée aux autres appareils : elle partira au retour de la connexion.'; suivreRestauration(); }
+  else if (marqueRestaurationOuverteAutre() === 'interrompue') t = 'Restauration interrompue sur un autre appareil : vérifiez vos chiffres.';
+  if (!t) return;
+  app.insertAdjacentHTML('afterbegin', `<div class="msg-charte alerte" id="bandeau-restauration"><span>${t}</span></div>`);
+}
 function render(view, sheepId) {
   rendusEcran++;
+  if (view !== 'restauration' && !VUES_PORTE_AUTH.has(view) && ecranRestaurationActif()) { vueApresRestauration = view; view = 'restauration'; }
   champsSaisieTouches.clear();
   majMenuChantierEde();   // nouvel écran : aucune saisie commencée
   // PC : la page « Mouvements d'animaux » remplace l'écran de choix de catégorie, la saisie collective et l'écran Gérer / annuler
@@ -8858,7 +8939,7 @@ function render(view, sheepId) {
   // traitement pour "Première configuration" (chantier "Paramétrage de la
   // date de début de campagne") : validation obligatoire avant d'accéder
   // au reste de l'appli, jamais de menu ni de retour possible non plus.
-  const isAuthGate = (view === 'boot' || view === 'auth' || view === 'premiere-configuration' || view === 'attente-compte' || view === 'verifier-email');
+  const isAuthGate = VUES_PORTE_AUTH.has(view) || view === 'restauration';
   const headerEl = document.querySelector('header');
   if (headerEl) headerEl.classList.toggle('hidden', isAuthGate);
   document.body.classList.toggle('porte-auth', isAuthGate);   // PC : pas de menu latéral non plus avant la connexion et la première configuration (audit charte U)
@@ -8869,7 +8950,8 @@ function render(view, sheepId) {
   if (farmCampagne) farmCampagne.textContent = DB.campagneDebut ? ('Campagne ' + (DB.campagneDebut + 1)) : '';
 
   try {
-    if (view === 'home') renderHome();
+    if (view === 'restauration') renderRestauration();
+    else if (view === 'home') { renderHome(); poserBandeauRestauration(); }
     else if (view === 'list') renderList();
     else if (view === 'detail') renderDetail(currentSheepId);
     else if (view === 'add-sheep') renderAddSheep();
@@ -38270,6 +38352,8 @@ function renderParametresSauvegarde(content) {
         DB = migrateData(parsed);
         formatRestaurationJamaisAbaisse(DB, [formatAvant, formatServeur]);
         if (window.OvilogSync && typeof window.OvilogSync.autoriserVidageListes === 'function') window.OvilogSync.autoriserVidageListes();
+        delete DB.restauration;   // une marque venue de la sauvegarde ne vaut rien ici
+        demarrerRestaurationLocale();   // compte connecté : marque « restauration en cours », écran sans chiffres jusqu'à la fin de l'envoi
         saveData(DB);
         alert('Import réussi.\n\nVos données précédentes (' + backupResume + ') ont été sauvegardées avant d\'être remplacées : '
           + (exportVisible
@@ -40704,7 +40788,7 @@ const META_FIELDS = ['rangementVersionsDate', 'libellesAnomaliesControle', 'expl
   // les appareils n'ont pas mis à jour. À retirer d'ici dans un chantier
   // séparé, une fois la migration confirmée sans risque sur la durée.
   'registre', 'traitementsCollectifs', 'mouvementsCollectifs', 'penalitesBacterio',
-  'listeSerie', 'listeSerieVerif', 'resumeControleLaitier', 'cahierControleLaitier', 'lactationModele',
+  'listeSerie', 'listeSerieVerif', 'restauration', 'resumeControleLaitier', 'cahierControleLaitier', 'lactationModele',
   'reproGestationMin', 'reproGestationMax', 'reproRetourMin', 'reproRetourMax',
   // Chantier de tri : seuil du filtre « Critères IA » + marqueur de version du format des lots (garde-fou « Mettre à jour l'application »)
   'reproSeuilMiseBasMois', 'schemaLots',
@@ -41084,7 +41168,7 @@ function opsFicheVersionnee(colName, colRef, rec, old, ops) {
 function buildAnimalCollectionOps(colName, records, ops) {
   // PORTE D'ÉCRITURE : tant que l'état SERVEUR de cette collection n'est pas connu, lastSynced ne prouve rien (vide = « tout est nouveau ») -- on
   // n'écrit RIEN. Les saisies restent en local ; elles partent dès la lecture du compte (voir reprendreEcrituresRetenues).
-  if (!sync.connu.has(colName)) { sync.ecrituresRetenues = true; return; }
+  if (!sync.connu.has(colName)) { sync.ecrituresRetenues = true; sync.retenuPassage = true; return; }
   // Registre : tant que la migration vers la collection dédiée n'est pas terminée, c'est ELLE qui crée les documents (avec sa sauvegarde préalable) ; la synchro
   // normale ne doit pas les créer avant elle, sans sauvegarde.
   if (colName === 'registre' && DB.registreCollectionMigree20260930 !== true) { sync.ecrituresRetenues = true; return; }
@@ -41093,7 +41177,7 @@ function buildAnimalCollectionOps(colName, records, ops) {
   // sinon ses listes vides partaient comme des suppressions (perte du 11/12) ; l'envoi reprend dès qu'elles sont appliquées (reprendreListesRetenues)
   if (colName === 'listesCompte' && listesCompteActives(sync.lastSynced.meta) && !sync.v2.listesAppliquees) { sync.v2.listesRetenues = true; return; }
   if (colName === 'listesCompte' && !listesCompteActives(sync.lastSynced.meta)) return;      // listes du compte pas encore rangées : elles partent avec meta, comme avant (MÊME règle que buildMetaOp : jamais exclues des deux)
-  if (estVersionnee(colName) && (sync.v2.passageEnCours || !sync.v2.charge[colName])) { sync.ecrituresRetenues = true; sync.v2.retenue = true; return; }
+  if (estVersionnee(colName) && (sync.v2.passageEnCours || !sync.v2.charge[colName])) { sync.ecrituresRetenues = true; sync.v2.retenue = true; sync.retenuPassage = true; return; }
   const colRef = collection(fbDb, 'users', sync.uid, colName);
   const lastMap = sync.lastSynced[colName];
   const seenIds = new Set();
@@ -41179,7 +41263,7 @@ function sousEnsembleMetaLocale() {
 }
 function buildMetaOp(data, ops) {
   // Même porte que pour les collections : sans état serveur connu, lastSynced.meta est vide et produirait un `set` complet de valeurs par défaut.
-  if (!sync.connu.has('meta')) { sync.ecrituresRetenues = true; return; }
+  if (!sync.connu.has('meta')) { sync.ecrituresRetenues = true; sync.retenuPassage = true; return; }
   const metaRecord = metaRecordPourCloud(data);
   // Le FORMAT du compte (schemaDonnees, rangementVersionsDate) ne recule JAMAIS : un appareil qui ne le connaît pas (resté éteint depuis avant le
   // rangement) n'envoie jamais une valeur plus ancienne ou vide à la place de celle du serveur
@@ -41205,6 +41289,7 @@ function buildMetaOp(data, ops) {
    entrant peut avoir remplacé cet objet entre-temps (voir startListeners),
    l'écriture doit malgré tout s'appliquer sur l'objet COURANT. */
 function marquerOpAppliquee(op) {
+  opsEnvoyees++;
   // meta : garde les champs du serveur que cette version n'envoie plus (copie meta.registre, temps 1), seuls les champs envoyés sont remplacés
   if (op.colName === 'meta') { sync.lastSynced.meta = Object.assign({}, sync.lastSynced.meta || {}, op.newValue); persisterSyncLastSynced(); if (sync.metaRefuseeTaille) { sync.metaRefuseeTaille = false; if (window.majAlerteTailleMeta) window.majAlerteTailleMeta(); } return; }
   const lastMap = sync.lastSynced[op.colName];
@@ -41491,7 +41576,12 @@ function commitOpsInBatches(ops) {
 }
 if (typeof window !== 'undefined') window.__lotsEnvoi = { decouperLotsEnvoi, ordonnerOpsEnvoi, poidsDonneesEnvoi, LOT_MAX_OPERATIONS, LOT_MAX_OCTETS, LOT_MAX_HEURES_SERVEUR };
 
+let envoisEnCours = 0, opsPrevues = 0, opsEnvoyees = 0;
 async function syncAllToCloud(data) {
+  envoisEnCours++;
+  try { await syncAllToCloudCorps(data); } finally { envoisEnCours--; }
+}
+async function syncAllToCloudCorps(data) {
   if (!ecritureCloudAutorisee()) return;
   // compte rangé dans un format plus récent que cette appli : rien n'est envoyé (les saisies restent ici), bandeau « Mettre à jour l'application »
   if (donneesVerrouillees()) { window.__syncFormatRecent = true; marquerSynchroEnAttente(true); if (window.updateHeaderSyncBadge) window.updateHeaderSyncBadge(); return; }
@@ -41500,9 +41590,13 @@ async function syncAllToCloud(data) {
   // saisies d'un appareil resté bloqué (hors ligne, ancienne version) : une fiche sortie ne repart jamais « active »
   if (corrigerStatutsSortis(data)) { try { localStorage.setItem(DB_KEY, JSON.stringify(data)); } catch (e) { /* ignoré : la base en mémoire est corrigée */ } }
   const ops = [];
+  sync.retenuPassage = false;   // ce passage a-t-il retenu des écritures (compte pas encore lu) ? (le registre non migré, attendu, n'y compte pas)
   for (const col of DOC_COLLECTIONS) buildAnimalCollectionOps(col, getRecordsArrayForSync(col, data), ops);
   buildMetaOp(data, ops);
   if (!ops.length) { marquerSynchroEnAttente(false); syncRetryAttempt = 0; return; }
+  // restauration d'une sauvegarde : la marque « restauration en cours » part dans le PREMIER lot (les autres appareils masquent les chiffres)
+  if (data.restauration && !data.restauration.fin) { const i = ops.findIndex(o => o.colName === 'meta'); if (i > 0) ops.unshift(ops.splice(i, 1)[0]); }
+  opsPrevues += ops.length;
   const echecsAvant = compteurEchecsSynchro;
   await commitOpsInBatches(ops);
   // "En attente" ne se lève que si CE passage n'a laissé aucun échec
@@ -42749,6 +42843,9 @@ window.OvilogSync = {
   // Format des données connu du SERVEUR (document principal reçu), pour qu'une restauration ne le fasse jamais reculer ici
   formatConnu() { const m = (sync.uid && sync.lastSynced.meta) || {}; return { schemaDonnees: typeof m.schemaDonnees === 'number' ? m.schemaDonnees : null, rangementVersionsDate: m.rangementVersionsDate || null }; },
   // Restauration d'une sauvegarde (geste explicite) : elle peut vider les listes du compte (garde-fou refusVidageListeCompte levé 2 min)
+  // Plus rien à envoyer (aucun envoi en cours, aucune relance, rien de retenu) : la restauration peut se dire terminée
+  envoiTermine() { return !!sync.uid && envoisEnCours === 0 && !window.__syncEnAttente && !syncRetryTimer && !sync.v2.listesRetenues && !sync.retenuPassage; },
+  avancementEnvoi() { return { prevues: opsPrevues, envoyees: opsEnvoyees }; },
   autoriserVidageListes() { sync.v2.vidageVoulu = {}; champsListesCompte().forEach(c => { sync.v2.vidageVoulu[c] = Date.now(); }); },
   // verrou de version du compte connecté : { versionMinimale, connu, duServeur, conversion } (versionMinimale 0 = aucun verrou)
   verrouVersion() {

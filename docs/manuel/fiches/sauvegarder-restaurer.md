@@ -25,5 +25,13 @@ après un gros problème.
    irréversible. »
 4. Ovilog sauvegarde d'abord vos données actuelles (sur le téléphone, Android demande où enregistrer ce fichier).
 5. Message « Import réussi. ».
+6. Écran « Restauration en cours… » : la sauvegarde part aux autres appareils du compte, avec la ligne « … fiches envoyées sur … ».
+   Aucun chiffre n'est montré pendant ce temps. L'Accueil revient tout seul quand tout est enregistré.
+
+Sur vos autres appareils, le même écran s'affiche (« Restauration en cours sur un autre appareil du compte. ») jusqu'à la fin de
+l'envoi. Hors réseau, l'appareil qui restaure montre tout de suite ses chiffres avec la ligne « Restauration pas encore envoyée aux
+autres appareils : elle partira au retour de la connexion. ». Si l'appareil qui restaurait a été éteint en cours de route, les autres
+appareils reprennent l'affichage au bout de 15 minutes avec la ligne « Restauration interrompue sur un autre appareil : vérifiez vos
+chiffres. ».
 
 Sur un appareil neuf, la première configuration propose aussi « Restaurer une sauvegarde ».
