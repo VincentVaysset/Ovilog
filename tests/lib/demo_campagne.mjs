@@ -291,7 +291,9 @@ export function planDemo(base) {
   const anPrec = base.brebis.filter(b => chiffre(b) !== cJeune).reduce((m, b) => Math.max(m, anEntree(b)), 0);
   const cPrec = chiffre(base.brebis.find(b => chiffre(b) !== cJeune && anEntree(b) === anPrec));
   const vieilles = vieillesBrebis(ind);
-  const brebis26 = base.brebis.filter(b => chiffre(b) !== cJeune).concat(vieilles);
+  // antenaises de la campagne 2026 : agnelles passées brebis au changement de campagne du 01/10/2025 (comptées dans le renouvellement)
+  const brebis26 = base.brebis.filter(b => chiffre(b) !== cJeune).map(b => chiffre(b) !== cPrec ? b
+    : Object.assign({}, b, { mouvements: (b.mouvements || []).concat([{ type: 'Entrée', date: '2025-10-01', cause: 'Renouvellement (agnelle devenue brebis)' }]) })).concat(vieilles);
   const V = { reforme: vieilles.slice(0, 7), vides: vieilles.slice(7, 9), mortePleine: vieilles[9] };
   const nMax = (liste, c) => liste.reduce((m, x) => x.eid[10] === c ? Math.max(m, +x.eid.slice(-4)) : m, 0);
   const mereDe = b => b.mereEid || (b.mere ? '2500' + String(b.mere).slice(-11) : '');
@@ -305,6 +307,8 @@ export function planDemo(base) {
   const add = (date, op, args) => ev.push({ date, op, args: args || {} });
   add('2025-05-02', 'reglages', { produits: PRODUITS, acheteurs: ACHETEURS, intervenants: INTERVENANTS, causes: CAUSES_ADULTES, causesAgneaux: CAUSES_AGNEAUX });
   ev.push(...p26.evenements);
+  // relevés du tank et prélèvements de la campagne 2026 enregistrés AVANT le changement de campagne (la Synthèse figée en tient compte)
+  add('2026-09-30', 'tank', { releves: p26.tank, prelevements: p26.prelevements });
   add('2026-09-30', 'controleSynthese', {});
   add('2026-10-01', 'bascule', { debut: '2026-10-01', fin: '2027-09-30' });
   add('2026-10-02', 'numerosTravail', { liste: ant27.map(b => ({ eid: b.eid, court: b.numeroCourtTravailSieol || null, long: b.numeroLongTravailSieol || null })) });
@@ -318,7 +322,7 @@ export function planDemo(base) {
     { cle: { brebis: g.RE[0].eid }, date: '2026-11-23', texte: 'Mise bas difficile, aidée.', categorie: null },
     { cle: { belier: base.beliers[0].eid }, date: '2026-10-02', texte: 'Boite de l\'antérieur droit, parage fait.', categorie: null },
     { cle: { agneau: g.lambIA.n }, date: jour(g.lambIA.ne, 3), texte: 'Boiterie, traité.', categorie: null }].concat(gardee ? [{ cle: { agnelle: gardee }, date: '2026-11-20', texte: 'Belle conformation, mère bonne laitière.', categorie: null }] : []) });
-  add(DATE_DEMO, 'tank', { releves: p26.tank.concat(p27.tank), prelevements: p26.prelevements.concat(p27.prelevements) });
+  add(DATE_DEMO, 'tank', { releves: p27.tank, prelevements: p27.prelevements });
   ev.sort((a, b) => a.date.localeCompare(b.date));
   return { evenements: ev, brebisDepart: brebis26, groupes: { misesBas26: p26.groupes.misesBas, misesBas27: p27.groupes.misesBas, misesBas: p27.groupes.misesBas, traites26: p26.groupes.traites, traites27: p27.groupes.traites } };
 }
@@ -448,9 +452,10 @@ export function opsDemo() {
         nbAntenaises: null, laitAntenaises: null, nbAdultes: null, laitAdultes: null, laitTroupeau: Math.round(total / avecLait.length) });
       saveData(DB);
     },
-    tank(a) {
-      DB.laitTank = a.releves.map(x => ({ id: nouvelIdFiche(), date: x.date, quantite: x.quantite }));
-      DB.prelevementsQualite = a.prelevements.map(x => Object.assign({ id: nouvelIdFiche() }, x));
+    tank(a) {   // ajoutés aux relevés déjà là (un relevé par date)
+      const dates = new Set(a.releves.map(x => x.date));
+      DB.laitTank = (DB.laitTank || []).filter(x => !dates.has(x.date)).concat(a.releves.map(x => ({ id: nouvelIdFiche(), date: x.date, quantite: x.quantite })));
+      DB.prelevementsQualite = (DB.prelevementsQualite || []).concat(a.prelevements.map(x => Object.assign({ id: nouvelIdFiche() }, x)));
       saveData(DB);
     },
     journal(a) { DB.journal = DB.journal || []; DB.journal.push({ type: a.type, date: jourAujourdhuiISO(), note: a.note }); saveData(DB); },

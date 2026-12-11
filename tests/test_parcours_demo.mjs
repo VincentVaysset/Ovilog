@@ -37,6 +37,8 @@ try {
   // contrôles laitiers de 100 à 2 500 mL, multiples de 20
   if (!process.env.OVILOG_DEMO_JSON) {
     check(demo.campagneDebut === 2026 && demo.resumesCampagne && demo.resumesCampagne[2025], 'démo : campagne 2027 en cours, résumé de la campagne 2026 figé au changement de campagne');
+    const F26 = demo.synthesesCampagne && demo.synthesesCampagne[2025];
+    check(F26 && F26.provisoire === false && !F26.ecarts.length && F26.figeeLe === '2026-10-01', 'démo : Synthèse 2026 figée au changement de campagne, définitive, sans écart');
     const futur = [...new Set((json.match(/"(\d{4}-\d{2}-\d{2})/g) || []).map(x => x.slice(1)).filter(d => d > DATE_DEMO && d !== demo.campagneDateFin))];
     check(!futur.length, 'démo : aucune date dans le futur : ' + futur.slice(0, 5).join(', '));
     check(demo.laitTank.length > 200 && demo.laitTank.every(l => Number.isInteger(l.quantite) && l.quantite > 0), 'démo : relevés du tank quotidiens, en litres entiers');
