@@ -88,6 +88,9 @@ try {
     await h.connecter(mob, email, mdp);
     await h.attendre(mob, n => DB.brebis.length === n && (DB.brebis.reduce((s, b) => s + (b.agnelages || []).length, 0) > 0), { label: 'mobile : démo reçue du serveur', arg: demo.brebis.length, timeout: 60000 });
     await mob.page.waitForTimeout(1500);
+    // La migration unique du registre (tâche de fond après la connexion) pose registreCollectionMigree20260930 : attendue sur les DEUX appareils
+    // avant la 1re empreinte, sinon le marqueur, posé pendant une visite, passe pour une donnée modifiée par la visite (échec intermittent).
+    for (const [dev, nom] of [[pc, 'PC'], [mob, 'mobile']]) await h.attendre(dev, () => DB.registreCollectionMigree20260930 === true, { label: nom + ' : migration du registre terminée', timeout: 60000 });
     console.log('   chargée sur le faux serveur : PC (import) et mobile (connexion au même compte)');
 
   }
