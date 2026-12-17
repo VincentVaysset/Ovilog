@@ -1,7 +1,8 @@
 /* Fiches bélier et agnelle MOBILES identiques : le HTML de chaque onglet de chaque cas du jeu synthétique (lib/jeu_fiches_belier_agnelle.mjs ;
    bélier : Ident., Sanitaire, Mouv., Notes ; agnelle : Ident., Généalogie, Sanitaire, Mouv., Notes), en suivi CLS et CLO, est comparé octet pour
    octet à tests/ref/fiches_belier_agnelle_mobile.json.gz (JSON compressé), pris AVANT la refonte PC de ces fiches (seule la fiche PC change).
-   Horloge figée. Régénérer volontairement : OVILOG_MAJ_REF=1 node test_fiches_belier_agnelle_mobile_ref.mjs */
+   Horloge figée. Référence régénérée volontairement le 17/12/2026 : seul le commentaire d'un soin (onglet Sanitaire) passe en encadré jaune.
+   Régénérer volontairement : OVILOG_MAJ_REF=1 node test_fiches_belier_agnelle_mobile_ref.mjs */
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { gzipSync, gunzipSync } from 'zlib';

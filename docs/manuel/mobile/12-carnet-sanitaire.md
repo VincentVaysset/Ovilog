@@ -14,6 +14,8 @@ Onglets : « Nouveau soin », « Soins réalisés », « Sous délai », « Prod
 
 - Tous les soins, du plus récent au plus ancien, avec filtres (n°, période, type, produit, catégorie).
 - « Modifier » et « Suppr. » sur chaque soin ; un bandeau « Annuler » suit chaque geste.
+- Le « Commentaire » du soin (ex. piqué le matin ou le soir) s'affiche en entier sous le soin, dans un encadré jaune ; aussi
+  dans l'onglet « Sanitaire » des fiches.
 - « Export Excel » et « Export PDF » suivent les filtres.
 
 ## Sous délai et produits

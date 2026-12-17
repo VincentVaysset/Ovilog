@@ -44,7 +44,7 @@ const ouvrir = async (pc) => {
 const pc = await ouvrir(true), mob = await ouvrir(false);
 const fiche = (p, id, onglet) => p.evaluate(([id, onglet]) => { detailOrigin = 'list'; previousDetailId = null; navFicheBrebis = null; ficheBrebisTabSheepId = id; ficheBrebisPcSheepId = null; ficheBrebisTab = onglet || 'ensemble'; render('detail', id); }, [id, onglet]);
 const texte = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, sel);
-const lignes = (p, sel) => p.evaluate(sel => [...document.querySelectorAll(sel + ' tbody tr')].map(tr => [...tr.cells].map(c => c.innerText.replace(/\s+/g, ' ').trim())), sel);
+const lignes = (p, sel) => p.evaluate(sel => [...document.querySelectorAll(sel + ' tbody tr:not(.soin-com-ligne)')].map(tr => [...tr.cells].map(c => c.innerText.replace(/\s+/g, ' ').trim())), sel);
 const tuiles = (p, sel) => p.evaluate(sel => [...document.querySelectorAll(sel + ' .tuile-pc')].map(t => [t.querySelector('.brd-kpi-l').textContent.trim(), t.querySelector('.brd-kpi-v').textContent.trim()]), sel || '.fbp-tuiles');
 const ONGLETS = ['ensemble', 'repro', 'ctrl', 'sanit', 'mouv', 'carriere'];
 

@@ -3,6 +3,7 @@
    vide définitive, adoption reçue, achetée sans rien, sortie, mère), en suivi CLS, CLO et sans suivi, est comparé octet pour octet à
    tests/ref/fiche_brebis_mobile.json.gz (JSON compressé), pris AVANT la refonte PC de la fiche (seule la fiche PC change). Horloge figée.
    Référence régénérée volontairement lors du chantier « Vendu / Mort » : seule la ligne « Statut actuel » de la brebis sortie change (« vendue » → « Vendu »).
+   Référence régénérée volontairement le 17/12/2026 : seul le commentaire d'un soin (onglet Sanitaire) passe en encadré jaune.
    Régénérer volontairement : OVILOG_MAJ_REF=1 node test_fiche_brebis_mobile_ref.mjs */
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, existsSync } from 'fs';

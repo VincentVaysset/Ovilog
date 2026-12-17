@@ -39,7 +39,7 @@ const jeu = async (p, suivi) => { await p.evaluate(jeuFicheBrebis, suivi === und
 const belier = (p, id, onglet) => p.evaluate(([id, o]) => { belierDetailOrigin = 'beliers'; navFicheBelier = null; currentBelierId = id; ficheBelierTabId = id; ficheBelierTab = o || 'ensemble'; render('belier-detail'); }, [id, onglet]);
 const agnelle = (p, id, onglet) => p.evaluate(([id, o]) => { agnelleDetailOrigin = 'agnelles-inventaire'; navFicheAgnelle = null; currentAgnelleId = id; ficheAgnelleTabId = id; ficheAgnelleTab = o || 'ensemble'; render('agnelle-detail'); }, [id, onglet]);
 const texte = (p, sel) => p.evaluate(sel => { const e = document.querySelector(sel); return e ? e.innerText.replace(/\s+/g, ' ').trim() : null; }, sel);
-const lignes = (p, sel) => p.evaluate(sel => [...document.querySelectorAll(sel + ' tbody tr')].map(tr => [...tr.cells].map(c => c.innerText.replace(/\s+/g, ' ').trim())), sel);
+const lignes = (p, sel) => p.evaluate(sel => [...document.querySelectorAll(sel + ' tbody tr:not(.soin-com-ligne)')].map(tr => [...tr.cells].map(c => c.innerText.replace(/\s+/g, ' ').trim())), sel);
 const tuiles = p => p.evaluate(() => [...document.querySelectorAll('.fbp-tuiles .tuile-pc')].map(t => [t.querySelector('.brd-kpi-l').textContent.trim(), t.querySelector('.brd-kpi-v').textContent.trim()]));
 const vue = () => pc.evaluate(() => currentView);
 
