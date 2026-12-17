@@ -31,7 +31,8 @@ await page.evaluate(() => {
     'Bravoxin 10': { posologie: '2 cc', delaiAttente: 0, delaiLait: 0, delaiViande: 0, surOrdonnance: false, reserveVeterinaire: false },
     Cefalex: { posologie: '5 cc', delaiAttente: 4 }                                                          // ancienne valeur : à confirmer
   };
-  DB.ordonnances = [{ id: 'o1', numero: 'ORD-2026-1', date: '2026-09-15', veterinaire: 'Dr Martin', produits: [{ nom: 'Finadyne' }] }];
+  // deux ordonnances contiennent Finadyne : aucune présélection (test_ordonnance_soin), l'alerte « n° non renseigné » reste vérifiée ici
+  DB.ordonnances = [{ id: 'o1', numero: 'ORD-2026-1', date: '2026-09-15', veterinaire: 'Dr Martin', produits: [{ nom: 'Finadyne' }] }, { id: 'o2', numero: 'ORD-2026-2', date: '2026-09-01', veterinaire: 'Dr Martin', produits: [{ nom: 'Finadyne' }] }];
   DB.intervenants = ['Éleveur', 'Marie'];
   const b = [];
   for (let i = 1; i <= 3; i++) b.push(fiche(eid(3, i)));                                  // 3 brebis de 2023

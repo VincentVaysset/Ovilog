@@ -26137,6 +26137,7 @@ function carnetEtatPourEdition(eid, idx, retour, collectif) {
     dose: s.quantiteCc !== undefined && s.quantiteCc !== null ? String(s.quantiteCc) : (s.dose || ''), voie: s.voie || '',
     motif: s.motif || '', lot: s.lot || '', peremption: s.peremption || '', ordonnance: s.numeroOrdonnance || '',
     prescripteur: s.veterinairePrescripteur || '', faitPar: s.intervenant || 'Éleveur', veterinaireResponsable: s.veterinaireResponsable || '',
+    ordonnanceManuelle: true,   // soin enregistré : son ordonnance (ou son absence) n'est jamais remplacée par une présélection
     delaiViande: jours(s.delaiViandeLegalJours), delaiLait: jours(s.delaiLaitLegalJours), commentaire: s.commentaire || '',
     selection: new Set([eid]), erreurs: [],
     filtres: filtresCarnetVides()
@@ -26514,10 +26515,68 @@ function renderCarnetSanitaire() {
   else if (E.ecran === 1) ecranCarnetSoin(); else ecranCarnetAnimaux();
 }
 
+/* N° d'ordonnance d'un soin (Carnet sanitaire, mobile et PC) : les ordonnances qui contiennent le produit du soin passent en tête
+   (« Contiennent ce produit »), les autres restent dessous ; chaque choix = n° · date · produits (abrégés) ; une seule ordonnance contient
+   le produit = présélectionnée (état d'écran, modifiable), jamais par-dessus un choix fait à la main ni en modification d'un soin ;
+   ligne grise « Contient : … » (tous les produits, quantités) sous la case. Lecture seule des ordonnances. Contrôle : test_ordonnance_soin. */
+function ordonnanceContientProduit(o, produit) {
+  if (!o || !produit) return false;
+  const cible = normaliserPourComparaison(produit);
+  return (o.produits || []).some(p => p && p.nom && normaliserPourComparaison(p.nom) === cible);
+}
+function produitsOrdonnanceEnTete(o, produit) {
+  const ps = (o.produits || []).filter(p => p && p.nom);
+  return ps.filter(p => ordonnanceContientProduit({ produits: [p] }, produit)).concat(ps.filter(p => !ordonnanceContientProduit({ produits: [p] }, produit)));
+}
+function optionsOrdonnancesSoin(produit) {
+  const toutes = (DB.ordonnances || []).filter(o => o && o.numero).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const avec = produit ? toutes.filter(o => ordonnanceContientProduit(o, produit)) : [];
+  return { avec, autres: toutes.filter(o => !avec.includes(o)) };
+}
+// Texte d'un choix de la liste : « ORD-14 · 05/11/2026 · Péni DHS, Produit D +2 » (produit du soin en premier, 2 noms au plus, nom long raccourci)
+function libelleOptionOrdonnance(o, produit) {
+  const ps = produitsOrdonnanceEnTete(o, produit).map(p => { const n = String(p.nom).trim(); return n.length > 18 ? n.slice(0, 17) + '…' : n; });
+  const prods = ps.length ? ps.slice(0, 2).join(', ') + (ps.length > 2 ? ' +' + (ps.length - 2) : '') : 'produits non renseignés';
+  return [o.numero, o.date ? formatDateFr(o.date) : '', prods].filter(Boolean).join(' · ');
+}
+// Ligne grise sous la case : tous les produits de l'ordonnance choisie, avec leur quantité, en entier (texte brut, échappé par l'appelant)
+function ligneProduitsOrdonnance(o, produit) {
+  if (!o) return '';
+  const ps = produitsOrdonnanceEnTete(o, produit).map(p => String(p.nom).trim() + (p.quantite !== undefined && p.quantite !== null && String(p.quantite).trim() !== '' ? ' (' + String(p.quantite).trim() + ')' : ''));
+  return 'Contient : ' + (ps.length ? ps.join(' · ') : 'produits non renseignés');
+}
+// Présélection : seule ordonnance contenant le produit, si rien n'a été choisi à la main ; refaite (ou retirée) quand le produit change ;
+// le vétérinaire qu'elle a rempli part avec elle. E.ordonnanceManuelle : choix à la main (« — » compris) ou soin en modification.
+function appliquerOrdonnanceAuto(E) {
+  if (E.ordonnanceManuelle) return;
+  if (E.ordonnance && !E.ordonnanceAuto) return;
+  const { avec } = optionsOrdonnancesSoin(E.produit);
+  const cible = avec.length === 1 ? avec[0] : null;
+  if ((cible ? cible.numero : '') === (E.ordonnance || '')) return;
+  if (E.ordonnanceAuto && E.prescripteurAuto) { E.prescripteur = ''; E.prescripteurAuto = false; }
+  E.ordonnance = cible ? cible.numero : '';
+  E.ordonnanceAuto = !!cible;
+  if (cible && cible.veterinaire && !E.prescripteur) { E.prescripteur = cible.veterinaire; E.prescripteurAuto = true; }
+}
+function selectOrdonnancesSoinHtml(E) {
+  const { avec, autres } = optionsOrdonnancesSoin(E.produit);
+  const opt = o => `<option value="${echapperHtml(o.numero)}"${o.numero === E.ordonnance ? ' selected' : ''}>${echapperHtml(libelleOptionOrdonnance(o, E.produit))}</option>`;
+  // une ordonnance choisie qui n'existe plus (supprimée) reste affichée telle qu'enregistrée, jamais retirée en silence
+  const orpheline = E.ordonnance && !avec.concat(autres).some(o => o.numero === E.ordonnance) ? `<option value="${echapperHtml(E.ordonnance)}" selected>${echapperHtml(E.ordonnance)}</option>` : '';
+  const groupes = avec.length ? `<optgroup label="Contiennent ce produit">${avec.map(opt).join('')}</optgroup>${autres.length ? `<optgroup label="Autres ordonnances">${autres.map(opt).join('')}</optgroup>` : ''}` : autres.map(opt).join('');
+  return `<select id="cs-ordonnance"><option value="">—</option>${orpheline}${groupes}</select>`;
+}
+function infoOrdonnanceSoinHtml(E) {
+  const o = E.ordonnance ? (DB.ordonnances || []).find(x => x.numero === E.ordonnance) : null;
+  const lignes = [];
+  if (o) lignes.push(`<span class="cs-ord-contient">${echapperHtml(ligneProduitsOrdonnance(o, E.produit))}</span>`);
+  if (o && E.ordonnanceAuto) lignes.push(`<span>Proposée : seule ordonnance qui contient ${echapperHtml(E.produit)}. Modifiable.</span>`);
+  return lignes.join('');
+}
 function ecranCarnetSoin() {
   const E = carnetSanitaireEtat, cont = document.getElementById('cs-ecran');
+  appliquerOrdonnanceAuto(E);
   const opt = (v, lib, sel) => `<option value="${echapperHtml(v)}"${sel === v ? ' selected' : ''}>${echapperHtml(lib === undefined ? v : lib)}</option>`;
-  const ordonnances = (DB.ordonnances || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const cleProd = carnetCleProduits(E.type, E.categorie);
   const produits = produitsDuTypeCategorie(E.type, E.categorie);
   const intervenants = Array.from(new Set(['Éleveur'].concat(DB.intervenants || [])));
@@ -26546,7 +26605,7 @@ function ecranCarnetSoin() {
       </div>
       <p class="pc-sec">Prescription</p>
       <div class="pc-fg">
-        <div><label>N° ordonnance <span class="pc-req" id="cs-ord-etoile"></span><span class="pc-opt" id="cs-ord-fac"> (facultatif)</span></label><select id="cs-ordonnance"><option value="">—</option>${ordonnances.map(o => opt(o.numero, o.numero + (o.date ? ' · ' + formatDateFr(o.date) : ''), E.ordonnance)).join('')}</select></div>
+        <div><label>N° ordonnance <span class="pc-req" id="cs-ord-etoile"></span><span class="pc-opt" id="cs-ord-fac"> (facultatif)</span></label>${selectOrdonnancesSoinHtml(E)}<div class="brd-note cs-ord-info" id="cs-ord-info" style="margin:6px 0 0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere;">${infoOrdonnanceSoinHtml(E)}</div></div>
         <div><label>Vétérinaire prescripteur <span class="pc-opt">(facultatif)</span></label><input type="text" id="cs-prescripteur" value="${E.prescripteur}" placeholder="Nom du vétérinaire"></div>
         <div><label>Fait par <span class="pc-req">*</span></label><input type="text" id="cs-faitpar" list="cs-faitpar-liste" value="${echapperHtml(E.faitPar)}" autocomplete="off"><datalist id="cs-faitpar-liste">${intervenants.map(n => `<option value="${echapperHtml(n)}">`).join('')}</datalist></div>
       </div>
@@ -26597,7 +26656,7 @@ function ecranCarnetSoin() {
     if (fiche && !fiche.complete) al.push(['warn', fiche.aConfirmer ? 'Ancienne valeur à confirmer : ouvrez « Produits et délais » pour confirmer ou corriger cette fiche. Les délais de ce soin sont à saisir ici.' : 'Fiche produit incomplète : les délais de ce soin sont à saisir ici ; complétez la fiche dans « Produits et délais ».']);
     if (fiche && fiche.complete && ((entierTexteOuNull(E.delaiLait) !== null && entierTexteOuNull(E.delaiLait) !== fiche.delaiLait) || (entierTexteOuNull(E.delaiViande) !== null && entierTexteOuNull(E.delaiViande) !== fiche.delaiViande))) al.push(['info', 'Délais différents de la fiche produit : seul ce soin est concerné, la fiche n\'est pas modifiée.']);
     if (fiche && fiche.surOrdonnance && !E.ordonnance) al.push(['warn', 'Produit sur ordonnance : n° d\'ordonnance non renseigné. Le soin s\'enregistre quand même ; vous pourrez compléter le n° plus tard (Modifier le soin).']);
-    if (fiche && E.ordonnance) { const o = (DB.ordonnances || []).find(x => x.numero === E.ordonnance); if (o && !(o.produits || []).some(p => p.nom === E.produit)) al.push(['warn', 'Ce produit n\'est pas listé sur l\'ordonnance ' + E.ordonnance + ' (information, rien n\'est bloqué).']); }
+    if (fiche && E.ordonnance) { const o = (DB.ordonnances || []).find(x => x.numero === E.ordonnance); if (o && !ordonnanceContientProduit(o, E.produit)) al.push(['warn', 'Ce produit n\'est pas listé sur l\'ordonnance ' + E.ordonnance + ' (information, rien n\'est bloqué).']); }
     if (bio && ap.min48AConfirmer) al.push(['warn', 'Minimum 48 h bio à confirmer pour ' + (fiche ? 'ce produit' : 'ce soin') + ' : le délai légal est 0, aucun minimum n\'est appliqué tant que l\'option n\'est pas confirmée dans « Produits et délais ». Seul ce soin est concerné ; il garde ce calcul.']);
     $('cs-alertes').innerHTML = `<p class="brd-ttl">Alertes liées</p>` + (al.length ? al.map(([t, m]) => `<div class="brd-alert ${t === 'warn' ? 'warn' : 'info'}" style="margin-top:8px;">${m}</div>`).join('') : '<p class="brd-note" style="margin:0;">Aucune alerte pour ce soin.</p>');
     $('cs-ord-etoile').textContent = '';   // n° d'ordonnance toujours facultatif à la saisie
@@ -26609,10 +26668,13 @@ function ecranCarnetSoin() {
   lier('cs-voie', 'voie', 'change');
   $('cs-ordonnance').addEventListener('change', e => {
     E.ordonnance = e.target.value;
+    E.ordonnanceManuelle = true; E.ordonnanceAuto = false;   // choix à la main (« — » compris) : jamais remplacé par une présélection
     const o = (DB.ordonnances || []).find(x => x.numero === E.ordonnance);
     if (o && o.veterinaire && !E.prescripteur) { E.prescripteur = o.veterinaire; $('cs-prescripteur').value = o.veterinaire; }
+    $('cs-ord-info').innerHTML = infoOrdonnanceSoinHtml(E);
     colonneDroite();
   });
+  $('cs-prescripteur').addEventListener('input', () => { E.prescripteurAuto = false; });   // vétérinaire tapé : ne part plus avec la présélection
   document.querySelectorAll('.cs-type').forEach(b => { b.onclick = () => { E.type = b.dataset.val; E.categorie = E.type === 'Traitement' ? 'Antibiotique' : E.type === 'Autre' ? CATEGORIE_SOIN_AUTRE_HISTORIQUE : ''; E.produit = ''; E.delaiViande = ''; E.delaiLait = ''; E.erreurs = []; ecranCarnetSoin(); }; });
   $('cs-categorie').addEventListener('change', e => {
     if (E.type === 'Traitement' && e.target.value === OPTION_AJOUTER) { ouvrirAjoutValeurListe('categoriesTraitements', v => { E.categorie = v; E.produit = ''; E.delaiViande = ''; E.delaiLait = ''; ecranCarnetSoin(); }, () => { e.target.value = E.categorie; }); return; }
