@@ -132,6 +132,7 @@ try {
       const vueAvant = await dev.page.evaluate(() => currentView);
       try {
         const attente = dev.page.waitForEvent('download', { timeout: 15000 });
+        attente.catch(() => {});   // clic en échec : l'attente du fichier ne doit pas faire tomber le test, l'échec est noté comme anomalie ci-dessous
         await dev.page.click('[data-parcours-export="' + i + '"]');
         // plusieurs campagnes avec des relevés du tank : l'appli demande laquelle exporter (la campagne en cours, proposée en premier)
         const choix = await dev.page.waitForSelector('.export-camp-opt', { timeout: 800 }).catch(() => null);
