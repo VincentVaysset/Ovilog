@@ -13,9 +13,10 @@ Où : Mobile et PC
 
 ## PC
 
-1. Ovilog cherche et télécharge seul la nouvelle version au démarrage.
-2. Paramètres › « Synchro et sauvegarde » › « Application » montre l'état ; « Vérifier les mises à jour » relance la recherche.
-3. Quand la version est prête : « Redémarrer et installer ».
+1. À l'ouverture, si une version plus récente existe : « Nouvelle version disponible », avec « Plus tard » ou « Télécharger ».
+   Rien n'est téléchargé sans votre clic. « Plus tard » : la fenêtre ne revient pas pour cette version.
+   À la main : Paramètres › « Synchro et sauvegarde » › « Application » › « Vérifier les mises à jour », puis « Télécharger ».
+2. Quand la version est prête : « Redémarrer et installer ». Rien ne s'installe sans ce clic, pas même à la fermeture d'Ovilog.
 
 ## « Mise à jour obligatoire »
 

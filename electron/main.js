@@ -116,6 +116,13 @@ app.whenReady().then(() => {
   ipcMain.handle('ovilog-get-update-status', () => {
     return autoUpdater ? dernierStatutMiseAJour : { status: 'unavailable' };
   });
+  // Téléchargement de la version trouvée, seulement sur le clic « Télécharger » de l'éleveur (autoDownload = false, voir plus bas).
+  ipcMain.handle('ovilog-download-update', async () => {
+    if (!autoUpdater) return { status: 'unavailable' };
+    try { await autoUpdater.downloadUpdate(); }
+    catch (err) { envoyerStatutMiseAJour({ status: 'error', message: (err && err.message) || 'Erreur inconnue' }); }
+    return dernierStatutMiseAJour;
+  });
   ipcMain.handle('ovilog-install-update', () => {
     if (autoUpdater) autoUpdater.quitAndInstall();
   });
@@ -142,6 +149,12 @@ app.whenReady().then(() => {
     // GitHub (case "pre-release" décochée, "Set as the latest release" cochée). electron-updater ne doit donc proposer QUE les versions non pre-release.
     autoUpdater.allowPrerelease = false;
 
+    // Mise à jour en UN CLIC, comme sur Android (décision du propriétaire, 18/12) : rien ne se télécharge sans « Télécharger » (fenêtre
+    // « Nouvelle version disponible » ou Paramètres), rien ne s'installe sans « Redémarrer et installer », pas même à la fermeture.
+    // Contrôle : test_maj_pc_un_clic (échoue si l'une de ces deux valeurs repasse à vrai).
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = false;
+
     // Relaie chaque étape du cycle de vie vers l'écran Paramètres (voir
     // envoyerStatutMiseAJour/preload.js), que la vérification vienne de
     // l'appel silencieux au démarrage ci-dessous ou d'un clic manuel sur
@@ -149,8 +162,8 @@ app.whenReady().then(() => {
     // déclencheurs, jamais dupliqué (chantier "Correction bouton grisé sur
     // PC"). Le téléchargement automatique en tâche de fond n'est pas
     // modifié : ces écouteurs ne font qu'observer, jamais déclencher quoi
-    // que ce soit eux-mêmes (autoDownload reste à sa valeur par défaut,
-    // true).
+    // que ce soit eux-mêmes (le téléchargement ne part que sur
+    // « Télécharger », voir ovilog-download-update).
     autoUpdater.on('checking-for-update', () => envoyerStatutMiseAJour({ status: 'checking' }));
     autoUpdater.on('update-available', (info) => envoyerStatutMiseAJour({ status: 'available', version: info.version }));
     autoUpdater.on('update-not-available', () => envoyerStatutMiseAJour({ status: 'not-available' }));
@@ -175,11 +188,10 @@ app.whenReady().then(() => {
     // Vérification silencieuse une seule fois, ici, au démarrage -- comme
     // verifierMiseAJourAuDemarrage() côté Android (voir www/index.html) :
     // jamais d'erreur visible pour un simple défaut réseau ou l'absence de
-    // release plus récente. En cas de mise à jour trouvée, electron-updater
-    // la télécharge en tâche de fond, affiche sa propre notification
-    // système, puis l'installe par-dessus l'existant au prochain
-    // redémarrage de l'appli -- aucun code d'interface supplémentaire
-    // nécessaire ici (contrairement à Android, où le téléchargement doit
+    // release plus récente. En cas de mise à jour trouvée, la page affiche
+    // « Nouvelle version disponible » ; le téléchargement ne part que sur
+    // « Télécharger » et l'installation que sur « Redémarrer et installer »
+    // (contrairement à Android, où le téléchargement doit
     // passer par un plugin natif pour contourner l'absence d'en-têtes CORS
     // sur les assets de release -- ce problème ne se pose pas ici, tout se
     // passe côté process principal Node, jamais dans un contexte navigateur).
@@ -188,7 +200,8 @@ app.whenReady().then(() => {
     // 4h a été retiré, sur demande explicite) : la détection doit se faire
     // au redémarrage de l'appli, pas au bout d'un délai arbitraire pendant
     // qu'elle tourne déjà.
-    autoUpdater.checkForUpdatesAndNotify()
+    // Vérification seule (ni téléchargement ni notification Windows) : la page affiche « Nouvelle version disponible » et attend un clic.
+    autoUpdater.checkForUpdates()
       .then(result => {
         // result vaut null quand la vérification tourne déjà (jamais le
         // cas ici, un seul appel par démarrage) -- sinon, contient la

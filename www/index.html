@@ -38605,13 +38605,14 @@ function renderParametresSauvegarde(content) {
       // ici, jamais une supposition sur l'état du téléchargement en fond.
       function afficherStatutDesktop(statut) {
         if (!statut) return;
-        if (statut.status !== 'downloaded') masquerBandeauMaj();
+        if (statut.status !== 'downloaded' && statut.status !== 'available') masquerBandeauMaj();
         if (statut.status === 'checking') {
           statusEl.textContent = 'Vérification en cours...';
         } else if (statut.status === 'not-available') {
           statusEl.textContent = '✅ Vous êtes à jour.';
         } else if (statut.status === 'available') {
-          statusEl.textContent = '🆕 Nouvelle version ' + statut.version + ' trouvée — téléchargement en arrière-plan...';
+          statusEl.textContent = 'Nouvelle version ' + statut.version + ' disponible.';
+          afficherBandeauMaj('Version ' + statut.version + ' disponible', 'Télécharger', () => telechargerMajPc());
         } else if (statut.status === 'downloading') {
           statusEl.textContent = 'Téléchargement en cours' + (statut.percent != null ? ' (' + statut.percent + ' %)' : '...');
         } else if (statut.status === 'downloaded') {
@@ -38624,11 +38625,13 @@ function renderParametresSauvegarde(content) {
         }
       }
 
-      window.electronAPI.onUpdateStatus(afficherStatutDesktop);
+      // UN seul abonné aux étapes de la mise à jour (recevoirStatutMajPc) : Paramètres s'y branche, sans remplacer celui de la fenêtre.
+      ecouteurParametresMajPc = afficherStatutDesktop;
+      if (!apiMajPc()) window.electronAPI.onUpdateStatus(afficherStatutDesktop);
       // Reflète un statut déjà connu (ex: mise à jour trouvée pendant la
       // vérification silencieuse du démarrage, avant même l'ouverture de
       // cet écran) plutôt que de repartir d'un statut vide à chaque fois.
-      try { afficherStatutDesktop(await window.electronAPI.getUpdateStatus()); } catch (e) { /* ignoré */ }
+      try { afficherStatutDesktop(dernierStatutMajPc || await window.electronAPI.getUpdateStatus()); } catch (e) { /* ignoré */ }
 
       btnCheck.onclick = async () => {
         btnCheck.disabled = true;
@@ -40519,6 +40522,82 @@ async function telechargerEtInstallerMiseAJour(release, overlay) {
   }
 }
 
+/* Mise à jour en UN CLIC sur PC (Electron), comme sur Android (décision du propriétaire, 18/12) : main.js ne télécharge rien tout seul
+   (autoDownload = false) et n'installe rien à la fermeture (autoInstallOnAppQuit = false). Version trouvée = fenêtre « Nouvelle version
+   disponible » (Plus tard | Télécharger), « Plus tard » retenu pour CETTE version (une plus récente la refait apparaître) ; téléchargée =
+   « Redémarrer et installer », seul geste qui installe. UN seul abonné aux étapes de la mise à jour (recevoirStatutMajPc), qui sert la
+   fenêtre et Paramètres (ecouteurParametresMajPc). Contrôle : test_maj_pc_un_clic. */
+const CLE_MAJ_PC_REFUSEE = 'ovilog_update_dismissed_pc';
+let dernierStatutMajPc = null;
+let ecouteurParametresMajPc = null;
+function apiMajPc() { const a = window.electronAPI; return a && a.onUpdateStatus && a.downloadUpdate ? a : null; }
+function brancherMisesAJourPc() {
+  const api = apiMajPc();
+  if (!api) return;
+  api.onUpdateStatus(recevoirStatutMajPc);
+  // statut déjà connu (vérification du démarrage terminée avant l'ouverture de la page)
+  if (api.getUpdateStatus) Promise.resolve(api.getUpdateStatus()).then(recevoirStatutMajPc).catch(() => {});
+}
+function recevoirStatutMajPc(statut) {
+  if (!statut || !statut.status) return;
+  dernierStatutMajPc = statut;
+  majFenetreMajPc(statut);
+  if (ecouteurParametresMajPc) { try { ecouteurParametresMajPc(statut); } catch (e) { console.error('Mise à jour PC : affichage de Paramètres', e); } }
+}
+function majPcRefusee(version) { try { return !!version && localStorage.getItem(CLE_MAJ_PC_REFUSEE) === String(version); } catch (e) { return false; } }
+function telechargerMajPc() {
+  const api = apiMajPc();
+  if (!api) return;
+  recevoirStatutMajPc({ status: 'downloading', version: (dernierStatutMajPc || {}).version, percent: null });
+  Promise.resolve(api.downloadUpdate()).catch(() => { /* l'erreur arrive par recevoirStatutMajPc */ });
+}
+function majFenetreMajPc(statut) {
+  const ov = document.getElementById('update-popup-overlay');
+  if (statut.status === 'available') {
+    if (!ov && !majPcRefusee(statut.version)) afficherFenetreMajPc(statut.version);
+    return;
+  }
+  if (!ov || ov.dataset.pc !== '1') return;
+  const st = ov.querySelector('#update-popup-status'), btn = ov.querySelector('#update-popup-install');
+  if (statut.status === 'downloading') { st.textContent = 'Téléchargement en cours' + (statut.percent != null ? ' (' + statut.percent + ' %)' : '…'); btn.disabled = true; }
+  else if (statut.status === 'downloaded') {
+    ov.querySelector('#update-popup-titre').textContent = 'Version ' + (statut.version || '') + ' prête à installer';
+    st.textContent = 'Rien ne s\'installe sans votre accord, pas même à la fermeture d\'Ovilog.';
+    btn.textContent = 'Redémarrer et installer'; btn.disabled = false;
+    btn.onclick = () => { const api = apiMajPc(); if (api && api.installUpdateNow) api.installUpdateNow(); };
+  } else if (statut.status === 'error') { st.textContent = 'Échec : ' + (statut.message || 'erreur inconnue') + '.'; btn.disabled = false; }
+}
+function afficherFenetreMajPc(version) {
+  if (document.getElementById('update-popup-overlay')) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.id = 'update-popup-overlay';
+  overlay.dataset.pc = '1';
+  overlay.innerHTML = `
+    <div class="modal-card">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;">
+        ${iconCircle(ICON_SYNC, 'blue', 'md')}
+        <div>
+          <div style="font-weight:700;font-size:15px;" id="update-popup-titre">Nouvelle version disponible</div>
+          <div style="font-size:12px;color:var(--text-muted);">Ovilog ${echapperHtml(String(version || ''))}</div>
+        </div>
+      </div>
+      <div id="update-popup-status" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Rien n'est téléchargé sans votre clic.</div>
+      <div style="display:flex;gap:10px;">
+        <button type="button" class="btn btn-secondary" id="update-popup-later" style="flex:1;">Plus tard</button>
+        <button type="button" class="btn btn-primary" id="update-popup-install" style="flex:1;">Télécharger</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  overlay.querySelector('#update-popup-later').onclick = () => {
+    const s = dernierStatutMajPc || {};
+    if (s.status === 'available' || !s.status) { try { localStorage.setItem(CLE_MAJ_PC_REFUSEE, String(version || '')); } catch (e) { /* ignoré */ } }
+    overlay.remove();
+  };
+  overlay.querySelector('#update-popup-install').onclick = () => telechargerMajPc();
+}
+
 // Vérification silencieuse au démarrage -- jamais attendue (ne doit jamais
 // retarder l'affichage de l'accueil), jamais de message en cas d'échec
 // réseau, et jamais de re-sollicitation pour une version déjà écartée via
@@ -40558,6 +40637,8 @@ verifierExportInterrompu();
 // silencieuse tant qu'aucune mise à jour n'est trouvée (voir
 // verifierMiseAJourAuDemarrage).
 verifierMiseAJourAuDemarrage();
+// PC : mise à jour en un clic (voir brancherMisesAJourPc).
+brancherMisesAJourPc();
 updateHeaderReaderButton();
 
 /* ---------- Bulle de contact : bouton flottant + panneau « Nouveau message » / « Mes messages » ----------

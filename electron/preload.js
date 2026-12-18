@@ -44,10 +44,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
   version,
   // Déclenche une vérification electron-updater à la demande (voir
-  // ipcMain.handle('ovilog-check-for-updates') dans main.js) -- le
-  // téléchargement automatique en arrière-plan n'est pas changé, ceci
-  // permet juste de relancer une vérification depuis le bouton "Vérifier
-  // les mises à jour" plutôt que d'attendre le prochain démarrage.
+  // ipcMain.handle('ovilog-check-for-updates') dans main.js) -- vérifie
+  // seulement : rien n'est téléchargé sans le clic « Télécharger ».
   checkForUpdates: () => ipcRenderer.invoke('ovilog-check-for-updates'),
   // Dernier statut connu (voir dernierStatutMiseAJour dans main.js) --
   // permet à l'écran Paramètres d'afficher l'état réel même s'il est
@@ -56,6 +54,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Redémarre l'appli pour appliquer une mise à jour déjà téléchargée
   // (autoUpdater.quitAndInstall) -- n'a d'effet que si le statut est
   // déjà 'downloaded'.
+  // Télécharge la version trouvée, seulement sur le clic « Télécharger » (rien ne se télécharge tout seul : autoDownload = false dans main.js).
+  downloadUpdate: () => ipcRenderer.invoke('ovilog-download-update'),
   installUpdateNow: () => ipcRenderer.invoke('ovilog-install-update'),
   // S'abonne aux statuts electron-updater poussés par le process
   // principal (checking/available/not-available/downloading/downloaded/
