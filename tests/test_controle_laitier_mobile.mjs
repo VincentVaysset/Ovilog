@@ -44,7 +44,7 @@ eq(tuiles.map(t => t.slice(0, 3)), [['Brebis contrôlées', '7', 'sur 10 présen
 eq(tuiles.map(t => t[5]), ['vert', 'bleu'], 'couleurs des tuiles');
 check(new Set(tuiles.map(t => t[3])).size === 2 && new Set(tuiles.map(t => t[4])).size === 1, 'deux tuiles côte à côte');
 const moyMob = await mob.evaluate(() => [...document.querySelectorAll('#cl-moyennes .cl-moy')].map(e => e.querySelector('.cl-moy-l').textContent + ' ' + e.querySelector('.cl-moy-v').textContent.replace(/\s+/g, ' ')));
-eq(moyMob, ['C1 1 494', 'C2 1 380', 'C3 1 060'], 'carte Moyenne par contrôle (mL)');
+eq(moyMob, ['C1 1 494 mL', 'C2 1 380 mL', 'C3 1 060 mL'], 'carte Moyenne par contrôle, unité à côté de chaque valeur');
 const norm = s => String(s).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 const kpiPc = Object.fromEntries(ref.map(k => [k[0].toUpperCase(), norm(k[1])]));
 eq([kpiPc['BREBIS CONTRÔLÉES'], kpiPc['DERNIER CONTRÔLE · C3']], ['7', '1 060 mL'], 'chiffres de la page PC');

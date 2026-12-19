@@ -38,7 +38,7 @@ for (const bureau of [true, false]) {
   eq(await page.evaluate(() => document.getElementById('app').textContent.split('1.0.204').length - 1), bureau ? 1 : 0, nom + ' : version affichée UNE seule fois' + (bureau ? '' : ' (mobile de test : version de développement)'));
   if (!bureau) check(await page.evaluate(() => (document.getElementById('app').textContent.match(/Version installée/g) || []).length === 1), 'mobile : « Version installée » une seule fois');
   eq(await page.evaluate(() => [...document.querySelectorAll('#card-mes-donnees .btn')].map(b => b.textContent + (b.classList.contains('btn-primary') ? '*' : ''))), ['Exporter mes données*', 'Importer une sauvegarde'], nom + ' : boutons');
-  check(await page.evaluate(() => document.querySelector('#card-mes-donnees details') && !document.querySelector('#card-mes-donnees details').open && /réimporte-les/.test(document.querySelector('#card-mes-donnees details').textContent)), nom + ' : conseil de réimport derrière « En savoir plus »');
+  check(await page.evaluate(() => document.querySelector('#card-mes-donnees details') && !document.querySelector('#card-mes-donnees details').open && /rien à exporter ni à réimporter/.test(document.querySelector('#card-mes-donnees details').textContent)), nom + ' : texte sur la synchro et l\'import derrière « En savoir plus »');
   eq(await page.evaluate(() => document.getElementById('prm-etat-sauvegarde').textContent.trim()), 'Aucune sauvegarde vérifiée sur cet appareil', nom + ' : avant tout export');
   // ---- maintenance repliée
   check(await page.evaluate(() => { const d = document.getElementById('prm-maintenance'); return !!d && !d.open; }) && !(await visible(page, '#btn-dd-analyser')), nom + ' : Maintenance repliée par défaut');
@@ -55,21 +55,21 @@ for (const bureau of [true, false]) {
   await page.waitForFunction(() => /exportée le|vérifiée le/.test(document.getElementById('prm-etat-sauvegarde').textContent), null, { timeout: 10000 });
   const ligne = await page.evaluate(() => document.getElementById('prm-etat-sauvegarde').textContent.trim());
   check(telechargement && /^troupeau-sauvegarde-\d{4}-\d\d-\d\d\.json$/.test(telechargement.suggestedFilename()), nom + ' : fichier téléchargé : ' + (telechargement && telechargement.suggestedFilename()));
-  check(/^Dernière sauvegarde exportée le \d\d-\d\d-\d{4} \(contrôlée avant téléchargement\)$/.test(ligne), nom + ' : ligne honnête hors Android : ' + ligne);
+  check(/^Dernière sauvegarde exportée le \d\d\/\d\d\/\d{4} \(contrôlée avant téléchargement\)$/.test(ligne), nom + ' : ligne honnête hors Android : ' + ligne);
   check(await page.evaluate(() => JSON.parse(localStorage.getItem('ovilog_derniere_sauvegarde')).mode === 'telechargement'), nom + ' : mémorisée sur l\'appareil');
   // contrôle qui échoue : rien n'est téléchargé, échec affiché
   await page.evaluate(() => { window.__cs = compteursSauvegarde; compteursSauvegarde = (d) => d === DB ? { brebis: 1, beliers: 0, agnelles: 0 } : { brebis: 2, beliers: 0, agnelles: 0 }; });
   let aTelecharge = false; page.once('download', () => { aTelecharge = true; });
   alertes.length = 0; await page.click('#btn-export'); await page.waitForTimeout(500);
   const ligne2 = await page.evaluate(() => document.getElementById('prm-etat-sauvegarde').textContent.replace(/\s+/g, ' ').trim());
-  check(!aTelecharge && /Dernier export échoué le \d\d-\d\d-\d{4} : les compteurs/.test(ligne2) && /Dernière sauvegarde exportée le/.test(ligne2) && /Export non effectué/.test(alertes[0] || ''), nom + ' : contrôle en échec = rien téléchargé, échec affiché clairement (dernière réussite conservée) : ' + ligne2);
+  check(!aTelecharge && /Dernier export échoué le \d\d\/\d\d\/\d{4} : les compteurs/.test(ligne2) && /Dernière sauvegarde exportée le/.test(ligne2) && /Export non effectué/.test(alertes[0] || ''), nom + ' : contrôle en échec = rien téléchargé, échec affiché clairement (dernière réussite conservée) : ' + ligne2);
   await page.evaluate(() => { compteursSauvegarde = window.__cs; });
   await page.click('#btn-export'); await page.waitForFunction(() => !/échoué/.test(document.getElementById('prm-etat-sauvegarde').textContent), null, { timeout: 8000 });
   console.log('OK ' + nom + ' : export contrôlé avant téléchargement, ligne « exportée le … », échec clair sans téléchargement, réussite suivante efface l\'échec.');
   // ---- écran d'arrivée mobile : résumé
   if (!bureau) {
     await page.evaluate(() => { parametresRubrique = null; render('parametres'); });
-    check(/^Dernière sauvegarde exportée le \d\d-\d\d-\d{4}/.test(await page.evaluate(() => document.querySelector('.prm-rub[data-rub="sauvegarde"] .prm-rub-resume').textContent)), 'mobile : résumé de la rubrique Sauvegarde');
+    check(/^Dernière sauvegarde exportée le \d\d\/\d\d\/\d{4}/.test(await page.evaluate(() => document.querySelector('.prm-rub[data-rub="sauvegarde"] .prm-rub-resume').textContent)), 'mobile : résumé de la rubrique Sauvegarde');
   }
   // ---- application : mise à jour (PC)
   if (bureau) {

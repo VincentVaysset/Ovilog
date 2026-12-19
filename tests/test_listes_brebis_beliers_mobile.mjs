@@ -1,6 +1,6 @@
 /* Listes MOBILES Brebis et Béliers (charte) : un champ de scan nu avec icône (texte visible, mêmes ids qu'avant ; Brebis : « Scanner ou saisir un n° », voir test_recherche_brebis), la ligne d'info, UNE carte blanche
-   en lignes compactes (n° vert foncé gras + étiquette SIEOL, âge dessous, pastilles à droite, chevron), du plus âgé au plus jeune, ni filtres ni tuiles ; Béliers : « Actif » vert, autres statuts
-   gris et atténués ; dates courtes avec l'année quand ce n'est pas l'année en cours. Toucher une ligne ou scanner un EID ouvre la fiche. Le PC garde son tableau (en-tête vert charte).
+   en lignes compactes (n° vert foncé gras + étiquette SIEOL, âge dessous, pastilles à droite, chevron), du plus âgé au plus jeune, ni filtres ni tuiles ; Béliers : onglet « Actifs » = béliers
+   actifs seulement, en « Actif » vert (un bélier sorti passe dans l'onglet « Sortis », voir test_listes_sorties) ; dates courtes avec l'année quand ce n'est pas l'année en cours. Toucher une ligne ou scanner un EID ouvre la fiche. Le PC garde son tableau (en-tête vert charte).
    Jeu SYNTHÉTIQUE, aucune écriture, aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
@@ -44,7 +44,7 @@ const br = await mob.evaluate(() => ({
   champ: !!document.querySelector('.al-scan #scan-open'), icone: !!document.querySelector('.al-scan .al-scan-ic'), placeholder: document.getElementById('scan-open').placeholder,
   ancienLabel: /Scanner une brebis pour ouvrir/.test(document.getElementById('app').textContent), erreur: !!document.getElementById('scan-open-err'),
   info: (document.querySelector('.reg-info.al-info') || {}).textContent, cartes: document.querySelectorAll('.al-carte').length, lignes: document.querySelectorAll('.al-carte .al-ligne').length,
-  ancien: document.querySelectorAll('.sheep-item').length, filtres: document.querySelectorAll('#app select, .reg-tuile, .bc-filtres').length, fab: !!document.getElementById('fab-add') && !document.getElementById('fab-add').classList.contains('hidden'),
+  ancien: document.querySelectorAll('.sheep-item').length, filtres: document.querySelectorAll('#app select:not(.tt-trier-par select), .reg-tuile, .bc-filtres').length, fab: !!document.getElementById('fab-add') && !document.getElementById('fab-add').classList.contains('hidden'),
   chev: document.querySelectorAll('.al-ligne .bc-chev').length, debord: document.documentElement.scrollWidth > 390,
   ordre: [...document.querySelectorAll('.al-ligne .al-num')].map(x => x.firstChild.textContent.trim()),
   attendu: sortByAge(DB.brebis.filter(s => (s.statut || 'active') === 'active')).map(s => s.numeroCourtTravailSieol || 'n°' + numeroVisuel(s.eid)),
@@ -56,7 +56,7 @@ const br = await mob.evaluate(() => ({
 check(br.champ && br.icone && br.erreur, 'champ de scan nu avec icône, ids conservés (#scan-open, #scan-open-err) : ' + JSON.stringify(br));
 eq(br.placeholder, 'Scanner ou saisir un n°', 'texte du champ visible');
 check(!br.ancienLabel, 'plus de libellé au-dessus du champ');
-eq(br.info, 'Tape un n° pour filtrer, du plus âgé au plus jeune. Touche une brebis pour ouvrir sa fiche.', 'ligne d\'info');
+eq(br.info, 'Tapez un n° pour filtrer, du plus âgé au plus jeune. Touchez une brebis pour ouvrir sa fiche.', 'ligne d\'info');
 check(br.cartes === 1 && br.lignes === 4 && br.ancien === 0, 'une seule carte, 4 lignes (brebis actives), plus de cartes par animal : ' + JSON.stringify([br.cartes, br.lignes, br.ancien]));
 check(br.filtres === 0, 'ni filtres ni tuiles');
 check(br.fab, 'bouton « + » conservé');
@@ -90,13 +90,13 @@ const be = await mob.evaluate(() => ({
   champ: !!document.querySelector('.al-scan #scan-open-belier'), erreur: !!document.getElementById('scan-open-belier-err'),
   info: (document.querySelector('.reg-info.al-info') || {}).textContent, cartes: document.querySelectorAll('.al-carte').length, lignes: document.querySelectorAll('.al-ligne').length, ancien: document.querySelectorAll('.sheep-item').length,
   ajout: (document.getElementById('btn-add-belier') || {}).textContent, pastilles: [...document.querySelectorAll('.al-ligne')].map(l => [l.querySelector('.reg-pastille').className.replace('reg-pastille ', ''), l.querySelector('.reg-pastille').textContent, getComputedStyle(l).opacity]),
-  sieol: [...document.querySelectorAll('.al-ligne')].map(l => !!l.querySelector('.compact-tag')), filtres: document.querySelectorAll('#app select, .reg-tuile').length
+  sieol: [...document.querySelectorAll('.al-ligne')].map(l => !!l.querySelector('.compact-tag')), filtres: document.querySelectorAll('#app select:not(.tt-trier-par select), .reg-tuile').length
 }));
-check(be.champ && be.erreur && be.cartes === 1 && be.lignes === 3 && be.ancien === 0 && be.filtres === 0, 'Béliers : champ nu, une carte, 3 lignes : ' + JSON.stringify(be));
-eq(be.info, 'Du plus âgé au plus jeune. Touche un bélier pour ouvrir sa fiche.', 'info Béliers');
+check(be.champ && be.erreur && be.cartes === 1 && be.lignes === 2 && be.ancien === 0 && be.filtres === 0, 'Béliers : champ nu, une carte, 2 lignes (actifs seulement) : ' + JSON.stringify(be));
+eq(be.info, 'Du plus âgé au plus jeune. Touchez un bélier pour ouvrir sa fiche.', 'info Béliers');
 eq(be.ajout, '+ Ajouter un bélier', 'bouton conservé');
-eq(be.pastilles.map(p => p.slice(0, 2)), [['vert', 'Actif'], ['vert', 'Actif'], ['gris', 'vendu']], 'Actif en vert, autre statut en gris');
-check(be.pastilles[2][2] === '0.6' && be.pastilles[0][2] === '1', 'statut autre que actif atténué comme avant');
+eq(be.pastilles.map(p => p.slice(0, 2)), [['vert', 'Actif'], ['vert', 'Actif']], 'Actif en vert ; le bélier vendu n\'est plus dans « Actifs »');
+eq(await mob.textContent('#onglets-liste-beliers'), 'Actifs (2)Sortis (1)', 'onglets Béliers : le bélier vendu (sorti pendant la campagne) est dans « Sortis »');
 check(be.sieol.filter(Boolean).length === 0, 'plus d\'étiquette SIEOL sur les béliers');
 await mob.click('.al-ligne >> nth=0');
 eq(await mob.evaluate(() => currentView), 'belier-detail', 'toucher une ligne ouvre la fiche du bélier');
@@ -114,7 +114,7 @@ const p1 = await pc.evaluate(() => ({ tete: getComputedStyle(document.querySelec
 eq(p1, { tete: 'rgb(53, 127, 75)', texte: 'rgb(255, 255, 255)', lignes: 4, mobile: 0, label: true }, 'PC Brebis : tableau, en-tête vert charte, champ de saisie sans scan (Saisir un n°)');
 await pc.evaluate(() => render('beliers'));
 const p2 = await pc.evaluate(() => ({ tete: getComputedStyle(document.querySelector('.list-table-head')).backgroundColor, lignes: document.querySelectorAll('.list-table-row').length, mobile: document.querySelectorAll('.al-carte, .al-scan').length }));
-eq(p2, { tete: 'rgb(53, 127, 75)', lignes: 3, mobile: 0 }, 'PC Béliers : tableau, en-tête vert charte');
+eq(p2, { tete: 'rgb(53, 127, 75)', lignes: 2, mobile: 0 }, 'PC Béliers : tableau, en-tête vert charte (actifs seulement)');
 await pc.click('.list-table-row >> nth=0');
 eq(await pc.evaluate(() => currentView), 'belier-detail', 'PC : toucher une ligne ouvre la fiche');
 console.log('OK 5 PC inchangé hors en-têtes verts.');

@@ -51,10 +51,10 @@ const cohe = await page.evaluate(() => { const c = campagneBilanChiffres(DB.breb
 check(JSON.stringify(cohe) === '[6,8]', 'même calcul que le bilan de campagne : ' + cohe);
 const texte = await page.evaluate(() => document.getElementById('pc-saisie-misebas').textContent);
 check(!/bip|Scanner|scanner/i.test(texte), 'aucune mention de bip ni de scan sur PC : on saisit un numéro');
-check(/Saisir le n° de la brebis \(court ou EID complet\)/.test(texte), 'consigne : saisir le n°');
+check(/Saisir le n° de la brebis \(n° de travail, d'ordre ou officiel\)/.test(texte), 'consigne : saisir le n°');
 check(await page.evaluate(() => !document.getElementById('lamb-list-rapide') && !!document.querySelector('.btn-annuler-mb-campagne') && /Total \(2 mises bas\)/.test(document.getElementById('mb-totaux').textContent)), 'tableau des mises bas de la campagne et ligne de totaux');
 const rowsTxt = await page.evaluate(() => [...document.querySelectorAll('#pc-saisie-misebas table.brd-t tr')].slice(1, 3).map(r => r.textContent.replace(/\s+/g, ' ').trim()));
-check(rowsTxt.some(t => /31-12-2099 date à vérifier/.test(t)), 'mise bas à date future : « date à vérifier » sans correction : ' + JSON.stringify(rowsTxt));
+check(rowsTxt.some(t => /31\/12\/2099 date à vérifier/.test(t)), 'mise bas à date future : « date à vérifier » sans correction : ' + JSON.stringify(rowsTxt));
 // plus de carte « Contrôles automatiques » (les contrôles restent actifs : messages seulement quand ils se déclenchent) ; « Terminer la session » : pilule visible de 44 px, contour et texte verts, en haut à droite
 {
   const r = await page.evaluate(() => { const b = document.getElementById('btn-fin-session-mb'), c = getComputedStyle(b), R = b.getBoundingClientRect(), A = document.getElementById('app').getBoundingClientRect(); return { carte: /Contrôles automatiques|Blocage|Alerte/.test(document.getElementById('pc-saisie-misebas').textContent), h: Math.round(R.height), rayon: parseFloat(c.borderTopLeftRadius), bord: c.borderTopColor, bordL: c.borderTopWidth, texte: c.color, fond: c.backgroundColor, droite: Math.round(A.right - R.right), haut: Math.round(R.top - A.top) }; });
@@ -77,7 +77,7 @@ check(await page.evaluate(() => document.querySelectorAll('#lamb-list-rapide tr'
 const sexe = async (i, v) => page.click(`.sexe-opt-rapide[data-id="${i}"][data-val="${v}"]`);
 await sexe(0, 'Mâle'); await page.click('#add-lamb-rapide'); await sexe(1, 'Femelle');
 let cpt = await page.evaluate(() => ({ lignes: document.querySelectorAll('#lamb-list-rapide tr').length, portee: document.getElementById('pc-portee').textContent, actifs: [...document.querySelectorAll('.sexe-opt-rapide.active')].map(b => b.dataset.val), ph: [...document.querySelectorAll('.eid-input-rapide')].map(i => i.placeholder) }));
-check(cpt.lignes === 2 && cpt.portee === 'Portée double · 2 agneaux' && cpt.actifs.join() === 'Mâle,Femelle' && cpt.ph.every(p => p === "Saisir le n° (ex. 71001) ou l'EID"), '2 lignes, portée double, sexes choisis, EID tapé (pas de scan) : ' + JSON.stringify(cpt));
+check(cpt.lignes === 2 && cpt.portee === 'Portée double · 2 agneaux' && cpt.actifs.join() === 'Mâle,Femelle' && cpt.ph.every(p => p === "Saisir le n° (ex. 71001) ou le n° officiel"), '2 lignes, portée double, sexes choisis, EID tapé (pas de scan) : ' + JSON.stringify(cpt));
 // mort-né : plus d'EID ni d'adoption sur la ligne ; adoption : un champ pour la mère apparaît
 await page.check('.mortne-check-rapide[data-id="1"]');
 check(await page.evaluate(() => !document.querySelector('.eid-input-rapide[data-id="1"]') && !document.querySelector('.adopt-check-rapide[data-id="1"]') && /pas de boucle/.test(document.querySelector('#lamb-list-rapide tr:nth-child(2)').textContent) && !!document.querySelector('.sexe-opt-rapide[data-id="1"][data-val="Femelle"].active')), 'mort-né : pas de boucle ni d\'adoption, le sexe reste facultatif');
@@ -121,7 +121,7 @@ check(ag[0].lambs.map(l => l.sexe).join() === 'Mâle,Femelle' && ag[0].lambs.eve
 k = await kpis();
 check(k['Mises bas'][0] === '3' && k['Agneaux nés'][0] === '5' && k['Restantes'][0] === '5', 'indicateurs mis à jour : 3 mises bas, 5 agneaux, 5 restantes : ' + JSON.stringify(k));
 check(await page.evaluate(() => /1 mise bas saisie dans cette session/.test(document.querySelector('.brd-sub').textContent)), 'compteur de session');
-const ligneNouvelle = await page.evaluate(() => [...document.querySelectorAll('#pc-saisie-misebas table.brd-t tr')].some(r => /15-11-2026/.test(r.textContent)));
+const ligneNouvelle = await page.evaluate(() => [...document.querySelectorAll('#pc-saisie-misebas table.brd-t tr')].some(r => /15\/11\/2026/.test(r.textContent)));
 check(ligneNouvelle, 'la mise bas apparaît dans le tableau');
 const av = await page.evaluate(() => document.querySelector('#pc-saisie-misebas .pc-legend').parentElement.textContent.replace(/\s+/g, ' '));
 check(/37,5 % réalisé/.test(av) && !/brebis à mettre bas/.test(av) && /Portées : 1 simple, 2 doubles/.test(av), 'avancement (« restantes / attendues » n\'est dit que par la tuile) : ' + av);
@@ -130,7 +130,7 @@ console.log('OK 4 validation : agnelage enregistré (campagne, date, repro IA, 2
 // ================================================================ 5. contrôles : déjà une mise bas, inconnue, vide définitive
 await saisir('00200');
 const dej = await page.evaluate(() => ({ blocage: document.getElementById('mb-blocage').innerText.replace(/\s+/g, ' '), form: !!document.getElementById('f-date-rapide'), edit: !!document.getElementById('btn-edit-existing-agnelage-rapide'), boutons: [document.getElementById('btn-ouvrir-fiche-mb').textContent, document.getElementById('btn-autre-brebis-mb').textContent] }));
-check(/a déjà mis bas cette campagne/.test(dej.blocage) && /Le 10-11-2026 · 1 agneau\. Une seule mise bas par campagne\./.test(dej.blocage) && !dej.form && dej.edit && dej.boutons.join() === 'Ouvrir la fiche,Autre brebis', 'blocage : déjà mis bas : ' + JSON.stringify(dej));
+check(/a déjà mis bas cette campagne/.test(dej.blocage) && /Le 10\/11\/2026 · 1 agneau\. Une seule mise bas par campagne\./.test(dej.blocage) && !dej.form && dej.edit && dej.boutons.join() === 'Ouvrir la fiche,Autre brebis', 'blocage : déjà mis bas : ' + JSON.stringify(dej));
 await saisir('99999');
 check(await page.evaluate(() => /Brebis inconnue/.test(document.getElementById('pc-saisie-misebas').textContent) && !document.getElementById('f-date-rapide')), 'brebis inconnue : blocage, rien n\'est créé sans accord');
 await page.click('#btn-cancel-unknown-mb');

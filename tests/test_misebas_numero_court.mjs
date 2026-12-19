@@ -84,7 +84,7 @@ for (const desktop of [false, true]) {
   // doublon dans la même portée
   await page.fill('.eid-input-rapide[data-id="1"]', '61001');
   await page.click('#btn-valider-misebas');
-  check(/même EID/.test(await page.evaluate(() => document.getElementById('err').textContent)), nom + ' : deux agneaux avec le même n° dans la portée : refusé');
+  check(/même n°/.test(await page.evaluate(() => document.getElementById('err').textContent)), nom + ' : deux agneaux avec le même n° dans la portée : refusé');
   // alerte de chiffre d'année : visible, jamais bloquante
   await page.fill('.eid-input-rapide[data-id="1"]', '51002');
   a = await aper(1);
@@ -118,7 +118,7 @@ for (const desktop of [false, true]) {
   // un EID bippé (15 chiffres) reste accepté tel quel, et sans indicatif le n° court est refusé avec un message clair
   await page.fill('.eid-input-rapide[data-id="0"]', '250000012163333');
   a = await aper(0);
-  check(a.texte === "N° d'ordre : n°63333" && (desktop || a.pastille === 'EID bippé'), nom + ' : EID bippé de 15 chiffres : comportement inchangé : ' + JSON.stringify(a));
+  check(a.texte === "N° d'ordre : n°63333" && (desktop || a.pastille === 'N° bippé'), nom + ' : EID bippé de 15 chiffres : comportement inchangé : ' + JSON.stringify(a));
   await page.evaluate(() => { DB.exploitation.indicatifMarquage = ''; });
   await page.fill('.eid-input-rapide[data-id="0"]', '63333');
   check(/Paramètres › Exploitation/.test((await aper(0)).texte), nom + ' : sans indicatif : message clair sous le champ');

@@ -37,7 +37,7 @@ function pieger() {
 
 const VUES = [
   'home', 'list', 'beliers', 'agneaux', 'agnelles', 'agnelles-inventaire', 'inventaire', 'inventaire-actifs', 'sanitaire', 'sous-delai', 'ordonnances', 'produits-delais',
-  'journal', 'registre', 'controle-laitier', 'qualite', 'lots', 'mouvement-groupe', 'mouvements', 'traitements-collectifs', 'historique-echo', 'echo-rapide',
+  ['journal', 'calendrierOnglet="calendrier"'], ['journal', 'calendrierOnglet="notes";notesCahierF={q:"",type:"",periode:"tout"}'], 'registre', 'controle-laitier', 'qualite', 'lots', 'mouvement-groupe', 'mouvements', 'traitements-collectifs', 'historique-echo', 'echo-rapide',
   'misebas-rapide', 'declaration-annuelle', 'liste-serie', 'soins-sans-bio',
   ['bilan-campagne', 'bilanCampagneTab="reproduction"'], ['bilan-campagne', 'bilanCampagneTab="lactation"'],
   ['parametres', 'parametresRubrique="exploitation";parametresTab="exploitation"'], ['parametres', 'parametresRubrique="listes";parametresTab="listes"'], ['parametres', 'parametresRubrique="campagne";parametresTab="campagne"'],
@@ -125,7 +125,7 @@ const aller = await mobile.page.evaluate(async ({ t, t2 }) => {
   r.noteAgStockee = ag.notes[0].texte;
   // évènement du calendrier
   DB.journal = [{ type: DB.typesJournal[0], date: '2026-12-04', note: t }];
-  calendrierEdition = 0; render('journal');
+  calendrierEdition = 0; calendrierOnglet = 'calendrier'; render('journal');
   r.cal = document.getElementById('f-journal-note').value;
   document.getElementById('f-journal-note').value = t2; document.getElementById('btn-save-journal').click();
   r.calStockee = DB.journal[0].note;
@@ -141,4 +141,13 @@ eq([aller.note, aller.noteAg, aller.cal, aller.lot], [T, T, T, T], 'le texte rou
 eq([aller.noteStockee, aller.noteAgStockee, aller.calStockee, aller.lotStocke], [T2, T2, T2, T2], 'après modification et enregistrement, le texte stocké est exactement le texte tapé, sans entité');
 console.log('OK 2 aller-retour : notes (brebis, agnelle), évènement du calendrier et nom de lot rouverts, modifiés et enregistrés sans aucune conversion.');
 await browser.close();
+// 3) Calendrier : ses textes (types, notes d'évènement) passent par echapperHtml, jamais par xlsxEscape (réservé à Excel)
+{
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../www/index.html', import.meta.url), 'utf8');
+  const debut = src.indexOf('function renderJournal()'), fin = src.indexOf('\nfunction ', debut + 10);
+  check(debut > 0 && fin > debut, 'renderJournal introuvable');
+  check(!src.slice(debut, fin).includes('xlsxEscape('), 'renderJournal échappe encore avec xlsxEscape (echapperHtml attendu)');
+  console.log('OK 3 Calendrier : textes échappés par echapperHtml.');
+}
 console.log('OK test_echappement');

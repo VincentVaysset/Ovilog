@@ -26,7 +26,7 @@ async function ouvrir(bureau) {
     DB.brebis = [1, 2, 3, 4, 5, 6].map(fiche); DB.beliers = []; DB.agnelles = []; DB.registre = { brebis: {}, beliers: {}, agnelles: {} };
     DB.lots = [{ id: 'LIA', type: 'reproduction', nom: 'IA octobre', mode: 'IA', cible: 'Brebis', dateCreation: '2026-10-20', dateEvenement: '2026-10-20', campagneMisesBas: 2026, membres: [1, 2, 3, 4, 5].map(E) }];
     DB.brebis.forEach(b => { if (+b.id.slice(1) <= 5) b.modesRepro.push({ date: '2026-10-20', mode: 'IA', lotId: 'LIA', campagne: 2026 }); });
-    DB.lactationModele = [{ eid: E(1), campagne: 2025, classeParQuart: 2, lactationTotale: 312 }];
+    DB.bilanLactation = [{ eid: E(1), campagne: 2025, classeParQuart: 2, lactTotale: 312 }];
     // brebis 1 : déjà mis bas (IA) avant l'import, une femelle et un mâle
     DB.brebis[0].agnelages = [{ date: '2027-03-17', campagne: 2026, codeRepro: 'IA', lambs: [{ sexe: 'Femelle', adopte: false, eid: '250000004561001', sanitaire: [] }, { sexe: 'Mâle', adopte: false, eid: '250000004561002', sanitaire: [] }] }];
     window.__eids = JSON.stringify(DB.brebis.map(b => b.eid));
@@ -89,16 +89,18 @@ eq(await p.evaluate(() => DB.brebis[1].agnelages[0].lambs[0].pere), 'FR 000012 4
 
 // ================================================================ 5. généalogie : mère (classe, lactation d'avant la naissance), père (n° officiel, ISOL)
 const gen = await p.evaluate(() => { const d = document.createElement('div'); d.innerHTML = genealogieNaissanceHtml(DB.brebis[0].agnelages[0].lambs[0], E(1), 2026, null); return d.textContent.replace(/\s+/g, ' '); });
-check(/Mère\s*n°69001\s*Classe 2 · Lactation \S+ : 312 L\s*Père \(IA\)\s*FR 000012 40731\s*ISOL 98/.test(gen), 'généalogie : ' + gen);
+check(/Mère\s*n°69001\s*Classe 2 · Lactation \S+ : 312,0 L\s*Père \(IA\)\s*FR 000012 40731\s*ISOL 98/.test(gen), 'généalogie : ' + gen);
 check(await p.evaluate(() => !genealogieNaissanceHtml({ pere: 'Bélier <b>' }, null, null, null).includes('<b>')), 'père déclaré à la main : texte échappé');
 
-// ================================================================ 6. tri des agnelles PC : colonne « ISOL père » triable, export
-await p.evaluate(() => { triPcEtat = null; render('agnelles'); });
+// ================================================================ 6. tri des agnelles PC : colonne « ISOL père » triable (onglet Écartées ; À trier = tri par critères), export
+const etatsTriAvant = await p.evaluate(() => triAgnellesDonnees().aTrier.map(x => x.eid));
+await p.evaluate(() => { triAgnellesDonnees().aTrier.forEach(x => { x.lamb.triStatut = 'écartée'; }); triPcEtat = null; render('agnelles'); triPcEtat.onglet = 'ecartees'; render('agnelles'); });
 await p.waitForSelector('#pc-tri-agnelles');
 check(/ISOL père/.test(await p.evaluate(() => document.querySelector('#pc-tri-agnelles table tr').textContent)), 'tri PC : en-tête « ISOL père »');
 eq(await p.evaluate(() => [...document.querySelectorAll('#pc-tri-agnelles table tr[data-eid]')].map(tr => [tr.cells[0].textContent, tr.cells[tr.cells.length - 1].textContent])), [['61001', '98'], ['61003', '98']], 'tri PC : ISOL du père par agnelle');
-await p.click('.ta-tri-col[data-cle="isolPere"]');
-check(/ISOL père ▼/.test(await p.evaluate(() => document.querySelector('#pc-tri-agnelles table tr').textContent)), 'tri PC : clic = tri par ISOL');
+await p.click('#pc-tri-agnelles .tt-tete[data-col="isolPere"]');
+check(await p.evaluate(() => document.querySelector('#pc-tri-agnelles th[aria-sort="ascending"]') && document.querySelector('#pc-tri-agnelles th[aria-sort="ascending"]').textContent === 'ISOL père'), 'tri PC : clic = tri par ISOL (composant commun)');
+await p.evaluate(eids => { eids.forEach(e => { delete findLambByEid(e).triStatut; }); }, etatsTriAvant);
 eq(await p.evaluate(() => { const t = triExportTableau('aTrier', triAgnellesDonnees().aTrier), i = t.entete.indexOf('ISOL père'); return [t.entete[i], t.lignes.map(l => l[i])]; }), ['ISOL père', ['98', '98']], 'export du tri (feuille de tri) : colonne ISOL père');
 
 // ================================================================ 7. panneau du lot IA (PC) : père et ISOL

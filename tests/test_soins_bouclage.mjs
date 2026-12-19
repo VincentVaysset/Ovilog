@@ -54,7 +54,7 @@ for (const bureau of [false, true]) {
   await p.check('#fp-bouclage');
   eq(await p.evaluate(() => getComputedStyle(document.getElementById('fp-bouclage-detail')).display), 'grid', nom + ' : case cochée : dose et voie affichées');
   await p.click('#fp-ok');
-  eq(await p.evaluate(() => document.getElementById('fp-err').textContent), 'Indique la dose par agneau (cc) donnée au bouclage.', nom + ' : dose obligatoire');
+  eq(await p.evaluate(() => document.getElementById('fp-err').textContent), 'Indiquez la dose par agneau (cc) donnée au bouclage.', nom + ' : dose obligatoire');
   await p.fill('#fp-bouclage-dose', '2'); await p.selectOption('#fp-bouclage-voie', 'Orale'); await p.click('#fp-ok');
   eq(await p.evaluate(() => [DB.produitsInfo['Séléphérol'].bouclage, DB.produitsInfo['Séléphérol'].delaiLait, soinsBouclageRegles()]), [{ doseCc: 2, voie: 'Orale' }, 0, [{ produit: 'Séléphérol', doseCc: 2, voie: 'Orale' }]], nom + ' : réglage enregistré sur la fiche, délais gardés');
   check(/Au bouclage · 2 cc/.test(await p.evaluate(() => document.getElementById('app').innerText)), nom + ' : pastille « Au bouclage · 2 cc » dans la liste des produits');

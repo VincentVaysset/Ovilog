@@ -60,9 +60,9 @@ for (const pc of [false, true]) {
   await page.evaluate(() => { DB.bilanEconomiqueActif = false; });
   // Bilan de campagne : 3 onglets, jamais l'économique, même avec un état mémorisé
   await ouvrirBilan(page, 'economique');
-  eq(await onglets(page), pc ? ['Brebis à régulariser', 'Bilan de reproduction', 'Bilan de lactation'] : ['À régulariser', 'Reproduction', 'Lactation'], nom + ' : onglets sans « Économique »');
+  eq(await onglets(page), pc ? ['Brebis à régulariser', 'Bilan technique'] : ['À régulariser', 'Technique'], nom + ' : onglets sans « Économique »');
   eq(await page.evaluate(() => bilanCampagneTab), 'incoherences', nom + ' : un onglet économique mémorisé retombe sur « Brebis à régulariser »');
-  if (!pc) check(await page.evaluate(() => getComputedStyle(document.querySelector('.bc-onglets')).gridTemplateColumns.split(' ').length === 3), 'MOBILE : la barre d\'onglets passe à 3 colonnes (pas de case vide)');
+  if (!pc) check(await page.evaluate(() => getComputedStyle(document.querySelector('.bc-onglets')).gridTemplateColumns.split(' ').length === 2), 'MOBILE : la barre d\'onglets passe à 2 colonnes (pas de case vide)');
   check(!/€|économique|pénalit/i.test(await texte(page)), nom + ' : aucun montant en euros ni mot « économique » sur Bilan de campagne');
   // Qualité du lait : reste complète, sans lien ni montant
   await ouvrirQualite(page);

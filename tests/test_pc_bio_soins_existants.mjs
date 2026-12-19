@@ -46,7 +46,7 @@ const $t = sel => page.evaluate(s => document.querySelector(s) ? document.queryS
 await jeu(true);
 await page.evaluate(() => { carnetSanitaireEtat = null; render('sanitaire'); });
 await page.waitForSelector('#cs-bandeau-bio');
-check(/4 soins enregistrés avec la 1.0.198 sans indicateur bio/.test(await $t('#cs-bandeau-bio')) && /Rien n'est modifié sans ton clic/.test(await $t('#cs-bandeau-bio')), 'bandeau sur le carnet : 4 soins (2 de la brebis, 1 Séléphérol d\'agneau, 1 archivé) : ' + await $t('#cs-bandeau-bio'));
+check(/4 soins enregistrés avec la 1.0.198 sans indicateur bio/.test(await $t('#cs-bandeau-bio')) && /Rien n'est modifié sans votre clic/.test(await $t('#cs-bandeau-bio')), 'bandeau sur le carnet : 4 soins (2 de la brebis, 1 Séléphérol d\'agneau, 1 archivé) : ' + await $t('#cs-bandeau-bio'));
 await page.click('#cs-voir-bio'); await page.waitForSelector('#sb-table');
 check(await page.evaluate(() => document.querySelectorAll('#sb-table tr[data-i]').length) === 4, '4 lignes : l\'ancien soin (avant 1.0.198) et le soin déjà bio n\'y sont pas');
 check(await page.evaluate(() => window.__saves === 0 && JSON.stringify(DB) === window.__avant && window.__backups.length === 0), 'affichage seul : rien écrit, aucune sauvegarde déclenchée');
@@ -54,9 +54,9 @@ const k = await page.evaluate(() => Object.fromEntries([...document.querySelecto
 check(k['Soins concernés'] === '4' && k['À vérifier'] === '1' && k['Déjà passés en bio'] === '0', 'indicateurs : 4 soins, 1 à vérifier : ' + JSON.stringify(k));
 // aperçu avant / après sur le soin du 20/09 : lait 28/09 → 05/10, viande 19/10 → 16/11
 const l1 = await page.evaluate(() => [...document.querySelectorAll('#sb-table tr[data-i]')].map(r => r.textContent.replace(/\s+/g, ' ').trim()));
-const s1 = l1.find(t => /20-09-2026/.test(t));
-check(/7 j \/ 28 j/.test(s1) && /14 j \/ 56 j/.test(s1) && /28-09-2026 → 05-10-2026/.test(s1) && /19-10-2026 → 16-11-2026/.test(s1) && /identique à la fiche/.test(s1), 'aperçu : 7/28 → 14/56 ; reprise 28/09 → 05/10 ; vente 19/10 → 16/11 : ' + s1);
-const s2 = l1.find(t => /25-09-2026/.test(t) && /Intramicine/.test(t));
+const s1 = l1.find(t => /20\/09\/2026/.test(t));
+check(/7 j \/ 28 j/.test(s1) && /14 j \/ 56 j/.test(s1) && /28\/09\/2026 → 05\/10\/2026/.test(s1) && /19\/10\/2026 → 16\/11\/2026/.test(s1) && /identique à la fiche/.test(s1), 'aperçu : 7/28 → 14/56 ; reprise 28/09 → 05/10 ; vente 19/10 → 16/11 : ' + s1);
+const s2 = l1.find(t => /25\/09\/2026/.test(t) && /Intramicine/.test(t));
 check(/différent de la fiche : à vérifier/.test(s2), 'soin dont le délai diffère de la fiche : « à vérifier »');
 check(l1.some(t => /archivé/.test(t)) && l1.some(t => /Agneau n°00801/.test(t) && /Séléphérol/.test(t) && /identique à la fiche/.test(t)), 'soin archivé et Séléphérol d\'agneau listés');
 const cochesDefaut = await page.evaluate(() => [...document.querySelectorAll('#sb-table tr[data-i]')].map(r => r.querySelector('.sb-chk').checked));
@@ -76,7 +76,7 @@ await page.evaluate(() => { window.__backupOk = { ok: false, cancelled: true, ra
 await page.click('#sb-appliquer');
 check(/annulé/.test(await $t('#sb-msg')) && await page.evaluate(() => JSON.stringify(DB) === window.__avant), 'export annulé : rien modifié');
 await page.click('#sb-rien'); await page.click('#sb-appliquer');
-check(/Coche au moins un soin/.test(await $t('#sb-msg')), 'aucun soin coché : refusé');
+check(/Cochez au moins un soin/.test(await $t('#sb-msg')), 'aucun soin coché : refusé');
 console.log('OK 2 sécurité : confirmation refusée, sauvegarde en échec ou annulée, aucun soin coché : rien n\'est modifié.');
 
 // ================================================================ 3. application : sauvegarde AVANT, soins cochés seulement, figés

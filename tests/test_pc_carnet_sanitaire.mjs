@@ -31,7 +31,8 @@ await page.evaluate(() => {
     'Bravoxin 10': { posologie: '2 cc', delaiAttente: 0, delaiLait: 0, delaiViande: 0, surOrdonnance: false, reserveVeterinaire: false },
     Cefalex: { posologie: '5 cc', delaiAttente: 4 }                                                          // ancienne valeur : à confirmer
   };
-  DB.ordonnances = [{ id: 'o1', numero: 'ORD-2026-1', date: '2026-09-15', veterinaire: 'Dr Martin', produits: [{ nom: 'Finadyne' }] }];
+  // deux ordonnances contiennent Finadyne : aucune présélection (test_ordonnance_soin), l'alerte « n° non renseigné » reste vérifiée ici
+  DB.ordonnances = [{ id: 'o1', numero: 'ORD-2026-1', date: '2026-09-15', veterinaire: 'Dr Martin', produits: [{ nom: 'Finadyne' }] }, { id: 'o2', numero: 'ORD-2026-2', date: '2026-09-01', veterinaire: 'Dr Martin', produits: [{ nom: 'Finadyne' }] }];
   DB.intervenants = ['Éleveur', 'Marie'];
   const b = [];
   for (let i = 1; i <= 3; i++) b.push(fiche(eid(3, i)));                                  // 3 brebis de 2023
@@ -60,7 +61,7 @@ check(!/ANMV|anmv/.test(await page.evaluate(() => document.getElementById('pc-ca
 // Suivant à vide : toutes les erreurs
 await page.click('#cs-suivant');
 let err = await $t('#cs-erreurs');
-for (const m of ['Choisis le produit', 'dose par animal', 'voie d\'administration', 'délai viande', 'délai lait']) check(new RegExp(m).test(err), 'erreur attendue « ' + m + ' » : ' + err);
+for (const m of ['Choisissez le produit', 'dose par animal', 'voie d\'administration', 'délai viande', 'délai lait']) check(new RegExp(m).test(err), 'erreur attendue « ' + m + ' » : ' + err);
 check(await page.evaluate(() => document.querySelector('.pc-etapes .s.on').textContent.startsWith('1')) && await nbSoins() === 1 && await page.evaluate(() => window.__saves) === 0, 'toujours écran 1, rien d\'écrit');
 console.log('OK 1 écran 1 : préremplissages, colonne droite, champs obligatoires signalés, rien d\'écrit.');
 
@@ -69,10 +70,10 @@ await page.selectOption('#cs-produit', 'Intramicine');
 check(await page.evaluate(() => document.getElementById('cs-viande').value === '28' && document.getElementById('cs-lait').value === '7'), 'délais repris de la fiche (viande 28, lait 7)');
 await page.fill('#cs-date', '2026-09-20'); await page.fill('#cs-duree', '1'); await page.fill('#cs-lait', '3'); await page.fill('#cs-viande', '10');
 let dates = await $t('#cs-dates');
-check((dates.match(/\d{2}-\d{2}-\d{4}/g) || []).join() === '20-09-2026,24-09-2026,01-10-2026', '20/09 + durée 1 + lait 3 → dernière 20/09, lait 24/09, viande (10) 01/10 : ' + dates);
+check((dates.match(/\d{2}\/\d{2}\/\d{4}/g) || []).join() === '20\/09\/2026,24\/09\/2026,01\/10\/2026', '20/09 + durée 1 + lait 3 → dernière 20/09, lait 24/09, viande (10) 01/10 : ' + dates);
 check(await page.evaluate(() => (DB.produitsInfo.Intramicine.delaiLait === 7 && DB.produitsInfo.Intramicine.delaiViande === 28)), 'modifier les délais dans le formulaire ne modifie pas la fiche produit');
 await page.fill('#cs-duree', '3');
-check(((await $t('#cs-dates')).match(/\d{2}-\d{2}-\d{4}/g) || []).slice(0, 2).join() === '22-09-2026,26-09-2026', 'durée 3 jours : dernière 22/09, reprise lait 26/09');
+check(((await $t('#cs-dates')).match(/\d{2}\/\d{2}\/\d{4}/g) || []).slice(0, 2).join() === '22\/09\/2026,26\/09\/2026', 'durée 3 jours : dernière 22/09, reprise lait 26/09');
 await page.fill('#cs-lait', '0'); await page.fill('#cs-viande', '0');
 check(/aucune attente/.test(await $t('#cs-dates')), 'délais 0 : « aucune attente »');
 await page.fill('#cs-lait', '7'); await page.fill('#cs-viande', '28');
@@ -164,7 +165,7 @@ console.log('OK 3 écran 2 : 8 actifs (brebis/antenaises/agnelles/béliers/agnea
 
 // ================================================================ 4. enregistrement : un soin par animal, annulation du lot
 await page.click('#cs-enregistrer');
-check(/Sélectionne au moins un animal/.test(await $t('#cs-msg')) && await nbSoins() === 1, 'aucun animal : refusé');
+check(/Sélectionnez au moins un animal/.test(await $t('#cs-msg')) && await nbSoins() === 1, 'aucun animal : refusé');
 await page.click('#cs-reset');
 await page.click('.cs-cat[data-cat="agneaux"]');   // agneaux exclus de ce lot : scénario inchangé (test séparé pour leur inclusion)
 await page.click('#cs-tout');          // 5 brebis + 1 agnelle + 1 bélier

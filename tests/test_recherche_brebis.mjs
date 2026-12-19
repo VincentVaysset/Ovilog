@@ -62,7 +62,7 @@ for (const bureau of [false, true]) {
   check(Number(gras.poids) >= 600, nom + ' : n° en gras : ' + gras.poids);
   eq(gras.tags.filter(Boolean).length, 0, nom + ' : plus d\'étiquette SIEOL (le n° de travail en gras suffit)');
   const champ = await p.evaluate(() => ({ ph: document.getElementById('scan-open').placeholder, err: !!document.getElementById('scan-open-err'), titre: pageTitle.textContent }));
-  eq(champ, { ph: bureau ? 'Saisir un n° / EID' : 'Scanner ou saisir un n°', err: true, titre: 'Brebis (6)' }, nom + ' : champ (PC : sans scan), ids conservés, titre');
+  eq(champ, { ph: bureau ? 'Saisir un n°' : 'Scanner ou saisir un n°', err: true, titre: 'Brebis (6)' }, nom + ' : champ (PC : sans scan), ids conservés, titre');
 
   // ---- 2. recherche par chaque type de numéro (correspondance partielle, sans espaces ni casse)
   const eidA = await p.evaluate(() => EID(8, 133));
@@ -85,7 +85,7 @@ for (const bureau of [false, true]) {
   eq(live, { actif: 'scan-open', compte: '1 brebis sur 6', nb: 1 }, nom + ' : filtre en direct, focus conservé, compte');
   await p.keyboard.type('33'); check((await lignes(p, bureau)).length === 1, nom + ' : frappe suivante');
   check(await p.evaluate(() => currentView === 'list'), nom + ' : la frappe n\'ouvre jamais de fiche');
-  await taper(p, ''); check(await p.evaluate(() => /Tape un n°|^$/.test(document.getElementById('brebis-compte').textContent) || document.getElementById('brebis-compte').classList.contains('hidden')), nom + ' : ligne de compte effacée sans filtre');
+  await taper(p, ''); check(await p.evaluate(() => /Tapez un n°|^$/.test(document.getElementById('brebis-compte').textContent) || document.getElementById('brebis-compte').classList.contains('hidden')), nom + ' : ligne de compte effacée sans filtre');
 
   // ---- 4. aucun résultat
   await taper(p, '99999');

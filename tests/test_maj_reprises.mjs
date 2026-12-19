@@ -47,7 +47,7 @@ const lancer = (scenario) => page.evaluate(async (sc) => {
 const t1 = await lancer({ echecs: ['Téléchargement impossible (code 503)', 'Téléchargement impossible (code 503)'] });
 check(t1.appels.download === 3 && t1.appels.install === 1 && t1.messages.some(m => /momentanément indisponible \(Téléchargement impossible \(code 503\)\) — nouvelle tentative 2\/4/.test(m)) && t1.messages.some(m => /nouvelle tentative 3\/4/.test(m)), 'téléchargement : 503 deux fois puis succès -> installé tout seul, tentatives annoncées à l\'écran : ' + JSON.stringify(t1));
 const t2 = await lancer({ echecs: Array(6).fill('Téléchargement impossible (code 503)') });
-check(t2.appels.download === 4 && t2.appels.install === 0 && /momentanément indisponible/.test(t2.statut) && /ta version actuelle continue de fonctionner/.test(t2.statut) && t2.boutonActif === true, '503 persistant : 4 tentatives, message clair, bouton de nouvel essai réactivé : ' + t2.statut);
+check(t2.appels.download === 4 && t2.appels.install === 0 && /momentanément indisponible/.test(t2.statut) && /votre version actuelle continue de fonctionner/.test(t2.statut) && t2.boutonActif === true, '503 persistant : 4 tentatives, message clair, bouton de nouvel essai réactivé : ' + t2.statut);
 const t3 = await lancer({ echecs: ['url ou fileName manquant'] });
 check(t3.appels.download === 1 && /url ou fileName manquant/.test(t3.statut), 'erreur non transitoire : aucune reprise, message d\'origine : ' + t3.statut);
 await browser.close();

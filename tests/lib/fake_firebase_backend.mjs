@@ -17,6 +17,9 @@ let refuserFeedback = false;
 const userParUid = uid => [...users.values()].find(u => u.uid === uid);
 const collections = new Map(); // uid -> { colName -> { docId -> data } }
 const metas = new Map(); // uid -> data
+const LIMITE_LOT_OCTETS_DEFAUT = 1000000;   // au-delà : « Transaction too big » (voir /batch)
+let limiteLotOctets = LIMITE_LOT_OCTETS_DEFAUT, delaiLotMs = 0;   // delaiLotMs : réseau lent, chaque lot d'un appareil met ce temps à arriver
+const refusLots = new Map();   // uid -> [{ operations, octets }] : lots refusés pour leur taille
 const journaux = new Map(); // uid -> [{ n, clientId, ops: [{ type, path, lots? }] }] : toutes les écritures REÇUES, dans l'ordre (les tests y vérifient qui a écrit quoi, et quand)
 const versions = new Map(); // uid -> { colName|'meta' -> integer, bumped on every write }
 // Collections à la racine (bulle de contact) : feedback/{id}, admins/{uid} -- avec les MÊMES règles que firestore.rules (connecte, estAdmin, champs permis).
@@ -39,11 +42,36 @@ function refusErreur(op, auth, id) {
   if (!Number.isInteger(d.nombre) || d.nombre < 1 || d.nombre > 1000) return 'nombre';
   return null;
 }
+// Verrous de version (verrous/<uid>) : MÊMES règles que firestore.rules — écrits par un administrateur seul, champs fermés, version minimale entière,
+// jamais abaissée, jamais supprimés. Registre des comptes (comptes/<uid>) : écrit par le compte lui-même (nom de l'exploitation, appareils, résultat
+// de conversion), champs fermés ; lu et supprimé par l'administrateur.
+function refusVerrousRacine(op, auth, id) {
+  if (!estAdmin(auth)) return 'verrous : écriture réservée à l\'administrateur';
+  if (op.type === 'delete') return 'verrous : jamais supprimé';
+  const actuel = racine('verrous')[id] || null;
+  const apres = op.type === 'update' || op.merge ? Object.assign({}, actuel || {}, op.data) : op.data;
+  if (!Object.keys(apres).every(k => ['versionMinimale', 'activeLe', 'conversion'].includes(k))) return 'verrous : champ non permis';
+  if (!Number.isInteger(apres.versionMinimale) || apres.versionMinimale <= 0) return 'verrous : version minimale invalide';
+  if (actuel && apres.versionMinimale < (actuel.versionMinimale || 0)) return 'verrous : version minimale abaissée';
+  return null;
+}
+function refusComptesRacine(op, auth, id) {
+  if (op.type === 'delete') return estAdmin(auth) ? null : 'comptes : suppression réservée à l\'administrateur';
+  if (auth !== id) return 'comptes : seulement le sien';
+  const actuel = racine('comptes')[id] || null;
+  const apres = op.type === 'update' || op.merge ? Object.assign({}, actuel || {}, op.data) : op.data;
+  if (!Object.keys(apres).every(k => ['exploitation', 'appareils', 'conversion'].includes(k))) return 'comptes : champ non permis';
+  if (apres.exploitation !== undefined && (typeof apres.exploitation !== 'string' || apres.exploitation.length > 120)) return 'comptes : exploitation';
+  if (apres.appareils !== undefined && (typeof apres.appareils !== 'object' || Object.keys(apres.appareils).length > 20)) return 'comptes : appareils';
+  return null;
+}
 // Renvoie null si l'opération est permise, sinon le motif du refus (permission-denied)
 function refusRacine(op, auth) {
   const [col, id] = op.path.split('/');
   if (!auth) return 'non connecté';
   if (col === 'admins') return 'admins : écriture réservée à la console';
+  if (col === 'verrous') return refusVerrousRacine(op, auth, id);
+  if (col === 'comptes') return refusComptesRacine(op, auth, id);
   if (col === 'erreurs') return refusErreur(op, auth, id);
   if (col !== 'feedback') return 'collection inconnue';
   if (refuserFeedback) return 'règles non publiées';
@@ -74,6 +102,21 @@ function refusRacine(op, auth) {
   return 'opération inconnue';
 }
 
+/* Verrou de version : MÊME règle que firestore.rules. Dès que verrous/{uid} (racine, écrit par l’administrateur) porte une versionMinimale, toute écriture du compte doit
+   réécrire, dans la même requête, le jeton users/{uid}/ecritures/jeton avec l'heure du serveur (serverTimestamp) et vApp >= versionMinimale ; un ancien
+   appareil (pas de jeton) est refusé, suppressions comprises. Le document du verrou ne baisse jamais, ne se supprime pas et n'est posé que par une
+   version au moins égale. */
+function refusVerrou(uid, ops) {
+  const v = racine('verrous')[uid] || {};
+  const min = Number.isInteger(v.versionMinimale) ? v.versionMinimale : 0;
+  const jeton = ops.find(op => op.path === 'users/' + uid + '/ecritures/jeton' && op.type === 'set');
+  const jd = (jeton && jeton.data) || {};
+  const jetonOk = !!jeton && !!jd.vEcrit && jd.vEcrit.__op === 'serverTimestamp' && Number.isInteger(jd.vApp);
+  if (!min) return null;
+  if (!jetonOk) return 'verrou de version : écriture sans jeton (appareil trop ancien)';
+  if (jd.vApp < min) return 'verrou de version : version ' + jd.vApp + ' plus ancienne que ' + min;
+  return null;
+}
 function ensureUser(uid) {
   if (!collections.has(uid)) collections.set(uid, {});
   if (!versions.has(uid)) versions.set(uid, {});
@@ -168,15 +211,22 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/auth/verifier' && req.method === 'POST') { const u = users.get((await readBody(req)).email); if (u) u.verifie = true; return json(res, u ? 200 : 404, { ok: !!u }); }
     if (url.pathname === '/auth/sendVerification' && req.method === 'POST') { const u = userParUid((await readBody(req)).uid); if (u) u.envois++; return json(res, u ? 200 : 404, { ok: !!u }); }
     if (url.pathname === '/auth/user' && req.method === 'GET') { const u = userParUid(url.searchParams.get('uid')); return json(res, u ? 200 : 404, u ? { emailVerified: u.verifie !== false, envois: u.envois } : { error: 'user-not-found' }); }
+    // Taille d'un lot (vrai serveur : « Transaction too big. Decrease transaction size. » — refus observé le 11/12 sur un lot de 387 opérations,
+    // 1,1 Mo écrit + 150 fiches supprimées). Poids = octets écrits + taille des documents supprimés. Réglable par les tests (/lot/config).
+    if (url.pathname === '/lot/config' && req.method === 'POST') { const b = await readBody(req); if ('limiteOctets' in b) limiteLotOctets = b.limiteOctets || LIMITE_LOT_OCTETS_DEFAUT; if ('delaiMs' in b) delaiLotMs = b.delaiMs || 0; return json(res, 200, { ok: true }); }
+    if (url.pathname === '/lot/refus' && req.method === 'GET') return json(res, 200, refusLots.get(url.searchParams.get('uid')) || []);
     if (url.pathname === '/batch' && req.method === 'POST') {
       const { uid, ops, clientId, jetonVerifie, authUid } = await readBody(req);
+      if (delaiLotMs && clientId !== 'test-direct') await new Promise(r => setTimeout(r, delaiLotMs));
       // Collections à la racine : règles de la bulle de contact (le test peut écrire directement, clientId « test-direct », comme la console)
       if (ops.some(op => !op.path.startsWith('users/'))) {
         if (clientId !== 'test-direct') for (const op of ops) { const motif = refusRacine(op, authUid); if (motif) return json(res, 403, { error: 'permission-denied', message: motif }); }
         for (const op of ops) {
           const [col, id] = op.path.split('/');
           const c = racine(col);
-          if (op.type === 'set') c[id] = resoudreSentinelles(op.data);
+          const fusR = (a, b) => (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) ? Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map(k => [k, k in b ? fusR(a[k], b[k]) : a[k]])) : b;
+          if (op.type === 'set' && op.merge) c[id] = fusR(c[id] || {}, resoudreProfond(op.data));
+          else if (op.type === 'set') c[id] = resoudreSentinelles(op.data);
           else if (op.type === 'update') c[id] = Object.assign({}, c[id] || {}, resoudreSentinelles(op.data));
           else if (op.type === 'delete') delete c[id];
           if (!journaux.has('racine')) journaux.set('racine', []);
@@ -187,6 +237,9 @@ const server = http.createServer(async (req, res) => {
       // Règle Firestore « email_verified == true » : un jeton non vérifié ne peut rien écrire (permission-denied)
       if (exigerVerification && jetonVerifie === false) return json(res, 403, { error: 'permission-denied', message: 'email non vérifié dans le jeton' });
       ensureUser(uid);
+      // Règle Firestore : les réglages administrateur du compte (users/{uid}/reglagesAdmin) ne s'écrivent que par un compte administrateur (admins/<uid>)
+      if (clientId !== 'test-direct' && ops.some(op => /\/reglagesAdmin\//.test(op.path)) && !(authUid && racine('admins')[authUid])) return json(res, 403, { error: 'permission-denied', message: 'réglages administrateur : compte non administrateur' });
+      if (clientId !== 'test-direct') { const motif = refusVerrou(uid, ops); if (motif) return json(res, 403, { error: 'permission-denied', message: motif }); }
       const cols = collections.get(uid);
       // « Créer seulement si absent » (runTransaction du faux SDK) : refuse TOUT le batch si le document existe déjà -- 409, comme une transaction abandonnée.
       for (const op of ops) {
@@ -217,6 +270,18 @@ const server = http.createServer(async (req, res) => {
         const apres = op.type === 'set' ? op.data : Object.assign({}, current, op.data);
         const taille = Buffer.byteLength(JSON.stringify(apres));
         if (taille > 1048576) return json(res, 400, { error: 'invalid-argument', message: 'Document "' + op.path + '" cannot be written because its size (' + taille.toLocaleString('en-US') + ' bytes) exceeds the maximum allowed size of 1,048,576 bytes.' });
+      }
+      if (clientId !== 'test-direct') {
+        let octets = 0;
+        for (const op of ops) {
+          if (op.type === 'delete') { const { colName, id } = parsePath(op.path); const d = colName === 'meta' ? metas.get(uid) : cols[colName] && cols[colName][id]; octets += d ? Buffer.byteLength(JSON.stringify(d)) : 0; }
+          else octets += Buffer.byteLength(JSON.stringify(op.data || {}));
+        }
+        if (octets > limiteLotOctets) {
+          if (!refusLots.has(uid)) refusLots.set(uid, []);
+          refusLots.get(uid).push({ operations: ops.length, octets });
+          return json(res, 400, { error: 'invalid-argument', message: 'Transaction too big. Decrease transaction size.' });
+        }
       }
       const touched = new Set();
       for (const op of ops) {
@@ -260,13 +325,14 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/getdoc' && req.method === 'GET' && url.searchParams.get('racine')) {
       const col = url.searchParams.get('racine'), id = url.searchParams.get('id'), auth = url.searchParams.get('auth');
       if (col === 'admins' && (!auth || auth !== id)) return json(res, 403, { error: 'permission-denied' });
+      if ((col === 'verrous' || col === 'comptes') && url.searchParams.get('test') !== '1' && !(auth && (auth === id || estAdmin(auth)))) return json(res, 403, { error: 'permission-denied' });
       const data = racine(col)[id];
       return json(res, 200, { exists: data !== undefined, data: data || null });
     }
     if (url.pathname === '/snapshot' && req.method === 'GET' && url.searchParams.get('racine')) {
       const col = url.searchParams.get('racine'), auth = url.searchParams.get('auth'), champ = url.searchParams.get('champ'), valeur = url.searchParams.get('valeur');
       if (url.searchParams.get('test') !== '1') {
-        const permis = (col === 'feedback' && auth && (estAdmin(auth) || (champ === 'uid' && valeur === auth))) || (col === 'erreurs' && estAdmin(auth));
+        const permis = (col === 'feedback' && auth && (estAdmin(auth) || (champ === 'uid' && valeur === auth))) || ((col === 'erreurs' || col === 'verrous' || col === 'comptes') && estAdmin(auth));
         if (!permis) return json(res, 403, { error: 'permission-denied' });
       }
       const tous = racine(col), docs = {};

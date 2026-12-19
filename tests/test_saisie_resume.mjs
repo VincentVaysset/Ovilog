@@ -94,12 +94,12 @@ const poser = async (chemin, v) => { await page.fill('.rs-in[data-p="' + chemin 
 // ================================================================ 1. écran prérempli et valeurs dérivées
 await ouvrir();
 check(await page.evaluate(() => document.querySelector('.brd-title').textContent) === 'Résumé de la campagne 2026', 'titre de l\'écran');
-check(/préremplies depuis ton bilan externe du 23\/09\/2026/.test(await page.evaluate(() => document.querySelector('.brd-alert.info').textContent)) && /non disponible/.test(await page.evaluate(() => document.querySelector('.brd-alert.info').textContent)), 'bandeau : source du bilan externe + courbe non disponible');
+check(/préremplies depuis votre bilan externe du 23\/09\/2026/.test(await page.evaluate(() => document.querySelector('.brd-alert.info').textContent)) && /non disponible/.test(await page.evaluate(() => document.querySelector('.brd-alert.info').textContent)), 'bandeau : source du bilan externe + courbe non disponible');
 const pre = { 'g.adultes.misesBas': '296', 'g.antenaises.misesBas': '67', 'g.adultes.p1': '237', 'g.adultes.p2': '59', 'g.antenaises.p1': '62', 'g.antenaises.p2': '5', 'g.adultes.nesF': '177', 'g.adultes.nesM': '170', 'g.antenaises.nesF': '36', 'g.antenaises.nesM': '30', 'g.adultes.mortNes': '8', 'g.antenaises.mortNes': '6', 'g.adultes.mortsF': '13', 'g.adultes.mortsM': '12', 'g.antenaises.mortsF': '7', 'g.antenaises.mortsM': '6', 'g.adultes.adoptes': '3', 'g.antenaises.adoptes': '1',
   'b.agnelles.renouvelees': '96', 'b.agnelles.autres': '1', 'b.adultes.mortes': '16', 'b.adultes.vendues': '85', 'b.adultes.autresSorties': '2', 'b.antenaises.mortes': '6', 'b.antenaises.vendues': '5', 'b.adultes.actifs': '220', 'b.antenaises.actifs': '99', 'b.agnelles.actifs': '97',
   'a.adultes.f.vendus': '67', 'a.adultes.m.vendus': '157', 'a.adultes.f.renouveles': '96', 'a.antenaises.f.vendus': '29', 'a.antenaises.m.vendus': '23', 'a.adultes.f.actifs': '1', 'a.adultes.m.actifs': '1', 'a.antenaises.f.actifs': '0', 'a.antenaises.m.actifs': '1' };
 for (const [c, v] of Object.entries(pre)) check(await val(c) === v, 'prérempli ' + c + ' = ' + v + ', obtenu ' + await val(c));
-const der = { mb: '363', p1: '299', p2: '64', p3: '0', nf: '213', nm: '200', mn: '14', ad: '4', 'nes-a': '355', 'nes-t': '72', 'nes-tot': '427', 'ma-a': '25', 'ma-t': '13', 'ma-tot': '38', 'pro-a': '1,20', 'pro-t': '1,07', 'pro-tot': '1,18', 'mort-a': '9,30 %', 'mort-t': '26,39 %', 'mort-tot': '12,18 %', 'mapn-tot': '9,20 %', 'mnat-tot': '3,28 %', 'be-tot': '97', 'bs-a': '103', 'bs-t': '13', 'bs-tot': '116', 'b-ct': '416', 'nv-tot': '413', 'so-tot': '410', 'a-mo': '38', 'a-ve': '276', 'a-re': '96', 'a-ct': '3' };
+const der = { mb: '363', p1: '299', p2: '64', p3: '0', nf: '213', nm: '200', mn: '14', ad: '4', 'nes-a': '355', 'nes-t': '72', 'nes-tot': '427', 'ma-a': '25', 'ma-t': '13', 'ma-tot': '38', 'pro-a': '1,20', 'pro-t': '1,07', 'pro-tot': '1,18', 'mort-a': '9,3 %', 'mort-t': '26,4 %', 'mort-tot': '12,2 %', 'mapn-tot': '9,2 %', 'mnat-tot': '3,3 %', 'be-tot': '97', 'bs-a': '103', 'bs-t': '13', 'bs-tot': '116', 'b-ct': '416', 'nv-tot': '413', 'so-tot': '410', 'a-mo': '38', 'a-ve': '276', 'a-re': '96', 'a-ct': '3' };
 for (const [id, v] of Object.entries(der)) check(await txt(id) === v, 'dérivé ' + id + ' = ' + v + ', obtenu ' + await txt(id));
 const ctl = await page.evaluate(() => document.getElementById('rs-controles').textContent.replace(/\s+/g, ' '));
 check((ctl.match(/✓/g) || []).length === 4 && /Aucune incohérence/.test(ctl) && !/⚠/.test(ctl), 'contrôle : taux imprimés retrouvés (1,20 / 1,07 / 1,18 ; 9,30 / 26,39 / 12,18 %), aucune incohérence : ' + ctl);
@@ -161,7 +161,8 @@ await page.waitForTimeout(300);
 check(/REMPLACÉ/.test(confirms[0]) && await page.evaluate(() => DB.resumesCampagne['2025'].groupes.adultes.adoptes) === 3, 'remplacement : confirmation explicite ; refusée = résumé existant intact');
 reponseConfirm = true;
 // le refus réactive le bouton : attendre qu'il le soit avant de recliquer (sinon le clic tombe sur un bouton encore désactivé, machine lente)
-await waitFor(() => page.evaluate(() => { const b = document.getElementById('rs-valider'); return !!b && !b.disabled; }), { label: 'bouton Valider réactivé après le refus' });
+// … et sorti du blocage anti double appui (classe un-appui, 800 ms après le 1er appui) : sinon le 2e clic est ignoré sur une machine chargée
+await waitFor(() => page.evaluate(() => { const b = document.getElementById('rs-valider'); return !!b && !b.disabled && !b.classList.contains('un-appui'); }), { label: 'bouton Valider réactivé après le refus' });
 await page.click('#rs-valider');
 await waitFor(() => page.evaluate(() => DB.resumesCampagne['2025'].groupes.adultes.adoptes === 5), { label: 'résumé remplacé' });
 console.log('OK 4 un résumé existant n\'est remplacé qu\'après confirmation explicite (refus = intact).');

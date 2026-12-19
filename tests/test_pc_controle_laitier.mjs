@@ -31,7 +31,7 @@ let k = await kpis();
 check(k['Brebis contrôlées'][0] === '7' && /sur 10 présentes/.test(k['Brebis contrôlées'][1]), 'brebis contrôlées 7 sur 10 : ' + JSON.stringify(k['Brebis contrôlées']));
 check(k['Dernier contrôle · C3'] && k['Dernier contrôle · C3'][0] === '1 060 mL' && /6 brebis/.test(k['Dernier contrôle · C3'][1]) && /au moins un contrôle/.test(k['Brebis contrôlées'][1]), 'tuile Dernier contrôle · C3 : ' + JSON.stringify(k));
 const moy = await page.evaluate(() => [...document.querySelectorAll('#cl-moyennes .cl-moy')].map(e => [e.querySelector('.cl-moy-l').textContent, e.querySelector('.cl-moy-v').textContent.replace(/\u00a0/g, ' '), (e.querySelector('.cl-moy-n') || { textContent: '' }).textContent]));
-check(JSON.stringify(moy) === JSON.stringify([['C1', '1 494', '7 brebis'], ['C2', '1 380', '7 brebis'], ['C3', '1 060', '6 brebis']]), 'carte Moyenne par contrôle C1/C2/C3 : ' + JSON.stringify(moy));
+check(JSON.stringify(moy) === JSON.stringify([['C1', '1 494 mL', '7 brebis'], ['C2', '1 380 mL', '7 brebis'], ['C3', '1 060 mL', '6 brebis']]), 'carte Moyenne par contrôle C1/C2/C3 : ' + JSON.stringify(moy));
 check(k['Mises bas sans contrôle laitier'][0] === '2' && /1 attendue à la traite/.test(k['Mises bas sans contrôle laitier'][1]), 'mises bas sans contrôle : 2, dont 1 attendue : ' + JSON.stringify(k['Mises bas sans contrôle laitier']));
 check(await page.evaluate(() => !document.querySelector('.fiche-desktop-grid') && document.querySelector('.brd-title').textContent === 'Contrôle laitier' && /\d+ contrôles? cette campagne/.test(document.querySelector('.brd-sub').textContent)), 'titre, sous-titre, pleine largeur');
 console.log('OK 1 indicateurs : 7 brebis contrôlées sur 10 ; dernier contrôle C3 ; carte des moyennes C1 1 494 / C2 1 380 / C3 1 060 mL (7, 7, 6 brebis) ; 2 mises bas sans contrôle (1 attendue à la traite).');
@@ -59,11 +59,11 @@ await page.click('.op-filtre-opt[data-val="<"]');
 await page.click('#btn-cl-reset');
 check(await page.evaluate(() => document.getElementById('f-seuil').value === '' && document.querySelectorAll('.ctrl-filtre-opt.selected').length === 0 && document.getElementById('cl-count').textContent === '10 brebis correspondantes sur 10'), 'Réinitialiser : filtres remis à zéro');
 await page.fill('#f-date-apres', '2026-11-12');
-check((await lignes()).length === 6 && /mise bas après le 12-11-2026/.test(await page.evaluate(() => document.getElementById('cl-filtre-actif').textContent)), 'mise bas après le 12/11 : 6 brebis (4 contrôlées + 2 sans contrôle)');
+check((await lignes()).length === 6 && /mise bas après le 12\/11\/2026/.test(await page.evaluate(() => document.getElementById('cl-filtre-actif').textContent)), 'mise bas après le 12/11 : 6 brebis (4 contrôlées + 2 sans contrôle)');
 await page.click('#btn-cl-reset');
 // tri
 await page.click('#cl-table th[data-key="numero"]');
-check(await page.evaluate(() => document.querySelector('#cl-table th[data-key="numero"]').textContent.includes('▼')) && (await lignes())[0][0] === '8135', 'tri N° court décroissant');
+check(await page.evaluate(() => document.querySelector('#cl-table th[data-key="numero"]').getAttribute('aria-sort') === 'descending') && (await lignes())[0][0] === '8135', 'tri N° court décroissant');
 await page.click('#cl-table th[data-key="c2"]');
 check((await lignes())[0][3] === '820', 'tri sur C2 croissant : 820 en tête');
 console.log('OK 2 tableau : colonnes N° court / MàB / C1 / C2 / C3 (pas de Moyenne), filtre C2 < 1000 = 3 brebis surlignées, > 1000 = 4, mise bas après le, Réinitialiser, tri.');
@@ -74,17 +74,20 @@ await page.click('.ctrl-filtre-opt[data-val="2"]');
 await page.click('.op-filtre-opt[data-val="<"]');
 await page.fill('#f-seuil', '1000');
 const dist = await page.evaluate(() => ({ titre: document.querySelector('#cl-distrib .brd-ttl').textContent, nb: [...document.querySelectorAll('#cl-distrib .pc-bar > span')].map(s => s.textContent).join(','), lbl: [...document.querySelectorAll('#cl-distrib .pc-bar-lbls > span')].map(s => s.textContent).join(','), orange: [...document.querySelectorAll('#cl-distrib .pc-bar > div')].map(d => d.style.background).map(b => /--ch-ambre\b/.test(b)).join(), ligne: document.querySelector('#cl-distrib [style*="dashed"]') ? document.querySelector('#cl-distrib [style*="dashed"]').style.left : null, note: document.querySelector('#cl-distrib').textContent.replace(/\s+/g, ' ') }));
-check(dist.titre === 'Distribution du C2' && dist.nb === '0,0,3,0,0,1,1,2,0' && dist.lbl === '<500,500,800,1000,1200,1400,1600,1800,2000+', 'distribution C2 : tranches 0,0,3,0,0,1,1,2,0 : ' + JSON.stringify(dist));
-check(dist.orange === 'true,true,true,false,false,false,false,false,false' && dist.ligne === '33.3%', 'tranches sous le seuil en orange, seuil en pointillé à 33,3 % : ' + dist.orange + ' ' + dist.ligne);
+check(dist.titre === 'Distribution du C2' && dist.nb === '0,3,0,4,0' && dist.lbl === 'moins de 500,500 à 1000,1000 à 1500,1500 à 2000,2000 à 2500', 'distribution C2 : tranches 0,3,0,4,0 : ' + JSON.stringify(dist));
+check(dist.orange === 'true,true,false,false,false' && dist.ligne === '40%', 'tranches sous le seuil en orange, seuil en pointillé à 40 % : ' + dist.orange + ' ' + dist.ligne);
 check(/Sous le seuil de 1000 mL : 3 brebis/.test(dist.note) && /7 brebis\)/.test(dist.note), 'légende : 3 brebis sous le seuil, calculé sur les 7 brebis contrôlées');
 // la distribution est calculée sur les brebis CONTRÔLÉES (pas sur la vendue ni sur les brebis sans valeur) et ne dépend pas du filtre de lignes
 const dbDist = await page.evaluate(() => { const rows = DB.brebis.filter(b => (b.statut || 'active') === 'active').map(b => ({ c2: ((b.controleLaitier || []).find(c => c.controle === 2 && c.campagne === 2026) || {}).quantite })); return controleLaitierDistribution(rows.map(r => ({ c2: r.c2 === undefined ? null : r.c2 })), 2, '<', 1000).n; });
 check(dbDist === 7, 'distribution calculée sur 7 brebis contrôlées : ' + dbDist);
+// limites : une valeur pile sur une limite va dans la tranche du dessus ; 2500 (éprouvette pleine) dans « 2000 à 2500 »
+const limites = await page.evaluate(() => controleLaitierDistribution([100, 499, 500, 999, 1000, 1500, 1999, 2000, 2500].map(v => ({ c1: v })), 1).bins.map(b => b.n).join(','));
+check(limites === '2,2,1,2,2', 'limites des tranches (100, 499 | 500, 999 | 1000 | 1500, 1999 | 2000, 2500) : ' + limites);
 // sans seuil : pas de ligne en pointillé ni de tranche orange ; contrôle par défaut = le plus récent avec valeurs (C3)
 await page.click('#btn-cl-reset');
 const sans = await page.evaluate(() => ({ titre: document.querySelector('#cl-distrib .brd-ttl').textContent, ligne: !!document.querySelector('#cl-distrib [style*="dashed"]'), note: document.querySelector('#cl-distrib').textContent }));
 check(sans.titre === 'Distribution du C3' && !sans.ligne && !/seuil/.test(sans.note), 'sans filtre : distribution du dernier contrôle importé (C3), sans seuil : ' + JSON.stringify(sans));
-console.log('OK 3 distribution du contrôle choisi : 7 brebis contrôlées en 9 tranches, seuil de 1000 mL en pointillé (33,3 %), 3 tranches sous le seuil en orange, 3 brebis sous le seuil ; sans filtre : dernier contrôle, sans seuil.');
+console.log('OK 3 distribution du contrôle choisi : 7 brebis contrôlées en 5 tranches de 500 mL, seuil de 1000 mL en pointillé (40 %), 2 tranches sous le seuil en orange, 3 brebis sous le seuil ; sans filtre : dernier contrôle, sans seuil.');
 
 // ================================================================ 4. cases à cocher et barre de sélection (actions existantes)
 check(await page.evaluate(() => document.getElementById('pc-cl-selbar').classList.contains('hidden')), 'barre de sélection masquée sans sélection');
@@ -132,7 +135,7 @@ await page.click('#btn-cl-export-xlsx');
 await page.waitForFunction(() => window.__cap.some(c => c.t === 'file'));
 const ex = await page.evaluate(() => window.__cap);
 const feuille = ex.find(c => c.t === 'xlsx').s[0].rows;
-check(feuille.length === 4 && feuille[0][0] === 'N° de travail' && feuille.slice(1).map(r => r[0]).join() === '951,953,955', 'export Excel = lignes filtrées (3) : ' + JSON.stringify(feuille));
+check(feuille.length === 4 && feuille[0][0] === 'N° de travail' && feuille.slice(1).map(r => r[0]).join() === '953,951,955', 'export Excel = lignes filtrées (3), dans l\'ordre de l\'écran (tri C2 croissant gardé pendant la séance) : ' + JSON.stringify(feuille));
 await page.evaluate(() => { window.__cap.length = 0; });
 await page.click('#btn-cl-export-pdf');
 await page.waitForFunction(() => window.__cap.some(c => c.t === 'file'));

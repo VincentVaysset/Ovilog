@@ -4,7 +4,8 @@
    brebis) : HTML comparé octet pour octet à tests/ref/carnet_mobile.json (jeu SYNTHÉTIQUE, horloge figée). Les anciens
    écrans « Traitement collectif (nouveau) » et « Ajout carnet sanitaire » individuel (routes 'traitement-collectif' /
    'add-sanitaire') ont été retirés de cette référence : supprimés par ce même chantier, remplacés par le parcours unifié
-   capturé ci-dessous sous 'sanitaire' et 'carnet_depuis_fiche'. Régénérer volontairement :
+   capturé ci-dessous sous 'sanitaire' et 'carnet_depuis_fiche'. Écran 'sanitaire' régénéré volontairement le 17/12/2026 : seul le
+   choix du « N° ordonnance » change (produits dans chaque choix, ligne « Contient : … »). Régénérer volontairement :
    OVILOG_MAJ_REF=1 node test_carnet_mobile_reference.mjs */
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, existsSync } from 'fs';

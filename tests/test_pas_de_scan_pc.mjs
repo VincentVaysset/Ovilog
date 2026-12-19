@@ -35,19 +35,19 @@ for (const [nom, code] of ECRANS) {
 console.log('OK 1 ' + ECRANS.length + ' écrans PC sans libellé de scan ni de bip.');
 // champs : « Saisir un n° » / « Saisir un n° / EID », saisie d'un EID au clavier toujours possible, ids conservés
 await pc.evaluate('render("list")');
-eq(await pc.evaluate(() => [document.getElementById('scan-open').placeholder, !!document.getElementById('scan-open-err')]), ['Saisir un n° / EID', true], 'Brebis (PC) : placeholder et ids');
-await pc.evaluate('render("beliers")'); eq(await pc.evaluate(() => document.getElementById('scan-open-belier').placeholder), 'Saisir un n° / EID', 'Béliers (PC)');
-await pc.evaluate('render("agneaux")'); eq(await pc.evaluate(() => document.getElementById('scan-open-agneau').placeholder), 'Saisir un n° / EID', 'Agneaux (PC)');
-await pc.evaluate('render("agnelles-inventaire")'); eq(await pc.evaluate(() => document.getElementById('scan-open-agnelle').placeholder), 'Saisir un n° / EID', 'Agnelles (PC)');
-await pc.evaluate('render("misebas-rapide")'); eq(await pc.evaluate(() => document.getElementById('scan-misebas').placeholder), 'Saisir un n° / EID', 'Saisie de mises bas (PC)');
-await pc.evaluate('render("controle-lot-delai")'); eq(await pc.evaluate(() => document.getElementById('scan-controle-lot').placeholder), 'Saisir un n° / EID', 'Contrôle de lot (PC)');
+eq(await pc.evaluate(() => [document.getElementById('scan-open').placeholder, !!document.getElementById('scan-open-err')]), ['Saisir un n°', true], 'Brebis (PC) : placeholder et ids');
+await pc.evaluate('render("beliers")'); eq(await pc.evaluate(() => document.getElementById('scan-open-belier').placeholder), 'Saisir un n°', 'Béliers (PC)');
+await pc.evaluate('render("agneaux")'); eq(await pc.evaluate(() => document.getElementById('scan-open-agneau').placeholder), 'Saisir un n°', 'Agneaux (PC)');
+await pc.evaluate('render("agnelles-inventaire")'); eq(await pc.evaluate(() => document.getElementById('scan-open-agnelle').placeholder), 'Saisir un n°', 'Agnelles (PC)');
+await pc.evaluate('render("misebas-rapide")'); eq(await pc.evaluate(() => document.getElementById('scan-misebas').placeholder), 'Saisir un n°', 'Saisie de mises bas (PC)');
+await pc.evaluate('render("controle-lot-delai")'); eq(await pc.evaluate(() => document.getElementById('scan-controle-lot').placeholder), 'Saisir un n°', 'Contrôle de lot (PC)');
 await pc.evaluate('render("list")'); await pc.fill('#scan-open', await pc.evaluate(() => DB.brebis[0].eid)); await pc.press('#scan-open', 'Enter'); await pc.waitForTimeout(200);
 check(await pc.evaluate(() => currentView === 'detail'), 'un EID complet saisi au clavier ouvre toujours la fiche');
-console.log('OK 2 champs « Saisir un n° / EID », ids conservés, saisie d\'un EID au clavier toujours possible.');
+console.log('OK 2 champs « Saisir un n° », ids conservés, saisie d\'un EID au clavier toujours possible.');
 // le mobile ne change pas : le scan y reste
 await mob.evaluate('render("list")');
 eq(await mob.evaluate(() => document.getElementById('scan-open').placeholder), 'Scanner ou saisir un n°', 'Brebis (mobile) : libellé de scan conservé');
-await mob.evaluate('render("beliers")'); eq(await mob.evaluate(() => document.getElementById('scan-open-belier').placeholder), 'Scanner ou saisir l\'EID', 'Béliers (mobile) : libellé de scan conservé');
+await mob.evaluate('render("beliers")'); eq(await mob.evaluate(() => document.getElementById('scan-open-belier').placeholder), 'Scanner ou saisir le n°', 'Béliers (mobile) : libellé de scan conservé');
 await mob.evaluate('render("controle-lot-delai")'); check(await mob.evaluate(() => /Scanner une brebis/.test(document.getElementById('app').innerText)), 'Contrôle de lot (mobile) : « Scanner une brebis » conservé');
 await mob.evaluate('render("misebas-rapide")'); check(await mob.evaluate(() => /Scanner/.test(document.getElementById('app').innerText + [...document.querySelectorAll('input')].map(i => i.placeholder).join(' '))), 'Saisie de mises bas (mobile) : le scan reste');
 console.log('OK 3 mobile inchangé : le scan reste.');

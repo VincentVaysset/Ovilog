@@ -99,15 +99,21 @@ const poserMobile = async (c) => {
   for (const k of c.cas || []) await mob.click(`#echo-cas-list [data-val="${k}"]`);
   return mob.evaluate(() => [...document.querySelectorAll('.sp-check:checked')].map(x => x.dataset.id).map(id => DB.brebis.find(b => b.id === id).eid.slice(-5)).sort());
 };
+// PC : mêmes critères posés en filtres d'entonnoir sur les colonnes Échos du panneau d'affectation (valeurs = clés des critères communs)
 const poserPc = async (c) => {
-  await pc.evaluate(() => { DB.lots = [{ id: 'LP', nom: 'Parité', dateCreation: '2026-10-03', membres: [], journal: 1, membresEmpreinte: empreinteMembresLot([]), journalN: 0 }]; lotsPcEtat = lotsPcEtatInitial(); lotsPcEtat.lotId = 'LP'; lotsPcEtat.onglet = 'echos'; render('lots'); });
+  await pc.evaluate(c => {
+    DB.lots = [{ id: 'LP', nom: 'Parité', dateCreation: '2026-10-03', membres: [], journal: 1, membresEmpreinte: empreinteMembresLot([]), journalN: 0 }];
+    lotsPcEtat = lotsPcEtatInitial(); lotsPcEtat.lotId = 'LP'; lotsPcEtat.F = filtresLotsVides(); if (c.campagne) lotsPcEtat.F.echo.campagne = c.campagne;
+    effacerEntonnoir('lots'); lotsPcEtat.entonnoirLot = 'LP'; lotsPcEtat.groupes = new Set(['echos']);
+    const f = [];
+    if (c.type) f.push({ cle: 'echoType', op: 'parmi', valeurs: [c.type] });
+    if (c.stades) f.push({ cle: 'echoStade', op: 'parmi', valeurs: c.stades });
+    if (c.agneaux) f.push({ cle: 'echoAgn', op: 'parmi', valeurs: c.agneaux });
+    if (c.cas) f.push({ cle: 'echoCas', op: 'parmi', valeurs: c.cas });
+    etatEntonnoir('lots').filtres = f;
+    render('lots');
+  }, c);
   await pc.waitForSelector('#lt-table');
-  if (c.stadesAvant) for (const s of c.stades) await pc.click(`.lt-echo-stade[data-val="${s}"]`);
-  if (c.type) await pc.click(`#lt-echo-type .opt-btn[data-val="${c.type}"]`);
-  if (c.campagne) await pc.selectOption('#lt-echo-campagne', String(c.campagne));
-  for (const s of c.stadesAvant ? [] : (c.stades || [])) await pc.click(`.lt-echo-stade[data-val="${s}"]`);
-  for (const a of c.agneaux || []) await pc.click(`.lt-echo-agn[data-val="${a}"]`);
-  for (const k of c.cas || []) await pc.click(`.lt-echo-cas-chip[data-val="${k}"]`);
   return pc.evaluate(() => [...document.querySelectorAll('#lt-table tr[data-eid]')].map(r => r.children[1].textContent.trim()).sort());
 };
 await jeu(mob);
@@ -140,7 +146,7 @@ await mob.click('#echo-type-list [data-val="constat"]'); await mob.click('#echo-
 await mob.click('#btn-save-lot-reforme'); await mob.waitForTimeout(100);
 const lf = await mob.evaluate(() => { const l = DB.lots[1]; return { type: l.type, date: l.dateCreation, j: l.journal, m: l.membres.map(e => e.slice(-5)) }; });
 eq(lf, { type: 'reforme', date: '2026-10-03', j: 1, m: ['80002'] }, 'lot de réforme créé par critères (constat Vide)');
-check(await mob.evaluate(() => { render('add-lot'); document.getElementById('f-lot-nom').value = 'X'; document.getElementById('f-lot-date').value = ''; document.getElementById('btn-save-lot').click(); return document.getElementById('err').textContent; }) === 'Renseigne la date.', 'date obligatoire sur le lot de recherche');
+check(await mob.evaluate(() => { render('add-lot'); document.getElementById('f-lot-nom').value = 'X'; document.getElementById('f-lot-date').value = ''; document.getElementById('btn-save-lot').click(); return document.getElementById('err').textContent; }) === 'Renseignez la date.', 'date obligatoire sur le lot de recherche');
 console.log('OK 4 création : recherche (nom et date tapés au clavier, 3 doubles, journalisé) ; réforme (constat Vide) ; critères sans effet sur nom / date ; date obligatoire.');
 
 // ================================================================ 5. aucune écriture sur les brebis ; données réelles en lecture seule

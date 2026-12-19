@@ -51,7 +51,7 @@ for (const [nom, code] of VUES_GABARIT.concat([['Agneaux', 'render("agneaux")'],
 }
 console.log('OK gabarit PC, titre unique : ' + nTitres + ' écrans sans titre répété ; pleine largeur : ' + nLarges + ' écrans (marge 24 px, aucun bloc plafonné).');
 // Section 3 : exports
-const VUES_EXPORTS = VUES_GABARIT.concat([['Échographies, résultats', 'echoPcEtat=null;render("echo-rapide")'], ['Traitements 12 mois', 'render("traitements-12-mois")'], ['Production laitière', 'render("qualite")'], ['Bilan de lactation', 'bilanCampagneTab="lactation";render("bilan-campagne")'], ['Tri des agnelles', 'render("agnelles")']]);
+const VUES_EXPORTS = VUES_GABARIT.concat([['Échographies, résultats', 'echoPcEtat=null;render("echo-rapide")'], ['Traitements 12 mois', 'render("traitements-12-mois")'], ['Production laitière', 'render("qualite")'], ['Bilan de lactation', 'bilanCampagneTab="lactation";render("bilan-campagne")'], ['Tri des agnelles', 'render("agnelles")'], ['Tri des agnelles, Gardées', 'triPcEtat=null;render("agnelles");triPcEtat.onglet="gardees";render("agnelles")']]);
 let nExp = 0;
 for (const [nom, code] of VUES_EXPORTS) {
   await pc.evaluate(code); await pc.waitForTimeout(120);
@@ -63,7 +63,7 @@ for (const [nom, code] of VUES_EXPORTS) {
   for (const b of r) {
     check(!/\.xlsx|^Exporter/.test(b.t), nom + ' : libellé d\'export à l\'ancienne « ' + b.t + ' »');
     if (/excel|xlsx/i.test(b.id + b.t) && !/pdf/i.test(b.id + b.t)) check(b.bg === BLANC && /^Export Excel$/.test(b.t), nom + ' : « ' + b.t + ' » doit être « Export Excel » en blanc (' + b.bg + ')');
-    else if (/pdf/i.test(b.id + b.t) && !/ce lot|bilan par âge/i.test(b.t)) check(b.bg === VERT, nom + ' : « ' + b.t + ' » doit être un bouton PDF vert (' + b.bg + ')');
+    else if (/pdf/i.test(b.id + b.t) && !/ce lot|bilan par âge/i.test(b.t) ) check(b.bg === VERT, nom + ' : « ' + b.t + ' » doit être un bouton PDF vert (' + b.bg + ')');
     nExp++;
   }
   const xl = r.find(b => /^Export Excel$/.test(b.t)), pdf = r.find(b => /^Export PDF$/.test(b.t));
@@ -75,7 +75,7 @@ console.log('OK gabarit PC, exports : ' + nExp + ' boutons d\'export (Excel blan
   const lire = () => pc.evaluate(() => { const cs = e => getComputedStyle(e), b = document.getElementById('mv-barre'), amb = document.getElementById('mv-ambre'), v = document.getElementById('mv-valider'), cat = document.querySelector('.mv-cat.selected'), typ = document.querySelector('.mv-type.on');
     return { barre: cs(b).backgroundColor, bord: cs(b).borderTopWidth, ambreVisible: amb.getBoundingClientRect().height > 0, ambreTxt: amb.textContent, ambreBg: cs(amb).backgroundColor, vertBg: cs(v).backgroundColor, cat: cs(cat).backgroundColor, typ: typ ? cs(typ).backgroundColor : null, rouges: [...document.querySelectorAll('#pc-mouvements *')].filter(e => e.getBoundingClientRect().width > 150 && ['rgb(251, 227, 224)', 'rgb(163, 58, 49)'].includes(cs(e).backgroundColor)).length }; });
   const VERT = 'rgb(53, 127, 75)', PASTEL = 'rgb(227, 243, 230)', BLANC = 'rgb(255, 255, 255)', AMBRE = 'rgb(251, 238, 215)';
-  for (const [type, ambre] of [['Vente', false], ['Morte', true], ['Perte', true], ['Autoconsommation', true]]) {
+  for (const [type, ambre] of [['Vente', false], ['Mort', true], ['Perte', true], ['Autoconsommation', true]]) {
     await pc.evaluate(t => { mvPcEtat = mvPcEtatInitial(); mvPcEtat.type = t; render('mouvement-groupe'); }, type); await pc.waitForTimeout(120);
     const m = await lire();
     check(m.barre === BLANC && m.bord === '1px', type + ' : barre de validation neutre (blanc à bord) : ' + m.barre);
@@ -85,7 +85,7 @@ console.log('OK gabarit PC, exports : ' + nExp + ' boutons d\'export (Excel blan
     check(m.ambreVisible === ambre, type + ' : ligne ambre ' + (ambre ? 'visible' : 'absente'));
     if (ambre) check(m.ambreBg === AMBRE && /Sortie définitive/.test(m.ambreTxt), type + ' : ligne ambre « Sortie définitive » : ' + m.ambreBg + ' / ' + m.ambreTxt);
   }
-  console.log('OK gabarit PC, Mouvements d\'animaux : barre neutre, puces vert pastel, « Valider » vert, ligne ambre pour Morte / Perte / Autoconsommation seulement.');
+  console.log('OK gabarit PC, Mouvements d\'animaux : barre neutre, puces vert pastel, « Valider » vert, ligne ambre pour Mort / Perte / Autoconsommation seulement.');
 }
 // Section 5 : menu latéral sur une seule ligne
 {

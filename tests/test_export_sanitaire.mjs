@@ -52,12 +52,16 @@ if (process.env.OVILOG_MAJ_REF === '1' || !existsSync(REF)) {
 }
 const ref = JSON.parse(readFileSync(REF, 'utf8'));
 const N = 8;   // colonnes d'origine
+// Colonne N° : seul son FORMAT change avec le chantier « N° officiel » (« n°00012100017 » devient « FR 000121 00017 » ; un EID de forme anormale,
+// comme les 16 chiffres de ce jeu, est montré tel qu'enregistré) : elle est comparée sur les 11 chiffres du n° national, le reste à l'identique.
+const n11 = v => /\d{11}/.test(String(v).replace(/\D/g, '')) ? String(v).replace(/\D/g, '').slice(-11) : v;
+const sansFormatN = lignes => lignes.map((l, i) => i === 0 && l[0] === 'N°' ? l : [n11(l[0]), ...l.slice(1)]);
 
 // ================================================================ 1. colonnes existantes identiques (Excel), sans filtre et avec filtres
 for (const cas of ['sans_filtre', 'avec_filtres']) {
   const x = avant[cas + '_xlsx'], r = ref[cas + '_xlsx'];
   check(x.length === r.length && x.length > 1, cas + ' Excel : même nombre de lignes (' + x.length + ' / ' + r.length + ')');
-  check(JSON.stringify(x.map(l => l.slice(0, N))) === JSON.stringify(r), cas + ' Excel : les 8 colonnes d\'origine sont identiques, mêmes lignes dans le même ordre');
+  check(JSON.stringify(sansFormatN(x.map(l => l.slice(0, N)))) === JSON.stringify(sansFormatN(r)), cas + ' Excel : les 8 colonnes d\'origine sont identiques, mêmes lignes dans le même ordre');
   check(x.every(l => l.length === N + 6), cas + ' Excel : 6 colonnes ajoutées sur chaque ligne');
   check(JSON.stringify(x[0].slice(N)) === JSON.stringify(['Voie', 'Durée (jours)', 'Date de fin', 'Fait par', 'Reprise du lait', 'Vente / départ dès le']), cas + ' Excel : en-têtes ajoutés : ' + x[0].slice(N));
 }
@@ -68,7 +72,7 @@ for (const cas of ['sans_filtre', 'avec_filtres']) {
   const p = avant[cas + '_pdf'], r = ref[cas + '_pdf'];
   check(p.title === r.title && p.nomFichier === r.nomFichier, cas + ' PDF : titre et nom de fichier identiques : ' + p.nomFichier);
   check(JSON.stringify(p.labels.slice(0, N)) === JSON.stringify(r.labels), cas + ' PDF : en-têtes d\'origine identiques et dans le même ordre');
-  check(JSON.stringify(p.rows.map(l => l.slice(0, N))) === JSON.stringify(r.rows), cas + ' PDF : valeurs des 8 colonnes d\'origine identiques, mêmes lignes');
+  check(JSON.stringify(sansFormatN(p.rows.map(l => l.slice(0, N)))) === JSON.stringify(sansFormatN(r.rows)), cas + ' PDF : valeurs des 8 colonnes d\'origine identiques, mêmes lignes');
   check(['Date de fin', 'Voie', 'Fait par'].every(l => p.labels.includes(l)), cas + ' PDF : date de fin, voie, fait par présents : ' + p.labels.join(' | '));
 }
 console.log('OK 2 PDF : 8 colonnes d\'origine identiques (en-têtes, valeurs, lignes, titre, nom de fichier), sans filtre et avec filtres ; date de fin, voie, fait par ajoutés.');
@@ -82,9 +86,9 @@ await page.evaluate(() => {
 const apres = await capture();
 const lignes = apres.sans_filtre_xlsx;
 const ln = (produit, date) => lignes.find(l => l[3] === produit && l[4] === date);
-const recent = ln('Intramicine', '30-09-2026'), vaccin = ln('Bravoxin 10', '01-10-2026'), ancien = ln('Intramicine', '20-09-2026'), plaie = lignes.find(l => l[3] === 'Aluspray');
-check(JSON.stringify(recent.slice(N)) === JSON.stringify(['Intramusculaire', 3, '02-10-2026', 'Dr Martin', '10-10-2026', '31-10-2026']), 'soin récent (30/09, 3 jours, lait 7, viande 28) : dernière 02/10, lait 10/10, viande 31/10 : ' + JSON.stringify(recent.slice(N)));
-check(JSON.stringify(vaccin.slice(N)) === JSON.stringify(['Sous-cutanée', 1, '01-10-2026', 'Éleveur', 'aucune attente', 'aucune attente']), 'délai 0 : « aucune attente » : ' + JSON.stringify(vaccin.slice(N)));
+const recent = ln('Intramicine', '30\/09\/2026'), vaccin = ln('Bravoxin 10', '01\/10\/2026'), ancien = ln('Intramicine', '20\/09\/2026'), plaie = lignes.find(l => l[3] === 'Aluspray');
+check(JSON.stringify(recent.slice(N)) === JSON.stringify(['Intramusculaire', 3, '02\/10\/2026', 'Dr Martin', '10\/10\/2026', '31\/10\/2026']), 'soin récent (30/09, 3 jours, lait 7, viande 28) : dernière 02/10, lait 10/10, viande 31/10 : ' + JSON.stringify(recent.slice(N)));
+check(JSON.stringify(vaccin.slice(N)) === JSON.stringify(['Sous-cutanée', 1, '01\/10\/2026', 'Éleveur', 'aucune attente', 'aucune attente']), 'délai 0 : « aucune attente » : ' + JSON.stringify(vaccin.slice(N)));
 check(ancien && ancien.slice(N).every(v => v === '—'), 'ancien soin (sans voie, durée ni intervenant) : les 6 valeurs ajoutées en « — » : ' + JSON.stringify(ancien && ancien.slice(N)));
 check(plaie.slice(N).every(v => v === '—'), 'ancien soin de plaie : toutes les valeurs ajoutées en « — » : ' + JSON.stringify(plaie.slice(N)));
 const sele = lignes.find(l => l[3] === 'Séléphérol');

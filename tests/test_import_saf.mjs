@@ -106,7 +106,7 @@ await lancerImport();
 check(JSON.stringify(await ids()) === '["imp1"]', 'import réussi attendu, obtenu ' + JSON.stringify(await ids()));
 check((await internes()).length === 1, 'copie interne attendue');
 const alerteOk = dialogs.find(d => /Import réussi/.test(d));
-check(alerteOk && /emplacement que tu as choisi/.test(alerteOk) && /copie interne/.test(alerteOk), 'message de succès honnête attendu, obtenu ' + alerteOk);
+check(alerteOk && /emplacement que vous avez choisi/.test(alerteOk) && /copie interne/.test(alerteOk), 'message de succès honnête attendu, obtenu ' + alerteOk);
 const dbQuandSaveAs = await page.evaluate(() => window.__saveAsCalls[0].dbJson);
 check(JSON.parse(dbQuandSaveAs).brebis[0].id === 'orig1', 'saveAs doit être appelé AVANT le remplacement (DB encore d\'origine)');
 console.log('OK 1: succès -- export visible relu, copie interne écrite, message honnête, export demandé AVANT le remplacement.');

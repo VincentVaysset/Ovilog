@@ -47,7 +47,7 @@ const m = await ouvrir(false);
 await m.evaluate(() => { agneauxMobileTab = 'attente'; render('agneaux'); });
 eq(await onglets(m), ['En attente (2)*', 'Vendus (1)', 'Morts (2)'], 'segmenté avec effectifs, « En attente » actif');
 eq(await m.evaluate(() => pageTitle.textContent), 'Agneaux (5)', 'titre inchangé');
-check(await m.evaluate(() => !!document.querySelector('.al-scan #scan-open-agneau') && !!document.getElementById('scan-open-agneau-err') && document.getElementById('scan-open-agneau').placeholder === "Scanner ou saisir l'EID"), 'champ de scan nu, ids et texte conservés');
+check(await m.evaluate(() => !!document.querySelector('.al-scan #scan-open-agneau') && !!document.getElementById('scan-open-agneau-err') && document.getElementById('scan-open-agneau').placeholder === "Scanner ou saisir le n°"), 'champ de scan nu, ids et texte conservés');
 eq(await nums(m), ['n°00801', 'n°00802'], 'agneaux en attente');
 const c1 = await m.evaluate(() => {
   const cartes = [...document.querySelectorAll('.ag-carte')];
@@ -58,10 +58,10 @@ const c1 = await m.evaluate(() => {
     gros: document.querySelectorAll('.btn-voir-fiche-agneau, .btn-voir-mere-agneau, .btn-voir-mere-adoptive-agneau, .ag-carte .btn').length, debord: document.documentElement.scrollWidth > 390 };
 });
 eq(c1.sexes, ['♂', '♀'], 'sexe');
-eq(c1.statut, ['reg-pastille ambre|En attente', 'reg-pastille ambre|En attente'], 'pastille de statut');
+eq(c1.statut, ['reg-pastille ambre|Sous la mère', 'reg-pastille ambre|Sous la mère'], 'pastille de statut : devenir de l\'agneau (devenirAgneauFiche)');
 eq(c1.nee, ['Né le 25/09 · mère n°08133', 'Né le 25/09 · mère n°08133'], 'Né le … · mère n°…');
 eq(c1.sortie.concat(c1.annuler), [false, false, false, false], 'pas de ligne de sortie ni d\'annulation en attente');
-check(c1.v.txt === 'Vendu' && c1.mo.txt === 'Mort' && Math.abs(c1.v.y - c1.mo.y) <= 1 && c1.v.x < c1.mo.x && c1.v.bg === 'rgb(53, 127, 75)' && c1.mo.bg === 'rgb(255, 255, 255)', 'deux pilules côte à côte : Vendu vert plein, Mort en secondaire (audit charte C : jamais de rouge plein) : ' + JSON.stringify([c1.v, c1.mo]));
+check(c1.v.txt === 'Vente' && c1.mo.txt === 'Mort' && Math.abs(c1.v.y - c1.mo.y) <= 1 && c1.v.x < c1.mo.x && c1.v.bg === 'rgb(53, 127, 75)' && c1.mo.bg === 'rgb(255, 255, 255)', 'deux pilules côte à côte : Vendu vert plein, Mort en secondaire (audit charte C : jamais de rouge plein) : ' + JSON.stringify([c1.v, c1.mo]));
 eq(c1.gros, 0, 'plus de gros boutons empilés (Voir la fiche, Voir la fiche de la mère, mère adoptive)');
 check(!c1.debord, 'aucun débordement horizontal à 390 px');
 console.log('OK 1 segmenté, cartes, pilules Vendu / Mort.');
@@ -86,7 +86,7 @@ check(await m.evaluate(() => currentView === 'agneaux' && !!document.getElementB
 await m.click('#lambsortie-acheteur-list .chip >> text=Acheteur C'); await m.click('#lambsortie-confirm');
 eq(await onglets(m), ['En attente (1)*', 'Vendus (2)', 'Morts (2)'], 'après la vente : effectifs à jour');
 const e1 = await m.evaluate(() => { const l = DB.brebis[0].agnelages[0].lambs[0]; return { f: l.statutFinal, mv: l.mouvements[l.mouvements.length - 1].type + '|' + l.mouvements[l.mouvements.length - 1].acheteur, saves: window.__saves }; });
-eq(e1, { f: 'vendu', mv: 'Vendu|Acheteur C', saves: 1 }, 'écriture : statutFinal + mouvement Vendu + acheteur, un enregistrement');
+eq(e1, { f: 'vendu', mv: 'Vente|Acheteur C', saves: 1 }, 'écriture : statutFinal + mouvement « Vente » (libellé du registre) + acheteur, un enregistrement');
 await m.click('.ag-carte >> nth=0 >> .btn-agneau-mort'); await m.click('#lambsortie-confirm');
 eq(await onglets(m), ['En attente (0)*', 'Vendus (2)', 'Morts (3)'], 'après la mort : effectifs à jour');
 check(await m.evaluate(() => /Aucun agneau en attente/.test(document.querySelector('.ag-liste').textContent)), 'onglet vide : message');

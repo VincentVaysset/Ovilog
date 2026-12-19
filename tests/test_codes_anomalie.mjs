@@ -62,7 +62,7 @@ async function ouvrir(bureau) {
   eq(await p.evaluate(() => DB.brebis[0].controleLaitier.map(c => c.anomalie)), [3, 2, 9], 'codes enregistrés inchangés');
   // fiche brebis : code et nom, pastille ambre, texte échappé
   await p.evaluate(() => { currentSheepId = 'b1'; ficheBrebisTabSheepId = 'b1'; ficheBrebisTab = 'ctrl'; render('detail'); }); await p.waitForTimeout(300);
-  eq(await p.$$eval('.cl-ano-fiche', ts => ts.map(t => t.textContent)), ['09 · Tarie', '02 · Lait <anormal>', '03 · Boucle électronique manquante'], 'fiche : code et nom');
+  eq(await p.$$eval('.cl-ano-fiche', ts => ts.map(t => t.textContent)), ['03 · Boucle électronique manquante', '02 · Lait <anormal>', '09 · Tarie'], 'fiche (PC : tableau par n° de contrôle, C1 à C3) : code et nom');
   check(await p.$$eval('.cl-ano-fiche', ts => ts.every(t => t.classList.contains('compact-tag-amber'))), 'fiche : pastilles ambre');
   check(!(await p.$('.cl-ano-fiche b, .cl-ano-fiche anormal')), 'fiche : libellé échappé');
   // tableau PC du contrôle laitier : légende

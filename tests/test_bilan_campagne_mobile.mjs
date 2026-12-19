@@ -1,9 +1,9 @@
 /* Bilan de campagne MOBILE (maquette « Bilan de campagne mobile », mise à jour) : onglets « Brebis à régulariser » et « Bilan de reproduction ».
-   - Libellés d'onglets raccourcis sur mobile (À régulariser / Reproduction / Économique / Lactation), PC inchangé.
+   - Libellés d'onglets raccourcis sur mobile (À régulariser / Technique / Économique ; sous-onglets Synthèse / Repro / Lactation), PC en libellés complets.
    - Brebis à régulariser : bande rouge des incohérences (ouvre la liste, « Ouvrir la fiche »), barre d'avancement, 4 tuiles = chiffres de la page PC,
      carte « À régulariser » (recherche par n°, filtre d'âge, 8 lignes puis « Voir les N autres »), sections « Ont mis bas » / « Vides définitives »
      repliables, export Excel (même fichier que le PC), chaque ligne ouvre la fiche sans rien écrire, plus de carte « sans contrôle laitier ».
-   - Bilan de reproduction : sélecteur de campagne, taux de réussite, 4 tuiles et tableau par groupe d'âge = chiffres de la page PC, « Tout afficher »,
+   - Bilan de reproduction : sélecteur de campagne (plus de taux de réussite), 4 tuiles et tableau par groupe d'âge = chiffres de la page PC, « Tout afficher »,
      « Détail par millésime » repliable (= tableau PC), lots IA / Éponge en cartes repliables = tableaux PC (campagne en cours seulement, comme sur PC),
      boutons PDF, aucun graphique / comparatif / mouvements sur mobile.
    - PDF inchangés : mêmes octets sur PC et sur mobile (bilan par âge, bilan complet, lot IA, lot Éponge).
@@ -50,12 +50,14 @@ const pc = await ouvrir(true), mob = await ouvrir(false);
 
 // ================================================================ 1. onglets
 await aller(mob, 'incoherences');
-eq(await mob.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['À régulariser', 'Reproduction', 'Économique', 'Lactation'], 'onglets mobile raccourcis');
+eq(await mob.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['À régulariser', 'Technique', 'Économique'], 'onglets mobile raccourcis');
 check(await mob.evaluate(() => { const r = [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.getBoundingClientRect()); return r.every(x => x.height >= 44) && new Set(r.map(x => Math.round(x.top))).size === 1 && document.documentElement.scrollWidth <= 390; }), 'onglets sur une ligne (≥ 44 px), pas de défilement horizontal');
 await aller(pc, 'incoherences');
-eq(await pc.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['Brebis à régulariser', 'Bilan de reproduction', 'Bilan économique', 'Bilan de lactation'], 'onglets PC inchangés');
-await mob.click('.tab-bar .tab-btn[data-tab="reproduction"]');
-check(await mob.evaluate(() => bilanCampagneTab === 'reproduction' && !!document.getElementById('btn-export-bilan-complet-pdf')), 'clic sur « Reproduction » : onglet ouvert');
+eq(await pc.evaluate(() => [...document.querySelectorAll('.tab-bar .tab-btn')].map(b => b.textContent)), ['Brebis à régulariser', 'Bilan technique', 'Bilan économique'], 'onglets PC');
+await mob.click('.tab-bar .tab-btn[data-tab="technique"]');
+eq(await mob.evaluate(() => [...document.querySelectorAll('#bt-sous-onglets .tab-btn')].map(b => b.textContent)), ['Synthèse', 'Repro', 'Lactation'], 'sous-onglets mobile du Bilan technique');
+await mob.click('#bt-sous-onglets .tab-btn[data-tab="reproduction"]');
+check(await mob.evaluate(() => bilanCampagneTab === 'reproduction' && !!document.getElementById('btn-export-bilan-complet-pdf')), 'clic sur « Repro » : sous-onglet ouvert');
 await mob.click('.tab-bar .tab-btn[data-tab="incoherences"]');
 console.log('OK 1 onglets : libellés raccourcis sur mobile (une ligne, ≥ 44 px), libellés complets sur PC, navigation entre onglets.');
 
@@ -150,11 +152,11 @@ const tuilesR = await mob.evaluate(() => [...document.querySelectorAll('.bc-tuil
 eq(tuilesR.map(t => t[3]), ['vert', 'bleu', 'ambre', /^0([,.]0+)?\s*%?$/.test(String(tuilesR[3][1]).trim()) ? 'neutre' : 'ambre'], 'couleurs des tuiles (audit charte B : mortalité après naissance ambre, neutre à 0)');
 eq(tuilesR.map(t => norm(t[1])), kpiR.map(k => norm(k[1])), 'valeurs des 4 tuiles = indicateurs de la page PC');
 kpiR.forEach((k, i) => { const nb = (k[2].match(/\d+/g) || []).join('/').split('/')[0]; check(!nb || tuilesR[i][2].includes(nb), 'sous-titre tuile « ' + tuilesR[i][0] + ' » = ' + k[2].slice(0, 40) + ' / ' + tuilesR[i][2]); });
-const tauxPc = await pc.evaluate(() => { const a = document.querySelector('.brd-alert.info strong'); return a ? a.textContent : null; });
-check(tauxPc && norm(await mob.textContent('.bc-taux b')) === norm(tauxPc), 'taux de réussite = page PC : ' + tauxPc);
+// « Taux de réussite global » retiré (07/12) : le taux de référence est « mises bas / PMB » de la Synthèse
+check(await pc.evaluate(() => !/Taux de réussite/.test(document.getElementById('app').textContent)) && await mob.evaluate(() => !document.querySelector('.bc-taux') && !/de réussite/.test(document.getElementById('app').textContent)), 'Reproduction : plus de ligne « Taux de réussite global » (PC et mobile)');
 const ligPc = await pc.evaluate(() => [...document.querySelector('.brd-t').querySelectorAll('tr')].slice(1).map(tr => [...tr.children].map(td => td.textContent.trim())));
 const ligMobCles = await mob.evaluate(() => [...document.querySelectorAll('#bc-groupes .bc-lg:not(.hidden)')].map(l => [...l.children].map(c => c.textContent.trim())));
-eq(ligMobCles.map(l => l[0]), ['Brebis présentes', 'Mises bas', 'Fertilité', 'Prolificité', 'Agneaux nés', 'Femelles', 'Mâles', 'Morts-nés', 'Morts après naissance', 'Mortinatalité', 'Mortalité après naissance', 'Mortalité totale'], 'lignes affichées d\'office : agneaux (femelles, mâles) et mortalité');
+eq(ligMobCles.map(l => l[0]), ['Brebis présentes à la mise bas (PMB)', 'Mises bas', 'Fertilité', 'Prolificité', 'Agneaux nés', 'Femelles', 'Mâles', 'Morts-nés', 'Morts après naissance', 'Mortinatalité', 'Mortalité après naissance', 'Mortalité totale'], 'lignes affichées d\'office : agneaux (femelles, mâles) et mortalité');
 await mob.click('#bc-tout-afficher');
 const ligMob = await mob.evaluate(() => [...document.querySelectorAll('#bc-groupes .bc-lg')].map(l => [...l.children].map(c => c.textContent.trim())));
 check(await mob.evaluate(() => document.querySelectorAll('#bc-groupes .bc-lg.hidden').length === 0) && (await mob.textContent('#bc-tout-afficher')) === 'Réduire', '« Tout afficher » montre toutes les lignes');
@@ -162,7 +164,7 @@ eq(ligMob.map(l => l.slice(1)), ligPc.map(l => l.slice(1)), 'toutes les valeurs 
 check(ligMob.every((l, i) => ligPc[i][0].startsWith(l[0])), 'mêmes libellés (abrégés) : ' + ligMob.map(l => l[0]).join(' | '));
 await mob.click('#bc-tout-afficher');
 check(await mob.evaluate(() => document.querySelectorAll('#bc-groupes .bc-lg:not(.hidden)').length === 12), '« Réduire » revient aux 12 lignes affichées d\'office');
-console.log('OK 6 Bilan de reproduction : taux ' + tauxPc + ', 4 tuiles et ' + ligMob.length + ' lignes du tableau par groupe d\'âge = page PC ; 12 lignes d\'office puis « Tout afficher » / « Réduire ».');
+console.log('OK 6 Bilan de reproduction : plus de taux de réussite, 4 tuiles et ' + ligMob.length + ' lignes du tableau par groupe d\'âge = page PC ; 12 lignes d\'office puis « Tout afficher » / « Réduire ».');
 
 // ================================================================ 7. détail par millésime (repliable) = tableau PC
 const millPc = await pc.evaluate(() => [...document.querySelectorAll('.brd-t')].find(t => /Millésime/.test(t.textContent)).querySelectorAll('tr:not(:first-child)').length && [...[...document.querySelectorAll('.brd-t')].find(t => /Millésime/.test(t.textContent)).querySelectorAll('tr')].slice(1).map(tr => [...tr.children].map(td => td.textContent.replace('antenaises', '').trim())));

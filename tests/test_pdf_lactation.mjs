@@ -1,4 +1,4 @@
-/* PDF « Bilan de lactation » : tient sur 1 page A4 avec, en plus des 3 tuiles et du tableau comparatif, les deux histogrammes mensuels de la page PC (litrage du tank en milliers de litres, brebis présentes avec trait pointillé de moyenne) ;
+/* PDF « Bilan de lactation » : tient sur 1 page A4 avec, en plus des 3 tuiles et du tableau comparatif, les deux histogrammes mensuels de la page PC (litrage du tank en litres entiers, brebis présentes avec trait pointillé de moyenne) ;
    mêmes chiffres que la page PC, résumé de campagne compris (dénominateur « mises bas du résumé »), et MÊME PDF, octet pour octet, sur PC et sur mobile (avant : le PC seul tenait compte du résumé). Cas sans tank ni effectif : notes à la place des barres.
    Jeu SYNTHÉTIQUE, saveOrShareBinaryFile remplacé, aucune donnée réelle. */
 import { chromium } from 'playwright';
@@ -50,7 +50,7 @@ const [bp, bm] = await les2(() => jeuBase());
 check(bp === bm, 'même PDF, octet pour octet, sur PC et sur mobile');
 const r = lire(Buffer.from(bp, 'base64'));
 eq([r.pages, Math.round(r.taille[0]), Math.round(r.taille[1])], [1, 595, 842], 'une seule page A4 portrait');
-for (const t of ['Bilan de lactation', 'Litrage par mois', 'Brebis présentes, moyenne mensuelle', 'en milliers de litres', 'moyenne 3', '4,2', '5,1']) check(r.texte.includes(t), 'texte « ' + t + ' » présent dans le PDF');
+for (const t of ['Bilan de lactation', 'Litrage par mois', 'Brebis présentes, moyenne mensuelle', 'en litres', 'moyenne 3', '4 200', '5 100']) check(r.texte.includes(t), 'texte « ' + t + ' » présent dans le PDF');
 for (const m of ['Oct', 'Nov', 'Déc', 'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun', 'Jul', 'Aoû', 'Sep']) check(r.texte.includes(m), 'mois ' + m + ' en abscisse');
 const barres = r.fills.filter(f => f[3] > 25 && f[3] < 45 && f[4] > 0.9 && f[4] < 90 && (proche(f, VERT) || proche(f, VFONCE)));
 eq(barres.length, 14, 'barres : 2 mois de tank + 12 mois d\'effectif');
@@ -66,7 +66,7 @@ const [rp, rm] = await les2(() => {
 });
 check(rp === rm, 'avec un résumé de campagne : même PDF, octet pour octet, sur PC et sur mobile (le PC seul tenait compte du résumé)');
 const r2 = lire(Buffer.from(rp, 'base64'));
-for (const t of ['108178,0 L', '351', '308,2 L', '285,4 L', '96,7 %', '363']) check(r2.texte.includes(t) || r2.texte.includes(t.replace(',0', '')), 'chiffre « ' + t + ' » (page PC) dans le PDF : ' + r2.texte.replace(/\s+/g, ' ').slice(0, 300));
+for (const t of ['108 178 L', '351', '308,2 L', '285,4 L', '96,7 %', '363']) check(r2.texte.includes(t) || r2.texte.includes(t.replace(',0', '')), 'chiffre « ' + t + ' » (page PC) dans le PDF : ' + r2.texte.replace(/\s+/g, ' ').slice(0, 300));
 check(r2.texte.includes('Aucune saisie tank sur cette campagne.'), 'sans tank : note à la place du premier histogramme');
 eq(r2.pages, 1, 'toujours 1 page');
 console.log('OK 2 résumé de campagne : 96,7 % = 351 / 363, identique sur PC et mobile ; sans tank, notes à la place des barres.');

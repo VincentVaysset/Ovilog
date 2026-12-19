@@ -38,11 +38,11 @@ eq((await sansBulle('Ajout d\'agnelage')).infos, [], 'Ajout d\'agnelage : aucune
 const mn = await page.evaluate(() => { const b = document.querySelector('.sexe-opt[data-val="Mort-né"]'); const id = b.dataset.id; const bloc = () => document.querySelector(`.eid-block[data-id="${id}"]`).classList.contains('hidden'); const avant = bloc(); b.click(); return { avant, apres: bloc(), note: document.querySelectorAll('.mortne-note').length }; });
 eq(mn, { avant: false, apres: true, note: 0 }, 'Ajout d\'agnelage : « Mort-né » masque le champ EID, sans encart d\'aide');
 await page.evaluate(() => { resetEchoRapideSession(); render('echo-rapide'); });
-eq((await sansBulle('Saisie rapide d\'échos (nouvelle session)')).infos.map(i => i.t), ['Si activé, les brebis vides passent en vide définitive.', 'Constat avant le démarrage : choisis « à venir ».'], 'Saisie rapide d\'échos : seules restent la ligne sous « Dernière écho de la campagne » (effet inattendu : vide définitive) et la ligne « Campagne concernée »');
+eq((await sansBulle('Saisie rapide d\'échos (nouvelle session)')).infos.map(i => i.t), ['Si activé, les brebis vides passent en vide définitive.', 'Constat avant le démarrage : choisissez « à venir ».'], 'Saisie rapide d\'échos : seules restent la ligne sous « Dernière écho de la campagne » (effet inattendu : vide définitive) et la ligne « Campagne concernée »');
 check(await page.evaluate(() => /Type d'écho/.test(document.getElementById('app').textContent) && /Comptage des agneaux/.test(document.getElementById('app').textContent) && !!document.getElementById('echo-type') && !!document.getElementById('echo-comptage')), 'Saisie rapide d\'échos : les choix « Type d\'écho » et « Comptage des agneaux » restent, sans bulle');
-uneInfo(await etat(), 'Constat avant le démarrage : choisis « à venir ».', 'Saisie rapide d\'échos');
+uneInfo(await etat(), 'Constat avant le démarrage : choisissez « à venir ».', 'Saisie rapide d\'échos');
 await page.evaluate(() => { currentSheepId = 'P1'; render('add-echo', 'P1'); });
-uneInfo(await sansBulle('Ajout d\'écho'), 'Constat avant le démarrage : choisis « à venir ».', 'Ajout d\'écho');
+uneInfo(await sansBulle('Ajout d\'écho'), 'Constat avant le démarrage : choisissez « à venir ».', 'Ajout d\'écho');
 await page.evaluate(() => render('historique-echo'));
 eq((await sansBulle('Historique des échos (mobile)')).infos, [], 'Historique des échos : aucune ligne d\'information');
 await page.evaluate(() => render('misebas-rapide'));
@@ -74,7 +74,7 @@ await page.evaluate(() => render('sous-delai'));
 await page.evaluate(() => render('controle-lot-delai'));
 { const T = 'Rien n\'est enregistré : simple aide-mémoire pendant la traite.'; const e = await sansBulle('Contrôle de lot'); eq(e.infos.map(i => i.t), [T], 'Contrôle de lot : une seule ligne'); uneInfo(e, T, 'Contrôle de lot'); }
 await page.evaluate(() => render('traitements-collectifs'));
-{ const T = 'Supprimer un traitement l\'enlève d\'un coup de toutes les fiches concernées : vérifie le nombre d\'animaux et les dates.'; const e = await sansBulle('Traitements collectifs'); eq(e.infos.map(i => i.t), [T], 'Traitements collectifs : une seule ligne en haut (« Anciennes saisies » fusionnée avec elle)'); uneInfo(e, T, 'Traitements collectifs');
+{ const T = 'Supprimer un traitement l\'enlève d\'un coup de toutes les fiches concernées : vérifiez le nombre d\'animaux et les dates.'; const e = await sansBulle('Traitements collectifs'); eq(e.infos.map(i => i.t), [T], 'Traitements collectifs : une seule ligne en haut (« Anciennes saisies » fusionnée avec elle)'); uneInfo(e, T, 'Traitements collectifs');
   check(await page.evaluate(() => document.getElementById('app').textContent.includes('Anciennes saisies (sans identifiant)')), 'Traitements collectifs : le titre « Anciennes saisies (sans identifiant) » reste, sans bulle'); }
 check(await page.evaluate(() => JSON.stringify(DB) === window.__avant && window.__saves === 0), 'groupe 3 : aucune écriture');
 console.log('OK groupe 3 : ordonnances, sous délai, contrôle de lot, produits, traitements collectifs sans bulle ; lignes d\'information (sans délai, rien enregistré, suppression).');
@@ -110,7 +110,7 @@ await page.evaluate(() => { DB.resumeControleLaitier = [{ campagne: 2026, contro
 await page.selectOption('#import-cl-campagne', '2026');
 await page.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;20/01/2027;1500;10\n') });
 await page.waitForFunction(() => document.getElementById('app').textContent.includes('Conflits à trancher'), null, { timeout: 5000 });
-{ const T = 'Rien n\'est écrasé sans ton choix ; sans réponse, la valeur actuelle est conservée.'; const e = await sansBulle('Import SIEOL : conflits'); eq(e.infos.map(i => i.t), ['Tous cochés d\'office ; décoche un contrôle pour ne pas le reprendre.', T], 'Conflits à trancher : une seule ligne d\'information (plus celle des contrôles trouvés dans le fichier)'); uneInfo(e, T, 'Conflits à trancher');
+{ const T = 'Rien n\'est écrasé sans votre choix ; sans réponse, la valeur actuelle est conservée.'; const e = await sansBulle('Import SIEOL : conflits'); eq(e.infos.map(i => i.t), ['Tous cochés d\'office ; décochez un contrôle pour ne pas le reprendre.', T], 'Conflits à trancher : une seule ligne d\'information (plus celle des contrôles trouvés dans le fichier)'); uneInfo(e, T, 'Conflits à trancher');
   check(await page.evaluate(() => { const t = [...document.querySelectorAll('#app div')].find(d => /^Conflits à trancher \(\d+\)$/.test(d.textContent.trim()) && d.children.length === 0); return !!t && t.nextElementSibling && t.nextElementSibling.classList.contains('info'); }), 'Conflits à trancher : la ligne suit immédiatement le titre'); }
 check(await page.evaluate(() => window.__saves === 0), 'groupe 5 : aucune écriture');
 console.log('OK groupe 5 : première configuration (texte sous le champ), sept écrans d\'import sans bulle, conflits d\'import (ligne d\'information).');

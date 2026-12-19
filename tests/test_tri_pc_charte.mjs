@@ -32,15 +32,14 @@ await ouvrir('lotsPcEtat=null;render("lots")');
 await ouvrir('render("agnelles")');
 { const B = await barre('.pc-onglets'); verifBarre(B, 'Tri des agnelles'); eq(B.btns.find(b => b.sel).t, 'Tri des agnelles', 'onglet actif = Tri des agnelles'); }
 await ouvrir('lotsPcEtat=lotsPcEtatInitial();lotsPcEtat.lotId="L1";currentLotId="L1";render("edit-lot")');
-{ const B = await barre('#lt-onglets'); eq(B.btns.map(b => b.t), ['Échographies', 'Contrôles', 'Lactations et classes', 'Réussite à l\'IA', 'Mises bas'], 'onglets de critères'); verifBarre(B, 'onglets de critères');
-  // fonctions inchangées : un clic change d'onglet (même classe .selected, mêmes gestionnaires)
-  await pc.click('#lt-onglets .opt-btn[data-val="echos"]'); await pc.waitForTimeout(120);
-  const B2 = await barre('#lt-onglets'); eq(B2.btns.find(b => b.sel).t, 'Échographies', 'clic sur « Échographies » : onglet actif'); verifBarre(B2, 'onglets de critères après clic'); }
+{ // les anciens onglets de critères sont devenus des groupes de colonnes (puces), plus de barre d'onglets
+  check(!(await pc.$('#lt-onglets')), 'plus de barre d\'onglets de critères');
+  eq(await pc.evaluate(() => [...document.querySelectorAll('.lt-groupe')].map(b => b.textContent.replace('✓ ', ''))), ['Mises bas', 'Échos', 'Contrôles', 'Lactation', 'IA'], 'groupes de colonnes'); }
 // bandeau d'étapes : pastilles de la charte
 const etapes = await pc.evaluate(() => [...document.querySelectorAll('#app span.pc-pill')].filter(e => /^(✓ )?[12] · /.test(e.textContent.trim())).map(e => { const cs = getComputedStyle(e); return [e.textContent.trim(), cs.backgroundColor, cs.color, parseFloat(cs.borderTopLeftRadius) >= 16]; }));
 eq(etapes, [['✓ 1 · Le lot', 'rgb(227, 243, 230)', 'rgb(36, 97, 58)', true], ['2 · Les brebis', 'rgb(53, 127, 75)', 'rgb(255, 255, 255)', true]], 'bandeau d\'étapes : fait = vert pastel #e3f3e6 / texte #24613a, en cours = vert plein texte blanc, pastilles arrondies');
 check(await pc.evaluate(() => JSON.stringify(DB) === window.__avant && window.__saves === 0), 'partie 1 : aucune écriture');
-console.log('OK 1 onglets : Lots / Tri des agnelles et onglets de critères en pastille blanche sur fond #efe9da ; bandeau d\'étapes à la charte ; fonctions inchangées.');
+console.log('OK 1 onglets : Lots / Tri des agnelles en pastille blanche sur fond #efe9da, groupes de colonnes ; bandeau d\'étapes à la charte ; fonctions inchangées.');
 
 // ================================================================ 2. puces de filtre : blanc à contour #d9cfb8, actives en vert pastel #e3f3e6 / texte #24613a
 const PASTEL = 'rgb(227, 243, 230)', VTXT = 'rgb(36, 97, 58)', CHAMP = 'rgb(217, 207, 184)';

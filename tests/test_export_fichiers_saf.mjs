@@ -102,7 +102,7 @@ await installerFauxPlugins(page);
 r = await exporter('Registre d\'élevage 2026.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 check(r.ok === true, 'succès attendu, obtenu ' + JSON.stringify(r));
 let m = await modale();
-check(m && /Fichier enregistré/.test(m) && /emplacement que tu as choisi/.test(m) && /relu pour vérifier/.test(m), 'modale honnête attendue, obtenu ' + m);
+check(m && /Fichier enregistré/.test(m) && /emplacement que vous avez choisi/.test(m) && /relu pour vérifier/.test(m), 'modale honnête attendue, obtenu ' + m);
 check(!/Documents/.test(m), 'la modale ne doit plus jamais prétendre "dossier Documents"');
 const calls = await page.evaluate(() => window.__saveAsCalls.map(c => c.args));
 check(calls.length === 1 && calls[0].directory === 'CACHE' && /^export_tmp_.*\.xlsx$/.test(calls[0].path) && calls[0].fileName === 'Registre d\'élevage 2026.xlsx' && calls[0].deleteSource === true && !('data' in calls[0]), 'saveAs : CACHE + nom temporaire ASCII + deleteSource, sans contenu ; obtenu ' + JSON.stringify(calls));
