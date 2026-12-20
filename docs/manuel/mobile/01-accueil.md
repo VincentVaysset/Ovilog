@@ -7,7 +7,8 @@ Où : Mobile (titre « Mon troupeau »)
 - Tuiles « Brebis », « Agnelles », « Béliers » : les animaux présents. Un toucher ouvre la liste.
 - Carte « Mises bas » : le pourcentage réalisé, « Restantes », « Prolificité », « Agneaux nés ». Dessous, trois lignes grises :
   les agneaux nés, les agneaux sortis (morts, vendus, en inventaire, gardés au tri) et les agneaux restants, dont ceux sans n°.
-- « À surveiller » : « Attendues à la traite » (tous leurs agneaux sont partis) et « Sous délai d'attente ».
+- « À surveiller » : « Attendues à la traite » (tous leurs agneaux sont partis, agnelles gardées sevrées) et « Sous délai d'attente ».
+  « Attendues à la traite » ouvre l'écran « Brebis attendues à la traite », le même que dans le Chantier de tri.
 - Carte « Dernière échographie » : le résultat du dernier passage d'écho.
 - Carte « Contrôle laitier · moyenne par contrôle » : les mêmes moyennes que l'écran Contrôle laitier, quel que soit l'import.
 

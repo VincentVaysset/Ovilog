@@ -97,9 +97,8 @@ await m.evaluate(() => render('home')); await m.click('#kpi-attendues-traite');
 eq(await m.evaluate(() => [currentView, (DB.lots || []).length, window.__saves, document.querySelectorAll('#att-cartes .carte-liste').length]), ['attendues-traite', 0, 0, 1], 'lien Attendues à la traite : liste à consulter, aucun lot créé, rien écrit');
 check(await m.evaluate(() => !!document.querySelector('#att-cartes .btn-mise-traite') && !!document.querySelector('#att-cartes .btn-pas-traite')), 'carte : « Mise à la traite » et « Pas traite cette campagne »');
 await m.click('#btn-back'); eq(await m.evaluate(() => currentView), 'home', 'liste des attendues : retour à l\'Accueil');
-await m.click('#kpi-attendues-traite'); await m.click('#btn-att-creer-lot');
-eq(await m.evaluate(() => [currentView, currentLotId, DB.lots.length && DB.lots[0].membres.length]), ['lot-search', 'auto-attendues-traite', 1], '« Créer un lot avec ces animaux » : crée et ouvre le lot automatique (écriture existante, inchangée)');
-await m.click('#btn-back'); eq(await m.evaluate(() => currentView), 'attendues-traite', 'lot créé depuis la liste : retour sur la liste');
+await m.click('#kpi-attendues-traite');
+eq(await m.evaluate(() => [currentView, !document.getElementById('btn-att-creer-lot'), (DB.lots || []).length]), ['attendues-traite', true, 0], 'écran « Brebis attendues à la traite » : plus de lot automatique (chantier du 20/12, test_sevrage_traite)');
 await m.click('#btn-back'); eq(await m.evaluate(() => currentView), 'home', 'puis l\'Accueil');
 // mise à la traite depuis la liste : un geste, la brebis quitte la liste, « Annuler » la remet
 await m.click('#kpi-attendues-traite');

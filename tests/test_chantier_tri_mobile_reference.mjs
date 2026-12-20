@@ -7,6 +7,7 @@
    EXCEPTION VOULUE du chantier « Lots échographies » : les deux écrans « Nouveau lot » (recherche : add_lot ; réforme : add_lot_reforme) ont de nouveaux critères d'échographie ;
    ils ne sont donc plus comparés à la référence d'origine mais à tests/ref/lots_echos_mobile.json (écrite volontairement avec OVILOG_MAJ_REF_ECHOS=1). Tous les autres écrans restent
    comparés à la référence d'origine. Les identifiants d'infobulle (data-info-id, compteur global) sont neutralisés : ils décalent d'un écran à l'autre sans rien changer d'affiché.
+   EXCEPTION VOULUE du chantier « Sevrage et traite » (20/12) : bouton « Brebis attendues à la traite (N) » en tête de l'écran des lots, retiré avant comparaison.
    Le marquage du clavier Ovilog (inputmode « none » + data-im-orig sur les champs de chiffres) est retiré avant comparaison : technique, rien d'affiché. */
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
@@ -26,7 +27,7 @@ page.on('pageerror', e => { throw new Error('PAGEERROR: ' + e.message); });
 page.on('dialog', d => d.accept());
 await page.goto(URL_APP, { waitUntil: 'load' });
 await page.waitForTimeout(300);
-const sansBoutonRepro = h => h.replace(/\s*<button class="btn btn-secondary" id="btn-new-lot-repro"[^>]*>[^<]*<\/button>/, '');       // exception voulue : création d'un lot de reproduction sur PC seulement
+const sansBoutonRepro = h => h.replace(/<button type="button" class="btn btn-secondary" id="btn-attendues-traite"[^>]*>[^<]*<\/button>/, '').replace(/\s*<button class="btn btn-secondary" id="btn-new-lot-repro"[^>]*>[^<]*<\/button>/, '');       // exception voulue : création d'un lot de reproduction sur PC seulement
 const res = await page.evaluate(() => {
   DB = migrateData({}); saveData = function () {};
   const eid = (d, n) => '2500000121' + d + String(n).padStart(4, '0');

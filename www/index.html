@@ -1626,6 +1626,19 @@
   .avo-traite-choix { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 360px; }
   .avo-traite-choix .btn { margin: 0; }
   .mn-barre.une { grid-template-columns: 1fr; }
+  /* Sevrage des agnelles et Brebis attendues à la traite (chantier du 20/12) */
+  .sv-haut { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
+  .sv-champ { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ch-texte2); margin: 0; }
+  .sv-champ input { margin: 0; }
+  .sv-compteur { margin-bottom: 10px; }
+  .sv-compteur .n { display: flex; align-items: baseline; gap: 8px; }
+  .sv-compteur .sv-sur { font-size: 15px; font-weight: 500; color: var(--ch-vert-texte); }
+  .sv-compteur .tri-barre { display: block; flex: none; width: 100%; height: 8px; margin-top: 8px; background: var(--ch-carte); }
+  .sv-dernier-n { font-size: 28px !important; line-height: 32px; }
+  .sv-actions { margin: 12px 0; }
+  .ta-quand-meme { margin-top: 8px; }
+  .sv-ecran .mn-barre, .at-ecran .mn-barre { grid-template-columns: 1fr 1fr; }
+  body.desktop-shell .sv-ecran, body.desktop-shell .at-ecran { max-width: 760px; }
   /* Saisie des mises bas (mobile) : confirmation verte, blocage rouge, alerte ambre, agneaux, dernières saisies */
   .mb-msg, .msg-charte { border-left: 5px solid var(--mb-trait); background: var(--mb-fond); color: var(--mb-texte); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; margin-bottom: 12px; }
   .mb-msg b, .msg-charte b { font-size: 15px; }
@@ -3605,7 +3618,9 @@ const REGISTRE_ARRAY_FIELDS = ['sanitaire', 'agnelages', 'mouvements', 'echograp
 const REGISTRE_SCALAR_FIELDS = ['pere', 'mere', 'mereEid', 'numeroLongTravailSieol', 'numeroCourtTravailSieol',
   'numeroSieol', 'numeroTravailSieol', 'dateEntree', 'createdAt', 'videesDefinitives',
   // marques de traite de chaque campagne (« Pas traite », « Mise à la traite ») : gardées au registre quand la fiche y passe, jamais perdues
-  'nonTraite', 'miseTraite', 'reproInconnue'];
+  'nonTraite', 'miseTraite', 'reproInconnue',
+  // agnelle gardée : date de sevrage (sevrage et traite de sa mère, chantier du 20/12), gardée quand la fiche passe au registre
+  'dateSevrage'];
 /* Forme canonique d'un élément du registre (JSON, clés triées à tous les
    niveaux) : sert à décider si deux éléments sont IDENTIQUES, quel que soit
    l'ordre de leurs clés. Une clé valant null/undefined équivaut à une clé
@@ -5489,7 +5504,7 @@ function brebisMiseBasSansControleLaitier(campagne) {
     if ((entree ? entree.controleLaitier : b.controleLaitier || []).some(c => c && c.campagne === campagne)) { res.controlees++; return; }
     if (marqueNonTraite(b, campagne)) return;   // marquée « pas traite cette campagne » : information donnée, plus rien à signaler
     const lambs = getLambsUnderSheep(b, DB.brebis, campagne);
-    const nonRegles = lambs.filter(l => !isLambResolved(l)).length;
+    const nonRegles = lambs.filter(l => agneauSousMere(l)).length;
     const attendue = isAttendueTraite(b, DB.brebis, campagne);
     const nes = (mb.lambs || []).length;
     res.liste.push({
@@ -6643,7 +6658,7 @@ function statsDetailleesParGroupeAge(cohort, classement) {
         else {
           if (l.sexe === 'Mâle') g.males++;
           else if (l.sexe === 'Femelle') g.femelles++;
-          if (l.statutFinal === 'mort') g.morts++; // né vivant puis décédé (voir showLambSortieModal)
+          if (statutSortieCompte(l) === 'mort') g.morts++; // né vivant puis décédé (voir showLambSortieModal) ; une agnelle gardée reste gardée
         }
       });
     });
@@ -7769,7 +7784,7 @@ function bilanReproductionCampagne(N) {
       if (l.sexe === 'Mâle') g.nes.males++;
       else if (l.sexe === 'Femelle') g.nes.femelles++;
       else { g.nes.sexeInvalide++; signaler('agneau-sexe-invalide', 'Agneau sans sexe valide (compté parmi les nés, ni mâle ni femelle)', s); }
-      const mort = l.statutFinal === 'mort';
+      const mort = statutSortieCompte(l) === 'mort';   // une agnelle gardée puis sortie reste comptée « gardée » (sa sortie est au registre des agnelles)
       if (l.adopte === true) g.adoptes++;
       if (mort) {
         g.mortsApres++;
@@ -7780,8 +7795,8 @@ function bilanReproductionCampagne(N) {
         const cat = l.sexe === 'Femelle' ? m.femelles : m.males;
         cat.nes++;
         if (mort) cat.morts++;
-        else if (l.statutFinal === 'vendu') cat.vendus++;
-        else if (l.statutFinal === 'inventaire') cat.pertes = (cat.pertes || 0) + 1;   // champ absent tant qu'il n'y en a pas (résumés figés inchangés)
+        else if (statutSortieCompte(l) === 'vendu') cat.vendus++;
+        else if (statutSortieCompte(l) === 'inventaire') cat.pertes = (cat.pertes || 0) + 1;   // champ absent tant qu'il n'y en a pas (résumés figés inchangés)
         else if (l.sexe === 'Femelle' && l.triStatut === 'gardée') cat.gardes++;
         else cat.presents++;
       }
@@ -8554,6 +8569,7 @@ btnBack.onclick = () => {
   else if (currentView === 'lot-search') { const o = currentLotId === 'auto-attendues-traite' || currentLotId === 'auto-echo-a-passer' ? lotSearchOrigine : null; lotSearchOrigine = null; render(o || 'lots'); }
   else if (currentView === 'attendues-traite') render('home');
   else if (currentView === 'pretri-agnelles') { triMobileOnglet = 'aTrier'; render('agnelles'); }
+  else if (currentView === 'sevrage-agnelles') { triMobileOnglet = 'gardees'; render('agnelles'); }
   else if (currentView === 'mouvement-groupe') render('inventaire');
   else if (currentView === 'mouvements-collectifs') render('inventaire');
   else if (currentView === 'traitements-collectifs') render('sanitaire');
@@ -8983,6 +8999,7 @@ function render(view, sheepId) {
     else if (view === 'inventaire-actifs') renderInventaireActifs();
     else if (view === 'agnelles') renderAgnelles();
     else if (view === 'pretri-agnelles') { if (isDesktopMode()) { render('agnelles'); return; } renderPreTriMobile(); }
+    else if (view === 'sevrage-agnelles') renderSevrageAgnelles();
     else if (view === 'add-agnelle') renderAddAgnelle();
     else if (view === 'agnelles-inventaire') renderAgnellesInventaire();
     else if (view === 'agnelle-detail') renderAgnelleDetail(currentAgnelleId);
@@ -9521,7 +9538,7 @@ function mortaliteSanitaireData() {
           if (cause) causesAgneaux[cause] = (causesAgneaux[cause] || 0) + 1;
           else agneauxMortNesSansCause++;
         }
-        else if (l.statutFinal === 'mort') {
+        else if (statutSortieCompte(l) === 'mort') {
           agneauxMortsApresNaissance++;
           const mv = (l.mouvements || []).filter(m => typeMvt(m.type) === TYPE_MVT.MORT).pop();
           const cause = (mv && mv.cause) || 'Non renseignée';
@@ -9571,9 +9588,10 @@ function agneauxCampagneRestants() {
   DB.brebis.forEach(s => (s.agnelages || []).filter(a => a && (C == null || a.campagne === C)).slice(0, C == null ? undefined : 1).forEach(a => {
     (a.lambs || []).forEach(l => {
       if (!l || l.sexe === 'Mort-né') return;
-      if (l.statutFinal === 'mort') r.morts++;
-      else if (l.statutFinal === 'vendu') r.vendus++;
-      else if (l.statutFinal === 'inventaire') r.inventaire++;
+      const st = statutSortieCompte(l);   // une agnelle gardée reste « gardée au tri », même vendue ou morte ensuite
+      if (st === 'mort') r.morts++;
+      else if (st === 'vendu') r.vendus++;
+      else if (st === 'inventaire') r.inventaire++;
       else if (l.sexe === 'Femelle' && l.triStatut === 'gardée') r.gardees++;
       else { if (l.sexe === 'Mâle') r.males++; else if (l.sexe === 'Femelle') r.femelles++; else return; r.total++; if (!cleanEid(l.eid || '')) r.sansNumero++; }
     });
@@ -9718,6 +9736,8 @@ function causesTriees(compte) {
 }
 // Pourquoi une brebis est « attendue à la traite » : sortie la plus récente de ses agneaux (vendu / mort), sinon mort-né ou agnelle gardée
 function attendueTraiteMotif(sheep) {
+  const d = dateFinAllaitement(sheep);
+  if (d) return { motif: d.motif, ton: d.ton, date: d.date };
   const lambs = getLambsUnderSheep(sheep, DB.brebis);
   let dernier = null;
   lambs.forEach(l => (l.mouvements || []).forEach(m => { if (TYPES_SORTIE_AGNEAU.includes(m.type) && m.date && (!dernier || m.date > dernier.date)) dernier = { type: m.type, date: m.date }; }));
@@ -12366,7 +12386,7 @@ function brancherTraiteSuivi(redessiner) {
   if (!btn) return;
   btn.onclick = () => {
     const G = bilanARegulariserData().groupes, ids = G.attendues.concat(G.allaitantes).map(b => b.id);
-    questionCharte('Mettre à la traite ' + ids.length + ' brebis ?', 'Toutes les brebis présentes ayant mis bas, allaitantes ou attendues à la traite, passent « traites » à partir d\'aujourd\'hui. Les exceptions se corrigent ensuite une par une (« Pas traite cette campagne »).', 'Mettre à la traite', 'Revenir', () => {
+    questionCharte('Mettre à la traite ' + ids.length + ' brebis ?', 'Toutes les brebis présentes ayant mis bas passent « traites » : les attendues à la date de sortie de leur dernier agneau, les allaitantes à partir d\'aujourd\'hui. Les exceptions se corrigent ensuite une par une (« Pas traite cette campagne »).', 'Mettre à la traite', 'Revenir', () => {
       const faites = ids.map(findSheep).filter(Boolean).filter(s => (s.statut || 'active') === 'active' && marquerMiseTraite(s));
       if (!faites.length) { redessiner(); return; }
       const N = DB.campagneDebut;
@@ -14555,10 +14575,78 @@ function getLambsUnderSheep(sheep, allSheep, campagne) {
   return [...lambsRestesChezBio, ...lambsAdoptesParElle];
 }
 
+/* ---------- Sevrage et traite (chantier du 20/12) ----------
+   « Gardée » (choix du tri) et « sevrée » (séparée de sa mère) sont deux choses : la fiche d'agnelle porte aSevrer (true tant qu'elle est encore
+   sous sa mère) et dateSevrage. Seul aSevrer === true retient la mère ; champ absent (gardée d'avant ce chantier) = comme avant ; fiche partie
+   (vendue, morte, retirée) = ne retient plus rien. isLambResolved (liste Agneaux, devenir, fiches) n'est PAS touchée : la traite a sa propre règle. */
+function ficheAgnelleParEid(eid) {
+  const k = cleanEid(eid || '');
+  return k ? ((DB.agnelles || []).find(a => a && a.eid && cleanEid(a.eid) === k) || null) : null;
+}
+function entreeRegistreAgnelle(eid) {
+  const k = cleanEid(eid || ''), reg = (DB.registre && DB.registre.agnelles) || {};
+  if (!k) return null;
+  const cle = Object.keys(reg).find(c => cleanEid(c) === k);
+  return cle ? reg[cle] : null;
+}
+// L'agneau est-il encore sous la mère (pour la traite seulement) ? Mort-né, avorton, sorti : non ; agnelle gardée : seulement si sa fiche porte aSevrer === true
+function agneauSousMere(l) {
+  if (!l || l.sexe === 'Mort-né' || agneauSorti(l)) return false;
+  if (l.sexe === 'Femelle' && l.triStatut === 'gardée') { const f = ficheAgnelleParEid(l.eid); return !!f && f.aSevrer === true; }
+  return true;
+}
+// Mise bas de la campagne N (une par brebis et par campagne : la première)
+function miseBasCampagneTraite(sheep, N) { return (sheep.agnelages || []).find(a => a && (N === null || N === undefined || a.campagne === N)) || null; }
+// Attendue à la traite : mise bas de la campagne ET plus aucun agneau sous elle (agneau unique donné en adoption compris)
 function isAttendueTraite(sheep, allSheep, campagne) {
-  const lambs = getLambsUnderSheep(sheep, allSheep, campagne);
-  if (lambs.length === 0) return false;
-  return lambs.every(l => isLambResolved(l));
+  const N = campagne === undefined ? DB.campagneDebut : campagne;
+  const mb = miseBasCampagneTraite(sheep, N);
+  if (!mb || !(mb.lambs || []).length) return false;   // mise bas sans aucun agneau noté (donnée à compléter) : comme avant, jamais attendue
+  return getLambsUnderSheep(sheep, allSheep, N).every(l => !agneauSousMere(l));
+}
+// Date à laquelle un agneau a quitté la brebis (null s'il est encore sous elle) + le motif affiché
+function sortieAgneauDeLaMere(l, dateMiseBas) {
+  if (!l) return null;
+  if (l.sexe === 'Mort-né') return { date: dateMiseBas || null, motif: estAvorton(l) ? 'Avorton' : 'Mort-né', ton: 'p-a' };
+  if (agneauSorti(l) && !(l.sexe === 'Femelle' && l.triStatut === 'gardée')) {
+    const m = dernierMouvementParDate((l.mouvements || []).filter(x => TYPES_SORTIE_AGNEAU.includes(x.type)));
+    const t = m ? typeMvt(m.type) : null;
+    return { date: (m && m.date) || dateMiseBas || null, motif: l.statutFinal === 'vendu' || t === TYPE_MVT.VENTE ? 'Agneau vendu' : l.statutFinal === 'mort' || t === TYPE_MVT.MORT ? 'Agneau mort' : 'Agneau sorti (inventaire)', ton: l.statutFinal === 'mort' ? 'p-a' : 'p-n' };
+  }
+  if (l.sexe === 'Femelle' && l.triStatut === 'gardée') {
+    const f = ficheAgnelleParEid(l.eid);
+    if (f) {
+      if (f.aSevrer === true) return null;
+      if (f.dateSevrage) return { date: f.dateSevrage, motif: 'Agnelle sevrée', ton: 'p-g' };
+      return { date: f.dateEntree || dateMiseBas || null, motif: 'Agnelle gardée', ton: 'p-g' };
+    }
+    // fiche partie : sortie lue au registre des agnelles (rien n'est écrit sur l'agneau) ; sevrée avant = date du sevrage
+    const r = entreeRegistreAgnelle(l.eid);
+    const sortie = r ? dernierMouvementParDate((r.mouvements || []).filter(x => x && x.type !== 'Naissance' && typeMvt(x.type) !== TYPE_MVT.ENTREE)) : null;
+    let date = (sortie && sortie.date) || null;
+    if (r && r.dateSevrage && (!date || r.dateSevrage < date)) date = r.dateSevrage;
+    return { date: date || dateMiseBas || null, motif: sortie ? (typeMvt(sortie.type) === TYPE_MVT.MORT ? 'Agnelle morte' : 'Agnelle sortie') : 'Agnelle gardée', ton: 'p-g' };
+  }
+  return null;
+}
+/* UNE date de fin d'allaitement (liste, fiche, Accueil, bip, mise à la traite en masse) : la plus tardive parmi les agneaux qui ont quitté la brebis
+   (adoptés par elle compris ; son agneau donné en adoption = date de la mise bas). { date, motif, ton, sousMere: nombre d'agneaux encore sous elle } ;
+   null sans mise bas de la campagne. */
+function dateFinAllaitement(sheep, campagne) {
+  const N = campagne === undefined ? DB.campagneDebut : campagne;
+  const mb = miseBasCampagneTraite(sheep, N);
+  if (!mb) return null;
+  const sous = getLambsUnderSheep(sheep, DB.brebis, N);
+  let res = null, sousMere = 0;
+  const prendre = (x) => { if (x && x.date && (!res || x.date >= res.date)) res = x; };
+  sous.forEach(l => {
+    if (agneauSousMere(l)) { sousMere++; return; }
+    const ag = [...(sheep.agnelages || []), ...DB.brebis.flatMap(s => s.agnelages || [])].find(a => a && (a.lambs || []).includes(l));
+    prendre(sortieAgneauDeLaMere(l, (ag && ag.date) || mb.date));
+  });
+  (mb.lambs || []).forEach(l => { if (l && !sous.includes(l) && l.adopte) prendre({ date: mb.date || null, motif: 'Agneau adopté par une autre', ton: 'p-n' }); });
+  if (!res) res = { date: mb.date || null, motif: 'Agneau sorti', ton: 'p-n' };
+  return Object.assign({}, res, { sousMere });
 }
 
 /* ---------- « Pas traite cette campagne » et situation de traite ----------
@@ -14604,20 +14692,53 @@ function marqueMiseTraite(sheep, campagne) {
   const N = campagne === undefined ? DB.campagneDebut : campagne;
   return (Array.isArray(sheep && sheep.miseTraite) ? sheep.miseTraite : []).find(x => x && x.campagne === N) || null;
 }
-function marquerMiseTraite(sheep) {
+/* Date de mise à la traite proposée : attendue = date de sortie de son dernier agneau (dateFinAllaitement) ; agneau encore sous elle (mise à la traite
+   « quand même ») ou allaitante = date du jour. Jamais dans le futur. */
+function dateMiseTraiteProposee(sheep) {
+  const jour = jourAujourdhuiISO();
+  const d = isAttendueTraite(sheep, DB.brebis) ? dateFinAllaitement(sheep) : null;
+  return d && d.date && d.date <= jour ? d.date : jour;
+}
+// Marque « Pas traite » retirée par une mise à la traite (id de la brebis → marque exacte) : « Annuler » la remet, motif compris
+const nonTraiteAvantMise = new Map();
+/* Mise à la traite : sheep.miseTraite = [{ campagne, date (date de traite), saisieLe (jour du geste) }]. Jamais sans mise bas de la campagne.
+   Exclusive avec « Pas traite » : la marque retirée est gardée pour « Annuler » (retirerMiseTraite la remet). */
+function marquerMiseTraite(sheep, date) {
   const N = DB.campagneDebut;
-  if (N === null || N === undefined || marqueMiseTraite(sheep, N)) return false;
+  if (N === null || N === undefined || !sheep || marqueMiseTraite(sheep, N)) return false;
+  if (agnelageCampagneActuelleIdx(sheep) === -1) return false;
+  const jour = jourAujourdhuiISO();
+  const d = date === undefined || date === null ? dateMiseTraiteProposee(sheep) : (date <= jour ? date : jour);
+  const pas = marqueNonTraite(sheep, N);
+  if (pas) nonTraiteAvantMise.set(sheep.id, JSON.parse(JSON.stringify(pas))); else nonTraiteAvantMise.delete(sheep.id);
   sheep.miseTraite = Array.isArray(sheep.miseTraite) ? sheep.miseTraite : [];
-  sheep.miseTraite.push({ campagne: N, date: jourAujourdhuiISO() });
+  sheep.miseTraite.push({ campagne: N, date: d, saisieLe: jour });
   retirerNonTraite(sheep);
   return true;
 }
 function retirerMiseTraite(sheep) {
   const N = DB.campagneDebut;
-  if (!Array.isArray(sheep.miseTraite)) return false;
+  if (!sheep || !Array.isArray(sheep.miseTraite)) return false;
   const avant = sheep.miseTraite.length;
   sheep.miseTraite = sheep.miseTraite.filter(x => !(x && x.campagne === N));
-  return sheep.miseTraite.length !== avant;
+  const change = sheep.miseTraite.length !== avant;
+  const pas = nonTraiteAvantMise.get(sheep.id);
+  if (change && pas) {
+    nonTraiteAvantMise.delete(sheep.id);
+    if (!marqueNonTraite(sheep, pas.campagne)) { sheep.nonTraite = Array.isArray(sheep.nonTraite) ? sheep.nonTraite : []; sheep.nonTraite.push(pas); }
+  }
+  return change;
+}
+/* Écriture vérifiée des marques de traite (Mise à la traite, Pas traite, leurs Annuler) : la base relue doit porter, pour chaque brebis, exactement
+   les marques de la campagne en cours de la base en mémoire (calculées après l'enregistrement). Échec = « … NON enregistrée » + Réessayer. */
+function enregistrerTraiteVerifie(brebisListe, ensuite, titre) {
+  const N = DB.campagneDebut, ids = (brebisListe || []).filter(Boolean).map(b => b.id);
+  const etat = b => JSON.stringify([(Array.isArray(b && b.miseTraite) ? b.miseTraite : []).find(x => x && x.campagne === N) || null,
+    (Array.isArray(b && b.nonTraite) ? b.nonTraite : []).find(x => x && x.campagne === N) || null]);
+  return enregistrerVerifie(ensuite || null, titre || 'Traite', relue => ids.every(id => {
+    const r = (relue.brebis || []).find(x => x && x.id === id), m = DB.brebis.find(x => x && x.id === id);
+    return !!r && !!m && etat(r) === etat(m);
+  }));
 }
 // Pas traite cette campagne (marque de l'éleveur ou code Tarie seul du contrôleur) : la brebis sort des Attendues à la traite et de « sans contrôle laitier »
 function estPasTraiteCampagne(sheep) { return situationTraiteCampagne(sheep).code === 'pasTraite'; }
@@ -14651,7 +14772,7 @@ function selectMotifNonTraiteHtml(id, valeur) {
 function brancherMotifNonTraite(select, sheep, apres) {
   if (!select) return;
   select.onchange = () => {
-    const appliquer = (v) => { marquerNonTraite(sheep, v); saveData(DB); if (apres) apres(); };
+    const appliquer = (v) => { marquerNonTraite(sheep, v); enregistrerTraiteVerifie([sheep], () => { if (apres) apres(); }, 'Motif'); };
     if (select.value !== OPTION_AJOUTER) { appliquer(select.value); return; }
     const m = marqueNonTraite(sheep);
     ouvrirAjoutValeurListe('motifsNonTraite', v => {
@@ -14675,7 +14796,7 @@ function afficherSnackPasTraite(sheep, redessiner) {
   sel.addEventListener('focus', () => clearTimeout(ptSnackMinuterie));
   sel.addEventListener('blur', relancer);
   brancherMotifNonTraite(sel, sheep, () => { relancer(); if (redessiner) redessiner(); });
-  el.querySelector('#pt-snack-annuler').onclick = () => { retirerNonTraite(sheep); saveData(DB); fermer(); if (redessiner) redessiner(); };
+  el.querySelector('#pt-snack-annuler').onclick = () => { retirerNonTraite(sheep); enregistrerTraiteVerifie([sheep], () => { fermer(); if (redessiner) redessiner(); }, 'Annulation'); };
   relancer();
 }
 /* Bandeau après « Mise à la traite » (une brebis ou les trouvées d'un lot) : 6 s, « Annuler » retire les marques posées par ce geste. */
@@ -14688,7 +14809,7 @@ function afficherSnackMiseTraite(brebisListe, redessiner) {
   el.innerHTML = `<span>${n === 1 ? 'n°' + numeroVisuel(brebisListe[0].eid) + ' · mise à la traite' : n + ' brebis mises à la traite'}</span><button type="button" id="mt-snack-annuler">Annuler</button>`;
   document.body.appendChild(el);
   const fermer = () => { clearTimeout(ptSnackMinuterie); el.remove(); };
-  el.querySelector('#mt-snack-annuler').onclick = () => { brebisListe.forEach(retirerMiseTraite); saveData(DB); fermer(); if (redessiner) redessiner(); };
+  el.querySelector('#mt-snack-annuler').onclick = () => { brebisListe.forEach(retirerMiseTraite); enregistrerTraiteVerifie(brebisListe, () => { fermer(); if (redessiner) redessiner(); }, 'Annulation'); };
   ptSnackMinuterie = setTimeout(fermer, 6000);
 }
 /* Boutons « Mise à la traite » (classe .btn-mise-traite, data-id) : un geste, aucune confirmation, puis le bandeau. */
@@ -14698,9 +14819,7 @@ function brancherBoutonsMiseTraite(racine, redessiner) {
       ev.stopPropagation();
       const sheep = findSheep(b.dataset.id);
       if (!sheep || !marquerMiseTraite(sheep)) return;
-      saveData(DB);
-      if (redessiner) redessiner();
-      afficherSnackMiseTraite([sheep], redessiner);
+      enregistrerTraiteVerifie([sheep], () => { if (redessiner) redessiner(); afficherSnackMiseTraite([sheep], redessiner); }, 'Mise à la traite');
     };
   });
 }
@@ -14711,9 +14830,7 @@ function brancherBoutonsPasTraite(racine, redessiner) {
       ev.stopPropagation();
       const sheep = findSheep(b.dataset.id);
       if (!sheep || !marquerNonTraite(sheep, '')) return;
-      saveData(DB);
-      if (redessiner) redessiner();
-      afficherSnackPasTraite(sheep, redessiner);
+      enregistrerTraiteVerifie([sheep], () => { if (redessiner) redessiner(); afficherSnackPasTraite(sheep, redessiner); }, 'Pas traite');
     };
   });
   brancherBoutonsMiseTraite(racine, redessiner);   // les deux actions vont toujours ensemble
@@ -14746,7 +14863,11 @@ function blocTraiteCampagneHtml(sheep) {
   if ((sheep.statut || 'active') !== 'active' || DB.campagneDebut === null || DB.campagneDebut === undefined) return '';
   const S = situationTraiteCampagne(sheep), lib = campagneLabel(DB.campagneDebut);
   let corps = '';
-  if (S.code === 'traite' && S.source === 'miseTraite') corps = `<div class="pt-ligne"><span class="reg-pastille vert">Mise à la traite ${S.date ? 'le ' + dateCourteMobile(S.date) : ''}</span><span class="reg-info" style="margin:0;">en attente du 1<sup>er</sup> contrôle</span><button type="button" class="btn btn-secondary" id="mt-fiche-annuler">Annuler</button></div>`;
+  if (S.code === 'traite' && S.source === 'miseTraite') {
+    const fa = dateFinAllaitement(sheep);
+    corps = `<div class="pt-ligne"><span class="reg-pastille vert">Mise à la traite ${S.date ? 'le ' + dateCourteMobile(S.date) : ''}</span><span class="reg-info" style="margin:0;">en attente du 1<sup>er</sup> contrôle</span><button type="button" class="btn btn-secondary" id="mt-fiche-annuler">Annuler</button></div>`
+      + (fa && fa.sousMere ? `<div class="msg-charte alerte" id="mt-agneau-sous-elle"><b>${fa.sousMere > 1 ? fa.sousMere + ' agneaux encore sous elle' : 'Un agneau encore sous elle'}</b><span>Elle reste à la traite (vente annulée, agnelle pas encore sevrée…). Rien n'est corrigé tout seul.</span></div>` : '');
+  }
   else if (S.code === 'traite') corps = `<div class="pt-ligne"><span class="reg-pastille vert">Traite ${lib}</span>${S.tarieAu ? `<span class="reg-info" style="margin:0;">tarie au ${S.tarieAu}<sup>e</sup> contrôle</span>` : ''}</div>`
     + (S.ecart ? `<div class="msg-charte alerte" id="pt-ecart"><b>Marquée pas traite, mais contrôlée</b><span>Un contrôle avec une quantité existe pour cette campagne : elle compte comme traite. Rien n'est corrigé tout seul.</span><button type="button" class="lien" id="pt-retirer-marque">Retirer la marque « pas traite »</button></div>` : '');
   else if (S.code === 'pasTraite' && S.source === 'controleur') corps = `<div class="pt-ligne"><span class="reg-pastille gris">Pas traite ${lib}</span><span class="reg-info" style="margin:0;">${echapperHtml(S.motif)}</span></div>`;
@@ -14760,11 +14881,11 @@ function brancherBlocTraiteCampagne(sheep, redessiner) {
   brancherBoutonsPasTraite(document.getElementById('pt-badge-attendue'), redessiner);
   brancherMotifNonTraite(document.getElementById('pt-fiche-motif'), sheep, null);
   const ann = document.getElementById('pt-fiche-annuler');
-  if (ann) ann.onclick = () => { retirerNonTraite(sheep); saveData(DB); redessiner(); };
+  if (ann) ann.onclick = () => { retirerNonTraite(sheep); enregistrerTraiteVerifie([sheep], redessiner, 'Annulation'); };
   const ret = document.getElementById('pt-retirer-marque');
-  if (ret) ret.onclick = () => { retirerNonTraite(sheep); saveData(DB); redessiner(); };
+  if (ret) ret.onclick = () => { retirerNonTraite(sheep); enregistrerTraiteVerifie([sheep], redessiner, 'Annulation'); };
   const annMise = document.getElementById('mt-fiche-annuler');
-  if (annMise) annMise.onclick = () => { retirerMiseTraite(sheep); saveData(DB); redessiner(); };
+  if (annMise) annMise.onclick = () => { retirerMiseTraite(sheep); enregistrerTraiteVerifie([sheep], redessiner, 'Annulation'); };
 }
 
 /* ---------- Agneaux (vue agrégée, en attente de devenir) ---------- */
@@ -15276,10 +15397,27 @@ function moyenneLactationsSieol(sheep) {
    (« Sous la mère », « Adopté par 590 », « Vendu », « Mort », « Mise à jour inventaire », « Renouvelée »…). « En attente » ne nomme que le
    GROUPE des agneaux pas encore réglés (onglet mobile, phrase PC). */
 const mereBioAgneau = mereEid => (DB.brebis || []).find(s => cleanEid(s.eid || '') === cleanEid(mereEid || '')) || null;
+/* Agnelle gardée au tri puis sortie (vente, mort…) : la sortie se LIT au registre des agnelles (sa fiche y est archivée, quel que soit le chemin :
+   vente depuis le tri, mouvement de la fiche, mouvement collectif) ; rien n'est écrit sur l'agneau. Elle reste « Renouvelée » (décision du tri)
+   et compte en « gardées » partout (Accueil, Bilan, mortalité des agneaux) : sa sortie est celle d'une agnelle, comptée une fois, au registre. */
+function sortieAgnelleGardee(l) {
+  if (!l || l.sexe !== 'Femelle' || l.triStatut !== 'gardée' || !l.eid || ficheAgnelleParEid(l.eid)) return null;
+  const r = entreeRegistreAgnelle(l.eid);
+  const m = r ? dernierMouvementParDate((r.mouvements || []).filter(x => x && x.type !== 'Naissance' && typeMvt(x.type) !== TYPE_MVT.ENTREE)) : null;
+  return m ? { type: typeMvt(m.type), date: m.date || null } : null;
+}
+function libelleRenouvelee(l) {
+  const so = sortieAgnelleGardee(l);
+  if (!so) return 'Renouvelée';
+  const lib = so.type === TYPE_MVT.MORT ? LIBELLE_STATUT_SORTIE.mort : (so.type === TYPE_MVT.VENTE || so.type === TYPE_MVT.VENTE_REPRO) ? LIBELLE_STATUT_SORTIE.vendu : libelleTypeMouvement({ type: so.type });
+  return 'Renouvelée · ' + lib + (so.date ? ' le ' + formatDateFr(so.date) : '');
+}
+// Sortie d'un agneau COMPTÉE dans les bilans (Accueil, Bilan de reproduction, mortalité des agneaux) : une agnelle gardée compte toujours en « gardées »
+function statutSortieCompte(l) { return !l ? null : (l.sexe === 'Femelle' && l.triStatut === 'gardée') ? null : (l.statutFinal || null); }
 function devenirAgneauFiche(l, sheep) {
   if (!l) return '';
   if (l.sexe === 'Mort-né') return estAvorton(l) ? 'Avorton' : 'Mort-né';
-  if (l.sexe === 'Femelle' && l.triStatut === 'gardée') return 'Renouvelée';
+  if (l.sexe === 'Femelle' && l.triStatut === 'gardée') return libelleRenouvelee(l);
   if (agneauSorti(l)) return libelleSortieAgneau(l);
   if (l.adopte && l.adoptiveEid && cleanEid(l.adoptiveEid) !== cleanEid((sheep && sheep.eid) || '')) return 'Adopté par ' + numeroAnimal(l.adoptiveEid);
   return 'Sous la mère';
@@ -15348,7 +15486,7 @@ function ficheBrebisDonnees(sheep) {
   const lambsCampagne = ag ? (ag.lambs || []).map(l => ({ num: numeroAgneauTexte(l), sexe: l.sexe, date: ag.date, devenir: devenirAgneauFiche(l, sheep) })) : [];
   getLambsAdoptesPar(sheep, DB.brebis, a => a.campagne === S).filter(x => x.lamb.sexe !== 'Mort-né' && x.mereBiologique !== sheep).forEach(({ lamb, mereBiologique }) => {
     const a = (mereBiologique.agnelages || []).find(x => (x.lambs || []).includes(lamb));
-    lambsCampagne.push({ num: numeroAgneauTexte(lamb) + ' (adopté, né de ' + numeroAnimal(mereBiologique.eid) + ')', sexe: lamb.sexe, date: a ? a.date : '', devenir: lamb.sexe === 'Femelle' && lamb.triStatut === 'gardée' ? 'Renouvelée' : agneauSorti(lamb) ? libelleSortieAgneau(lamb) : 'Sous la mère' });
+    lambsCampagne.push({ num: numeroAgneauTexte(lamb) + ' (adopté, né de ' + numeroAnimal(mereBiologique.eid) + ')', sexe: lamb.sexe, date: a ? a.date : '', devenir: lamb.sexe === 'Femelle' && lamb.triStatut === 'gardée' ? libelleRenouvelee(lamb) : agneauSorti(lamb) ? libelleSortieAgneau(lamb) : 'Sous la mère' });
   });
   return {
     S, nais, statut: statutFicheBrebis(sheep), statutRepro: statutReproductionCampagne(sheep), traite, classeN1: lactN1.classe,
@@ -15859,7 +15997,7 @@ function renderDetail(id) {
     const resolved = isLambResolved(l);
     const sortieDecidee = agneauSorti(l);
     let badge = '';
-    if (l.sexe === 'Femelle' && l.triStatut === 'gardée') badge = 'Renouvelée';
+    if (l.sexe === 'Femelle' && l.triStatut === 'gardée') badge = libelleRenouvelee(l);
     else if (sortieDecidee) badge = libelleSortieAgneau(l);
     return `
       <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border);">
@@ -16276,7 +16414,7 @@ function renderDetail(id) {
     if (rCar) {
       const N = rCar.N, lambsN = rCar.ag ? (rCar.ag.lambs || []).map(l => [numeroAgneauTexte(l), l.sexe, devenirAgneauFiche(l, sheep)]) : [];
       getLambsAdoptesPar(sheep, DB.brebis, a => a.campagne === N).filter(x => x.lamb.sexe !== 'Mort-né' && x.mereBiologique !== sheep)
-        .forEach(({ lamb, mereBiologique }) => lambsN.push([numeroAgneauTexte(lamb) + ' (adopté, né de ' + numeroAnimal(mereBiologique.eid) + ')', lamb.sexe, lamb.sexe === 'Femelle' && lamb.triStatut === 'gardée' ? 'Renouvelée' : agneauSorti(lamb) ? libelleSortieAgneau(lamb) : 'Sous la mère']));
+        .forEach(({ lamb, mereBiologique }) => lambsN.push([numeroAgneauTexte(lamb) + ' (adopté, né de ' + numeroAnimal(mereBiologique.eid) + ')', lamb.sexe, lamb.sexe === 'Femelle' && lamb.triStatut === 'gardée' ? libelleRenouvelee(lamb) : agneauSorti(lamb) ? libelleSortieAgneau(lamb) : 'Sous la mère']));
       const echosN = (sheep.echographies || []).filter(e => e && e.campagne === N).slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
       const repro = [rCar.lot ? 'Lot ' + libelleModeRepro(rCar.lot.mode) + ' du ' + formatDateFr(rCar.lot.dateEvenement || rCar.lot.dateCreation) + (rCar.lot.nom ? ' (' + rCar.lot.nom + ')' : '') : 'Aucun lot de reproduction',
         ...echosN.map(e => 'Écho du ' + formatDateFr(e.date) + ' : ' + resultatEchoFiche(e).toLowerCase() + (comptageEchoFiche(e) ? ', ' + comptageEchoFiche(e) : '')),
@@ -20652,7 +20790,7 @@ function showVendreAgnelleModal(ag, onDone) {
     fv.statut = 'vendue';
     const lamb = findLambByEid(fv.eid);
     if (lamb) lamb.statutFinal = 'vendu';
-    archiverDansRegistre('agnelles', fv.eid, { sanitaire: fv.sanitaire, mouvements: fv.mouvements });
+    archiverDansRegistre('agnelles', fv.eid, { sanitaire: fv.sanitaire, mouvements: fv.mouvements, dateSevrage: fv.dateSevrage });
     DB.agnelles = DB.agnelles.filter(a => a.id !== fv.id);
     enregistrerVerifie(() => { overlay.remove(); onDone(); }, 'Vente', b => !(b.agnelles || []).some(a => a && a.id === fv.id)
       && !!(b.registre && b.registre.agnelles && b.registre.agnelles[fv.eid] && (b.registre.agnelles[fv.eid].mouvements || []).some(m => m && m.type === 'Vente' && m.date === date)));
@@ -20874,7 +21012,7 @@ function agneauDansBaseRelue(b, eid) {
 // Saisies sans perte : l'agneau est relu dans la fiche de sa mère au moment du geste ; rend la fiche d'agnelle seulement si l'écriture est
 // vérifiée (null sinon : message bloquant « NON enregistrée », Réessayer). Un 2e geste sur une agnelle déjà gardée rend sa fiche, jamais deux.
 // ensuite(résultat) : la suite de l'écran (bandeau, redessin), appelée UNE fois l'écriture vérifiée, tout de suite ou après « Réessayer » (jamais un écran resté à l'état d'avant).
-function garderAgnelleTri(c, ensuite) {
+function garderAgnelleTri(c, ensuite, opts) {
   const lv = agneauVivant(c.lamb, c.motherEid);
   if (!lv) { agneauIntrouvable('Tri'); return null; }
   c.lamb = lv;
@@ -20882,10 +21020,11 @@ function garderAgnelleTri(c, ensuite) {
   if (deja && c.lamb.triStatut === 'gardée') return enregistrerVerifie(ensuite ? () => ensuite(deja) : null, 'Tri', [[deja.id, 1]]) ? deja : null;
   c.lamb.triStatut = 'gardée';
   const dateEntree = jourAujourdhuiISO();
+  const sevrage = opts && opts.dateSevrage ? { aSevrer: false, dateSevrage: opts.dateSevrage } : { aSevrer: true };   // née ici : encore sous sa mère tant qu'elle n'est pas sevrée
   // Deux mouvements posés dès la création (naissance + entrée par tri) : sert au Registre PAC et reste exploitable même après suppression de la fiche.
   const ag = {
     id: nouvelIdFiche(), eid: c.lamb.eid, origine: 'née', motherEid: c.motherEid,
-    dateEntree, sanitaire: (c.lamb.sanitaire || []).slice(), notes: (c.lamb.notes || []).slice(),
+    dateEntree, ...sevrage, sanitaire: (c.lamb.sanitaire || []).slice(), notes: (c.lamb.notes || []).slice(),
     mouvements: [{ type: 'Naissance', cause: null, date: c.date }, { type: 'Entrée', cause: 'Tri (renouvellement)', date: dateEntree }]
   };
   if (c.lamb.pere && c.lamb.pereIa) { ag.pere = c.lamb.pere; ag.pereIa = Object.assign({}, c.lamb.pereIa); }   // le père de l'IA suit l'agnelle gardée
@@ -20894,21 +21033,21 @@ function garderAgnelleTri(c, ensuite) {
   return enregistrerVerifie(ensuite ? () => ensuite(ag) : null, 'Tri', [[ag.id, 1]]) ? ag : null;
 }
 // Revenir sur le tri d'une gardée : retourne de quoi la remettre EXACTEMENT (la fiche telle qu'elle était, sa place, l'état de l'agneau), pour « Annuler ».
-function revenirSurTriAgnelle(ag) {
+function revenirSurTriAgnelle(ag, ensuite) {
   const lamb = findLambByEid(ag.eid);
   const snap = { fiche: ag, index: (DB.agnelles || []).findIndex(a => a.id === ag.id), triStatut: lamb ? lamb.triStatut : undefined };
   if (lamb) delete lamb.triStatut;
   DB.agnelles = DB.agnelles.filter(a => a.id !== ag.id);
-  saveData(DB);
+  enregistrerVerifie(ensuite ? () => ensuite(snap) : null, 'Tri', b => !(b.agnelles || []).some(a => a && a.id === ag.id) && (!lamb || !(agneauDansBaseRelue(b, ag.eid) || {}).triStatut));
   return snap;
 }
 // Annuler un « Reconsidérer » : la fiche d'origine est remise telle quelle (soins, notes, mouvements) -- jamais recréée par garderAgnelleTri, qui repartirait d'une fiche neuve.
-function restaurerAgnelleGardeeTri(snap) {
+function restaurerAgnelleGardeeTri(snap, ensuite) {
   DB.agnelles = DB.agnelles || [];
   if (!DB.agnelles.some(a => a.id === snap.fiche.id)) DB.agnelles.splice(snap.index >= 0 && snap.index <= DB.agnelles.length ? snap.index : DB.agnelles.length, 0, snap.fiche);
   const lamb = findLambByEid(snap.fiche.eid);
   if (lamb) lamb.triStatut = snap.triStatut || 'gardée';
-  saveData(DB);
+  enregistrerVerifie(ensuite || null, 'Tri', b => (b.agnelles || []).filter(a => a && a.id === snap.fiche.id).length === 1);
 }
 // Une fiche d'agnelle gardée « porte des saisies » quand elle contient des soins ou des notes que l'agneau n'avait pas déjà, ou des mouvements autres que Naissance et Entrée par tri (« Tri (renouvellement) » ou sans cause, anciennes fiches).
 function ficheAgnelleASaisies(ag) {
@@ -21203,7 +21342,7 @@ function renderTriAgnellesPc() {
       <div id="ta-q-err" class="error-box hidden"></div>
       <div class="tri-pc-tableau"><table class="pc-t" id="ta-table-${onglet.toLowerCase()}"><tr>${thTri('num', 'N°')}${thTri('naissance', 'Naissance')}${thTri('portee', 'Portée')}${thTri('mere', 'Mère')}${thTri('origine', 'Origine')}${thTri('etat', 'État')}<th>Action</th>${thTri('classeMere', 'Classe mère')}${thTri('lactMere', 'Lactation ' + libCampagneAffichee(DB.campagneDebut - 1))}${thTri('isolPere', 'ISOL père')}</tr>${items.length ? affichees.map(ligne).join('') : `<tr><td colspan="10" class="tri-vide">${vide}</td></tr>`}</table></div>
       ${reste > 0 ? `<p style="margin:12px 0 0;text-align:center;"><button type="button" class="btn btn-secondary ta-plus" style="width:auto;">Voir les ${reste} suivantes</button></p>` : ''}
-      ${onglet === 'gardees' ? '<p style="margin:12px 0 0;"><button type="button" class="btn btn-secondary" id="ta-ajout" style="width:auto;">Ajouter une agnelle</button></p>' : ''}
+      ${onglet === 'gardees' ? '<p style="margin:12px 0 0;display:flex;gap:10px;flex-wrap:wrap;"><button type="button" class="btn btn-secondary" id="ta-sevrage" style="width:auto;">Sevrage</button><button type="button" class="btn btn-secondary" id="ta-ajout" style="width:auto;">Ajouter une agnelle</button></p>' : ''}
     </div>`}
     ${toastActif ? `<div id="tri-toast" class="tri-snack" role="status"><span>${toastActif.texte}</span>${toastActif.annuler ? '<button type="button" id="tri-toast-annuler">Annuler</button>' : ''}</div>` : ''}
   </div>`;
@@ -21234,13 +21373,14 @@ function renderTriAgnellesPc() {
     const x = trouver(onglet, b.dataset.eid); if (!x) return;
     if (onglet === 'ecartees') { reconsidererEcarteeTri(x, () => retour(nom(x) + ' remise à trier', () => { ecarterAgnelleTri(x, redessiner); })); return; }
     // Gardée : un seul geste ; confirmation seulement si la fiche porte des saisies. « Annuler » remet la fiche EXACTE (soins, notes, mouvements) et l'agneau « gardé ».
-    const revenir = () => { const snap = revenirSurTriAgnelle(x.ag); retour(nom(x) + ' remise à trier', () => { restaurerAgnelleGardeeTri(snap); }); };
+    const revenir = () => { revenirSurTriAgnelle(x.ag, snap => retour(nom(x) + ' remise à trier', () => { restaurerAgnelleGardeeTri(snap, redessiner); })); };
     if (ficheAgnelleASaisies(x.ag)) { questionCharte('Revenir sur le tri de la n°' + numTri(x) + ' ?', 'Sa fiche contient des saisies (soins, notes ou mouvements) : elle quitte la liste des gardées ; « Annuler » la remet telle quelle.', 'Revenir sur le tri', 'Garder la fiche', revenir); return; }   // message de la charte, jamais confirm()
     revenir();
   }; });
   // ‹ › de la fiche : ordre exact des lignes affichées (onglet Gardées, tri par colonne compris), relevé au moment du clic
   document.querySelectorAll('.ta-fiche').forEach(b => { b.onclick = () => { retenirNavFiche('agnelle', [...document.querySelectorAll('.ta-fiche')].map(x => ({ id: x.dataset.id }))); currentAgnelleId = b.dataset.id; agnelleDetailOrigin = 'agnelles'; render('agnelle-detail'); }; });
   if ($('ta-ajout')) $('ta-ajout').onclick = () => { editingAgnelleId = null; addAgnelleOrigin = 'agnelles'; render('add-agnelle'); };
+  if ($('ta-sevrage')) $('ta-sevrage').onclick = () => render('sevrage-agnelles');
   if (!$('ta-export')) return;
   const aImprimer = () => onglet === 'aTrier' ? lignesImpressionPreTri(E, P) : items;   // À trier : lignes du tableau (filtres et tri), toutes ou les cochées
   $('ta-export').onclick = () => exporterAgnellesTriXlsx(onglet, aImprimer());
@@ -21317,13 +21457,14 @@ function renderAgnelles() {
     ${cartes}
     ${S && S.seul ? '<button type="button" class="btn btn-secondary" id="btn-fermer-scan" style="margin-top:12px;">Voir toute la liste</button>' : ''}
     ${onglet === 'aTrier' && !S ? '<div class="cl-aucun" style="text-align:center;padding:12px 0 0;">Une agnelle vendue ou morte sort seule de la liste.</div>' : ''}
-    ${onglet === 'gardees' && !(S && S.seul) ? '<button type="button" class="btn btn-secondary" id="btn-add-agnelle" style="margin-top:12px;">Ajouter une agnelle</button>' : ''}
+    ${onglet === 'gardees' && !(S && S.seul) ? '<button type="button" class="btn btn-secondary" id="btn-sevrage" style="margin-top:12px;">Bip sevrage</button><button type="button" class="btn btn-secondary" id="btn-add-agnelle" style="margin-top:12px;">Ajouter une agnelle</button>' : ''}
     <div class="row em-exports" id="tm-exports"><button type="button" class="btn btn-secondary" id="tm-export-xlsx" data-colonnes-choix${liste(onglet).length ? '' : ' disabled'}>Export Excel</button><button type="button" class="btn btn-primary" id="tm-export-pdf" data-colonnes-choix${liste(onglet).length ? '' : ' disabled'}>Export PDF</button></div>
     ${snack}
   </div>`;
 
   document.querySelectorAll('.tri-onglet').forEach(b => { b.onclick = () => { triMobileOnglet = b.dataset.onglet; triMobileScan = null; render('agnelles'); }; });
   document.querySelectorAll('.pt-ouvrir').forEach(b => { b.onclick = () => { preTriMobile = { sens: b.dataset.sens, sel: null, toast: null }; render('pretri-agnelles'); }; });
+  if (document.getElementById('btn-sevrage')) document.getElementById('btn-sevrage').onclick = () => render('sevrage-agnelles');
   document.getElementById('tm-export-xlsx').onclick = () => exporterAgnellesTriXlsx(onglet, liste(onglet)).catch(e => afficherErreurExport(e));
   document.getElementById('tm-export-pdf').onclick = () => Promise.resolve().then(() => saveOrShareBinaryFile(nomFichierTriPdf(onglet), buildTriAgnellesPdfBytes(onglet, D, liste(onglet)), 'application/pdf')).catch(e => afficherErreurExport(e));
   const scanInput = document.getElementById('scan-tri');
@@ -21361,7 +21502,7 @@ function renderAgnelles() {
     const x = trouverTri(btn.dataset.bloc, btn.dataset.eid); if (!x) return;
     if (btn.dataset.bloc === 'ecartees') { reconsidererEcarteeTri(x, () => retour(nom(x) + ' remise à trier', () => { ecarterAgnelleTri(x, () => render('agnelles')); })); return; }
     // Gardée : un seul geste ; confirmation seulement si la fiche porte des saisies. « Annuler » remet la fiche EXACTE (soins, notes, mouvements) et l'agneau « gardé ».
-    const revenir = () => { const snap = revenirSurTriAgnelle(x.ag); retour(nom(x) + ' remise à trier', () => { restaurerAgnelleGardeeTri(snap); }); };
+    const revenir = () => { revenirSurTriAgnelle(x.ag, snap => retour(nom(x) + ' remise à trier', () => { restaurerAgnelleGardeeTri(snap, () => render('agnelles')); })); };
     if (ficheAgnelleASaisies(x.ag)) { questionCharte('Revenir sur le tri de la n°' + numTri(x) + ' ?', 'Sa fiche contient des saisies (soins, notes ou mouvements) : elle quitte la liste des gardées ; « Annuler » la remet telle quelle.', 'Revenir sur le tri', 'Garder la fiche', revenir); return; }   // message de la charte, jamais confirm()
     revenir();
   }; });
@@ -21460,6 +21601,182 @@ function renderPreTriMobile() {
     const choisir = () => { P.sel = P.sel && cleanEid(P.sel) === cleanEid(c.dataset.eid) ? null : c.dataset.eid; renderPreTriMobile(); window.scrollTo(0, 0); };
     c.onclick = choisir; c.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choisir(); } };
   });
+}
+
+/* ---------- Sevrage des agnelles : « Bip sevrage » (mobile) / « Sevrage » (PC) (chantier du 20/12) ----------
+   Jour du sevrage : chaque n° bipé (ou tapé) est sevré à la date choisie (aujourd'hui par défaut, jamais future), sans autre geste. Une agnelle encore
+   à trier ou écartée est gardée ET sevrée (garderAgnelleTri avec dateSevrage) ; une ancienne gardée sans date reçoit la date. Rien n'est écrit pour une
+   agnelle vendue ou morte, achetée, un mâle, un n° inconnu ou une agnelle née après la date. Chaque bip : fiche relue, écriture vérifiée
+   (enregistrerVerifie), « Annuler le dernier » = état EXACT d'avant (à trier, écartée, gardée, champs absents compris). La série (bipées, dernier geste)
+   est gardée sur l'appareil (CLE_SERIE_SEVRAGE) : une fermeture de l'appli en pleine série ne perd rien. Contrôle : test_sevrage_traite. */
+const CLE_SERIE_SEVRAGE = 'ovilog_serie_sevrage';
+function serieSevrage() {
+  const jour = jourAujourdhuiISO();
+  let j = null;
+  try { j = JSON.parse(localStorage.getItem(CLE_SERIE_SEVRAGE) || 'null'); } catch (e) { j = null; }
+  if (!j || j.campagne !== DB.campagneDebut || j.jour !== jour || !Array.isArray(j.bipees)) j = { campagne: DB.campagneDebut, jour, date: jour, bipees: [], annuler: null };
+  if (!j.date || j.date > jour) j.date = jour;
+  return j;
+}
+function ecrireSerieSevrage(j) { try { localStorage.setItem(CLE_SERIE_SEVRAGE, JSON.stringify(j)); } catch (e) { /* stockage refusé : la série reste à l'écran */ } }
+// Date de naissance d'une agnelle gardée (mouvement « Naissance » de sa fiche), sinon celle de la mise bas
+function naissanceFicheAgnelle(a) { const m = (a && a.mouvements || []).find(x => x && x.type === 'Naissance'); return (m && m.date) || null; }
+// Sortie d'une agnelle (registre des agnelles si sa fiche est partie, sinon mouvements de l'agneau) : { type, date } ou null
+function sortieAgnelleBipee(l) {
+  const r = entreeRegistreAgnelle(l.eid);
+  const m = r ? dernierMouvementParDate((r.mouvements || []).filter(x => x && x.type !== 'Naissance' && typeMvt(x.type) !== TYPE_MVT.ENTREE))
+    : dernierMouvementParDate((l.mouvements || []).filter(x => x && TYPES_SORTIE_AGNEAU.includes(x.type)));
+  return m ? { type: typeMvt(m.type), date: m.date || null } : (agneauSorti(l) ? { type: l.statutFinal === 'mort' ? TYPE_MVT.MORT : TYPE_MVT.VENTE, date: null } : null);
+}
+// Compteur : gardées NÉES ICI et encore présentes (jamais les achetées, vendues ou mortes) ; sorties depuis le tri comptées à part
+function donneesSevrage() {
+  const nees = (DB.agnelles || []).filter(a => a && a.origine === 'née');
+  const sorties = [];
+  DB.brebis.forEach(s => (s.agnelages || []).filter(a => a && a.campagne === DB.campagneDebut).forEach(a => (a.lambs || []).forEach(l => {
+    if (!l || !l.eid || l.sexe !== 'Femelle' || l.triStatut !== 'gardée' || ficheAgnelleParEid(l.eid)) return;
+    const so = sortieAgnelleBipee(l);
+    if (so) sorties.push(so);
+  })));
+  return { total: nees.length, sevrees: nees.filter(a => !!a.dateSevrage).length, sansDate: nees.filter(a => !a.dateSevrage && a.aSevrer !== true).length, sorties };
+}
+const libelleSortieBip = so => (so && so.type === TYPE_MVT.MORT ? LIBELLE_STATUT_SORTIE.mort : so && so.type === TYPE_MVT.VENTE ? LIBELLE_STATUT_SORTIE.vendu : 'Sortie') + (so && so.date ? ' le ' + formatDateFr(so.date) : '');
+/* Ce que fait un bip (fonction pure, rien d'écrit) : { cas, w, msg, ton } ; cas = sevrer | ajouterDate | garderSevrer | garderSevrerEcartee | dejaSevree |
+   sortie | achetee | male | neeApres | inconnu | ambigu (+ r pour la liste de choix) */
+function classerBipSevrage(val, date) {
+  const D = triAgnellesDonnees(), pool = [], vus = new Set();
+  const ajouter = (k, eid, o) => { const c = cleanEid(eid || ''); if (!c || vus.has(c)) return; vus.add(c); pool.push(Object.assign({ k, eid, numeroCourtTravailSieol: (o.x && o.x.court) || undefined }, o)); };
+  D.aTrier.forEach(x => ajouter('aTrier', x.eid, { x }));
+  D.ecartees.forEach(x => ajouter('ecartee', x.eid, { x }));
+  D.gardees.forEach(x => ajouter(x.ag.origine === 'née' ? 'gardee' : 'achetee', x.eid, { x }));
+  DB.brebis.forEach(s => (s.agnelages || []).forEach(a => (a.lambs || []).forEach(l => {
+    if (!l || !l.eid || l.sexe === 'Mort-né') return;
+    if (l.sexe === 'Mâle') ajouter('male', l.eid, { l });
+    else if (l.sexe === 'Femelle' && (agneauSorti(l) || l.triStatut === 'gardée')) ajouter('sortie', l.eid, { l });
+  })));
+  const r = trouverUnParEidOuNumero(pool, val, w => w.eid);
+  if (r.statut === 'ambigu') return { cas: 'ambigu', r };
+  if (r.statut !== 'trouve') return { cas: 'inconnu', msg: 'Aucune agnelle de ce n° dans le tri. Rien n\'est enregistré.', ton: 'neutre' };
+  const w = r.item, n = w.x ? numTri(w.x) : numeroVisuel(w.eid);
+  if (w.k === 'male') return { cas: 'male', w, n, msg: 'C\'est un mâle : rien n\'est enregistré.', ton: 'neutre' };
+  if (w.k === 'achetee') return { cas: 'achetee', w, n, msg: 'Achetée : pas de mère ici. Rien n\'est enregistré.', ton: 'neutre' };
+  if (w.k === 'sortie') return { cas: 'sortie', w, n, msg: libelleSortieBip(sortieAgnelleBipee(w.l)) + ' : pas sevrée. Rien n\'est enregistré.', ton: 'bloc' };
+  const nee = w.k === 'gardee' ? (naissanceFicheAgnelle(w.x.ag) || w.x.date) : w.x.date;
+  if (nee && date && nee > date) return { cas: 'neeApres', w, n, msg: 'Née le ' + formatDateFr(nee) + ', après la date de sevrage choisie : rien n\'est enregistré.', ton: 'alerte' };
+  if (w.k === 'gardee') {
+    const f = w.x.ag;
+    if (f.dateSevrage) return { cas: 'dejaSevree', w, n, msg: 'Déjà sevrée le ' + formatDateFr(f.dateSevrage) + ' : rien ne change.', ton: 'neutre' };
+    return f.aSevrer === true ? { cas: 'sevrer', w, n, msg: 'Sevrée', ton: 'ok' } : { cas: 'ajouterDate', w, n, msg: 'Sevrée (date de sevrage ajoutée)', ton: 'ok' };
+  }
+  if (w.k === 'ecartee') return { cas: 'garderSevrerEcartee', w, n, msg: 'Était écartée : gardée et sevrée', ton: 'alerte' };
+  return { cas: 'garderSevrer', w, n, msg: 'Gardée et sevrée', ton: 'ok' };
+}
+// Champs de sevrage d'une fiche, tels qu'ils sont (absent = undefined), pour « Annuler »
+const champsSevrage = f => ({ aSevrer: f.aSevrer === undefined || f.aSevrer === null ? undefined : f.aSevrer, dateSevrage: f.dateSevrage === undefined || f.dateSevrage === null ? undefined : f.dateSevrage });
+const memesChampsSevrage = (r, avant) => ['aSevrer', 'dateSevrage'].every(k => avant[k] === undefined ? (r[k] === undefined || r[k] === null) : r[k] === avant[k]);
+/* Écrit le résultat d'un bip (cas qui écrivent seulement). ensuite(annuler) une fois l'écriture vérifiée ; annuler = de quoi remettre l'état exact d'avant. */
+function appliquerBipSevrage(c, date, ensuite) {
+  if (c.cas === 'sevrer' || c.cas === 'ajouterDate') {
+    const f = ficheVivante('agnelles', c.w.x.ag);
+    if (!(DB.agnelles || []).includes(f)) { elementIntrouvableFiche('Sevrage'); return false; }
+    const annuler = { type: 'sevrage', id: f.id, eid: f.eid, avant: champsSevrage(f) };
+    f.aSevrer = false; f.dateSevrage = date;
+    return enregistrerVerifie(() => ensuite(annuler), 'Sevrage', b => { const r = (b.agnelles || []).find(a => a && a.id === f.id); return !!r && r.aSevrer === false && r.dateSevrage === date; });
+  }
+  if (c.cas === 'garderSevrer' || c.cas === 'garderSevrerEcartee') {
+    const triAvant = c.w.x.lamb ? c.w.x.lamb.triStatut : undefined;
+    return !!garderAgnelleTri(c.w.x, ag => ensuite({ type: 'garde', id: ag.id, eid: ag.eid, triAvant: triAvant || undefined }), { dateSevrage: date });
+  }
+  return false;
+}
+// « Toutes sevrées » : gardées nées ici, présentes, sans date de sevrage (jamais une date existante remplacée), nées au plus tard à la date choisie ; relues au moment du geste
+function agnellesASevrerToutes(date) { return (DB.agnelles || []).filter(a => a && a.origine === 'née' && !a.dateSevrage && !(naissanceFicheAgnelle(a) && naissanceFicheAgnelle(a) > date)); }
+function sevrerToutes(date, ensuite) {
+  const liste = agnellesASevrerToutes(date);
+  if (!liste.length) return false;
+  const annuler = { type: 'toutes', liste: liste.map(f => ({ id: f.id, eid: f.eid, avant: champsSevrage(f) })) };
+  liste.forEach(f => { f.aSevrer = false; f.dateSevrage = date; });
+  return enregistrerVerifie(() => ensuite(annuler, liste.length), 'Sevrage', b => liste.every(f => { const r = (b.agnelles || []).find(a => a && a.id === f.id); return !!r && r.aSevrer === false && r.dateSevrage === date; }));
+}
+// « Annuler le dernier » : état EXACT d'avant (champs absents remis absents ; gardée par le bip = fiche retirée, agneau remis à trier ou écarté)
+function annulerBipSevrage(a, ensuite) {
+  if (!a) return false;
+  const remettre = x => { const f = (DB.agnelles || []).find(g => g && g.id === x.id); if (!f) return; ['aSevrer', 'dateSevrage'].forEach(k => { if (x.avant[k] === undefined) delete f[k]; else f[k] = x.avant[k]; }); };
+  const relueOk = (b, x) => { const r = (b.agnelles || []).find(g => g && g.id === x.id); return !r || memesChampsSevrage(r, x.avant); };
+  if (a.type === 'sevrage') { remettre(a); return enregistrerVerifie(ensuite || null, 'Annulation', b => relueOk(b, a)); }
+  if (a.type === 'toutes') { a.liste.forEach(remettre); return enregistrerVerifie(ensuite || null, 'Annulation', b => a.liste.every(x => relueOk(b, x))); }
+  if (a.type === 'garde') {
+    DB.agnelles = (DB.agnelles || []).filter(g => !(g && g.id === a.id));
+    const l = findLambByEid(a.eid);
+    if (l) { if (a.triAvant) l.triStatut = a.triAvant; else delete l.triStatut; }
+    return enregistrerVerifie(ensuite || null, 'Annulation', b => { const r = agneauDansBaseRelue(b, a.eid); return !(b.agnelles || []).some(g => g && g.id === a.id) && (!r || (a.triAvant ? r.triStatut === a.triAvant : !r.triStatut)); });
+  }
+  return false;
+}
+function renderSevrageAgnelles() {
+  const pc = isDesktopMode();
+  pageTitle.textContent = pc ? 'Sevrage' : 'Bip sevrage';
+  const J = serieSevrage(), S = donneesSevrage(), jour = jourAujourdhuiISO();
+  const pct = S.total ? Math.round(S.sevrees / S.total * 100) : 0, reste = S.total - S.sevrees;
+  const nMorts = S.sorties.filter(x => x.type === TYPE_MVT.MORT).length, nVendus = S.sorties.filter(x => x.type === TYPE_MVT.VENTE).length, nAutres = S.sorties.length - nMorts - nVendus;
+  const ligneSorties = S.sorties.length ? `<div class="reg-info" id="sv-sorties">${S.total + S.sorties.length} gardées au tri, dont ${S.sorties.length} sortie${S.sorties.length > 1 ? 's' : ''} depuis (${[nMorts ? nMorts + ' ' + (nMorts > 1 ? 'morts' : 'mort') : '', nVendus ? nVendus + ' ' + (nVendus > 1 ? 'vendus' : 'vendu') : '', nAutres ? nAutres + ' autre' + (nAutres > 1 ? 's' : '') : ''].filter(Boolean).join(', ')}) : plus comptées.</div>` : '';
+  const dernier = J.bipees.length ? J.bipees[J.bipees.length - 1] : null;
+  const carteBip = dernier ? `<div class="msg-charte ${dernier.ton}" id="sv-dernier" role="status"><span>${pc ? 'Dernier n°' : 'Dernier bip'}</span><b class="sv-dernier-n">${echapperHtml(dernier.n)}</b><span>${echapperHtml(dernier.msg)}</span></div>`
+    : `<div class="msg-charte neutre" id="sv-dernier" role="status"><span>${pc ? 'En attente du premier n°' : 'En attente du premier bip'}</span></div>`;
+  const pastilleTon = { ok: 'vert', alerte: 'ambre', bloc: 'rouge', neutre: '' };
+  const bipees = J.bipees.slice().reverse().slice(0, 40);
+  app.innerHTML = `<div class="sv-ecran" id="sv-ecran">
+    <div class="sv-haut"><label class="sv-champ">Sevrées le<input type="date" id="sv-date" value="${J.date}" max="${jour}"></label>
+      <label class="sv-champ">${pc ? 'Saisir un n°' : 'Scanner ou saisir le n°'}<input type="text" id="scan-sevrage" data-bips="recherche" placeholder="${pc ? 'Saisir un n°' : 'Scanner ou saisir le n°'}" autocomplete="off"></label></div>
+    <div id="sv-err" class="error-box hidden"></div>
+    <div class="tuile-charte vert sv-compteur" id="sv-compteur"><div class="n">${S.sevrees} <span class="sv-sur">sevrées sur ${S.total}</span></div><div class="l">${reste} restante${reste > 1 ? 's' : ''}</div><span class="tri-barre" aria-hidden="true"><i style="width:${pct}%"></i></span></div>
+    ${ligneSorties}
+    ${carteBip}
+    ${S.sansDate ? `<div class="reg-info" id="sv-sans-date">${S.sansDate} agnelle${S.sansDate > 1 ? 's' : ''} gardée${S.sansDate > 1 ? 's' : ''} avant le sevrage par bip, sans date de sevrage.</div>` : ''}
+    <div class="tri-sec">${pc ? 'Saisies aujourd\'hui' : 'Bipées aujourd\'hui'} (${J.bipees.length})</div>
+    ${bipees.length ? `<div class="cartes-liste" id="sv-liste">${bipees.map(b => carteListeHtml({ nm: echapperHtml(b.n), pastille: cartePastille(echapperHtml(b.tag || b.msg), pastilleTon[b.ton] || ''), l2: b.tag ? echapperHtml(b.msg) : '' })).join('')}</div>` : '<div class="cl-aucun">Rien pour l\'instant.</div>'}
+    <div class="row sv-actions"><button type="button" class="btn btn-secondary" id="sv-toutes"${agnellesASevrerToutes(J.date).length ? '' : ' disabled'}>Toutes sevrées</button></div>
+    <div class="mn-barre"><button type="button" class="btn btn-secondary" id="sv-annuler"${J.annuler ? '' : ' disabled'}>Annuler le dernier</button><button type="button" class="btn btn-primary" id="sv-terminer">Terminer</button></div>
+  </div>`;
+  const scan = document.getElementById('scan-sevrage'), err = document.getElementById('sv-err');
+  setActiveScanTarget(scan);
+  const noter = (c, val, annuler) => {
+    const tag = { sevrer: 'Sevrée', ajouterDate: 'Sevrée', garderSevrer: 'Gardée, sevrée', garderSevrerEcartee: 'Gardée, sevrée', dejaSevree: 'Déjà sevrée', sortie: 'Pas sevrée', achetee: 'Achetée', male: 'Mâle', neeApres: 'Rien d\'écrit', inconnu: 'Inconnu' }[c.cas];
+    const S2 = serieSevrage();
+    S2.bipees.push({ n: c.n || String(val), msg: c.msg, ton: c.ton, tag, t: Date.now() });
+    if (annuler !== undefined) S2.annuler = annuler;
+    ecrireSerieSevrage(S2);
+    renderSevrageAgnelles();
+  };
+  const resoudre = val => {
+    err.classList.add('hidden');
+    const date = serieSevrage().date;
+    const c = classerBipSevrage(val, date);
+    if (c.cas === 'ambigu') { playBeepAmbigu(); renderCandidatsEidChips(c.r.candidats, err, w => resoudre(cleanEid(w.eid)), w => w.eid, introChoixNumeroTape(c.r, val)); err.classList.remove('hidden'); return; }
+    if (c.cas === 'dejaSevree') { playBeepDejaTrouve(); noter(c, val); return; }
+    if (!['sevrer', 'ajouterDate', 'garderSevrer', 'garderSevrerEcartee'].includes(c.cas)) { playBeepRate(); noter(c, val); return; }
+    appliquerBipSevrage(c, date, annuler => { playBeepTrouve(); noter(c, val, annuler); });
+  };
+  scan.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.keyCode !== 13) return; const v = String(scan.value || '').trim(); scan.value = ''; if (v) resoudre(v); });
+  document.getElementById('sv-date').onchange = ev => {
+    const v = ev.target.value, S2 = serieSevrage();
+    if (!v || v > jour) { ev.target.value = S2.date; err.textContent = 'La date de sevrage ne peut pas être dans le futur.'; err.classList.remove('hidden'); return; }
+    S2.date = v; ecrireSerieSevrage(S2); renderSevrageAgnelles();
+  };
+  document.getElementById('sv-annuler').onclick = () => {
+    const S2 = serieSevrage();
+    if (!S2.annuler) return;
+    const a = S2.annuler;
+    annulerBipSevrage(a, () => { const S3 = serieSevrage(); S3.annuler = null; S3.bipees.push({ n: a.type === 'toutes' ? String(a.liste.length) : numeroVisuel(a.eid), msg: a.type === 'toutes' ? 'Sevrage de toutes annulé' : 'Annulé : état d\'avant remis', ton: 'neutre', tag: 'Annulé', t: Date.now() }); ecrireSerieSevrage(S3); renderSevrageAgnelles(); });
+  };
+  document.getElementById('sv-toutes').onclick = () => {
+    const date = serieSevrage().date, n = agnellesASevrerToutes(date).length;
+    if (!n) return;
+    questionCharte('Marquer ' + n + ' agnelle' + (n > 1 ? 's' : '') + ' sevrée' + (n > 1 ? 's' : '') + ' le ' + formatDateFr(date) + ' ?',
+      'Seulement les agnelles gardées nées ici, encore présentes et sans date de sevrage. Une date de sevrage déjà notée ne change jamais.', 'Oui, toutes', 'Revenir', () => {
+        sevrerToutes(date, (annuler, nb) => { const S2 = serieSevrage(); S2.annuler = annuler; S2.bipees.push({ n: String(nb), msg: nb + ' agnelle' + (nb > 1 ? 's' : '') + ' sevrée' + (nb > 1 ? 's' : '') + ' le ' + formatDateFr(date), ton: 'ok', tag: 'Toutes sevrées', t: Date.now() }); ecrireSerieSevrage(S2); renderSevrageAgnelles(); });
+      });
+  };
+  document.getElementById('sv-terminer').onclick = () => { triMobileOnglet = 'gardees'; render('agnelles'); };
 }
 
 function renderAddAgnelle() {
@@ -22051,11 +22368,11 @@ function ficheAgneauDonnees(ctx) {
   const codeNaiss = origineNaissanceAgnelle(mother.eid, lamb, date);
   const devenir = devenirAgneauFiche(lamb, mother);
   const eleveuse = mereQuiEleve(lamb, mother);
-  const bloqueTraite = !!eleveuse && !isLambResolved(lamb) && getLambsUnderSheep(eleveuse, DB.brebis).includes(lamb) && situationTraiteCampagne(eleveuse).code === 'allaitante';
+  const bloqueTraite = !!eleveuse && agneauSousMere(lamb) && getLambsUnderSheep(eleveuse, DB.brebis).includes(lamb) && situationTraiteCampagne(eleveuse).code === 'allaitante';
   const f12 = fenetre12Mois(jourAujourdhuiISO()), reprise = repriseViandeEnCours(lamb.sanitaire);
   const ageTxt = texteAgeAgneau(date) || '—';
   const fratrie = agMere ? (agMere.lambs || []).filter(l => l !== lamb).map(l => ({ num: numeroAgneauTexte(l), sexe: l.sexe, devenir: devenirAgneauFiche(l, mother) })) : [];
-  const tonDevenir = agneauSorti(lamb) ? tonStatutSortie(devenir) : isLambResolved(lamb) ? 'vert' : 'ambre';
+  const tonDevenir = lamb.sexe === 'Femelle' && lamb.triStatut === 'gardée' ? 'vert' : agneauSorti(lamb) ? tonStatutSortie(devenir) : isLambResolved(lamb) ? 'vert' : 'ambre';
   const ne = lamb.sexe === 'Femelle' ? 'née' : 'né';
   return {
     lamb, mother, date, agMere, codeNaiss, devenir, tonDevenir, eleveuse, bloqueTraite, reprise, ageTxt, fratrie, portee: info.naissance,
@@ -24288,7 +24605,7 @@ function dateAfficheeLot(lot) {
 }
 function lotsFiltresPc() {
   const T = lotsPcEtat.T, q = T.q.trim().toLowerCase(), qNum = T.q.replace(/\s+/g, '').toLowerCase();
-  return (DB.lots || []).filter(l => T.types[typeLotPc(l)]
+  return (DB.lots || []).filter(l => !lotMasque(l) && T.types[typeLotPc(l)]
     && (T.campagne === '' || (l.type === 'reproduction' && String(campagneMisesBasDuLot(l)) === T.campagne))
     && (!q || String(l.nom || '').toLowerCase().includes(q) || (l.membres || []).some(e => numeroVisuel(e).toLowerCase().includes(qNum) || cleanEid(e).toLowerCase().includes(qNum) || (() => { const a = findAnimalReproByEid(e); const c = a ? String(a.numeroCourtTravailSieol || a.numeroTravailSieol || '').toLowerCase() : ''; return c && c.includes(qNum); })()))
   ).slice().reverse();
@@ -24424,7 +24741,7 @@ function renderLotsPc() {
   const redessiner = () => { if (lotsPcRedessin) return; lotsPcRedessin = true; const sv = capturerSaisieEnCours(), df = capturerDefilementsLots(); try { renderLotsPc(); restaurerSaisieEnCours(sv); restaurerDefilementsLots(df); } finally { lotsPcRedessin = false; } };      // pas de redessin imbriqué ; saisie en cours conservée
   const barre = `<div class="pc-onglets"><button type="button" class="opt-btn selected" id="lt-tab-lots">Lots</button><button type="button" class="opt-btn" id="lt-tab-agnelles">Tri des agnelles</button></div>`;
   const seg = (id, opts, val) => `<div class="pc-seg2" id="${id}">${opts.map(([v, l]) => `<button type="button" class="opt-btn${val === v ? ' selected' : ''}" data-val="${v}">${l}</button>`).join('')}</div>`;
-  const entete = `<div style="margin-bottom:12px;"><p style="margin:0;font-size:13px;color:var(--text-muted);">Campagne ${libCampagneAffichee(DB.campagneDebut)} · préparer les lots ici, les utiliser en bergerie sur mobile</p></div>`;
+  const entete = `<div style="margin-bottom:12px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;"><p style="margin:0;font-size:13px;color:var(--text-muted);flex:1;">Campagne ${libCampagneAffichee(DB.campagneDebut)} · préparer les lots ici, les utiliser en bergerie sur mobile</p>${lot ? '' : boutonAttenduesTraiteHtml('lt-attendues-traite').replace('margin-bottom:10px;', 'width:auto;margin:0;')}</div>`;
   const bandeau = bandeauLotsVerrouillesHtml() + ecartsMembresLots().map(x => `<div class="error-box" style="margin-bottom:10px;">Le lot « ${echapperHtml(x.nom)} » a été modifié par un appareil non à jour (${x.ajoutees.length} ajoutée(s), ${x.retirees.length} retirée(s) hors journal). <button type="button" class="btn btn-secondary lt-ecart-int" data-id="${x.lotId}" style="width:auto;padding:4px 10px;font-size:12px;">Intégrer au journal</button> <button type="button" class="btn btn-secondary lt-ecart-rej" data-id="${x.lotId}" style="width:auto;padding:4px 10px;font-size:12px;">Revenir au journal</button></div>`).join('');
   let corps = '', ctx = null;
   if (!lot) {
@@ -24538,6 +24855,7 @@ function renderLotsPc() {
   // ---------------- branchements ----------------
   const $ = id => document.getElementById(id);
   $('lt-tab-agnelles').onclick = () => { if (typeof renderAgnelles === 'function') render('agnelles'); };
+  if ($('lt-attendues-traite')) $('lt-attendues-traite').onclick = () => render('attendues-traite');
   document.querySelectorAll('.lt-ecart-int').forEach(b => { b.onclick = () => { if (!confirm('Intégrer au journal les modifications faites par l\'appareil non à jour ? Les brebis ajoutées ou retirées hors journal seront consignées telles quelles.')) return; integrerEcartLot(b.dataset.id); saveData(DB); redessiner(); }; });
   document.querySelectorAll('.lt-ecart-rej').forEach(b => { b.onclick = () => { if (!confirm('Revenir au journal ? Les modifications faites hors journal par l\'appareil non à jour seront annulées.')) return; rejeterEcartLot(b.dataset.id); saveData(DB); redessiner(); }; });
   if (!lot) {
@@ -24686,14 +25004,17 @@ function membresDuLotPourExport(lot) {
   return (lot.membres || []).map(e => { const a = findAnimalReproByEid(e) || { eid: e }; return { eid: e, numero: numeroVisuel(e), court: a.numeroCourtTravailSieol || a.numeroTravailSieol || '', age: age(e), millesime: anneeNaissance(e), statut: lot.cible === 'Agnelles' ? '—' : (a.agnelages ? statutReproductionCampagne(a) : '—'), lots: (lots.get(cleanEid(e)) || []).map(l => l.nom) }; }).sort(comparerAnimauxAgeNumero);
 }
 
+// Lot automatique d'avant « Brebis attendues à la traite » (chantier du 20/12) : plus créé ni montré, gardé tel quel dans les données
+function lotMasque(l) { return !!l && l.id === 'auto-attendues-traite'; }
+function boutonAttenduesTraiteHtml(id) { const n = attendueTraiteListe().length; return `<button type="button" class="btn btn-secondary" id="${id}" style="margin-bottom:10px;">Brebis attendues à la traite (${n})</button>`; }
 function renderLots() {
   if (isDesktopMode()) { renderLotsPc(); return; }
   DB.lots = DB.lots || [];
   pageTitle.textContent = 'Chantier de tri';
-
-  const listHtml = DB.lots.length === 0
+  const lotsVus = DB.lots.filter(l => !lotMasque(l));
+  const listHtml = lotsVus.length === 0
     ? '<div class="empty">Aucun lot pour l\'instant.<br>Créez un lot pour préparer une recherche en bergerie.</div>'
-    : [...DB.lots].reverse().map(lot => `
+    : [...lotsVus].reverse().map(lot => `
       <div class="card">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
           <div style="display:flex;align-items:center;gap:12px;">
@@ -24712,13 +25033,14 @@ function renderLots() {
       </div>
     `).join('');
 
-  app.innerHTML = chantierTriTabBarHtml() + bandeauLotsVerrouillesHtml() + listHtml + `
+  app.innerHTML = chantierTriTabBarHtml() + bandeauLotsVerrouillesHtml() + boutonAttenduesTraiteHtml('btn-attendues-traite') + listHtml + `
     <button class="btn btn-primary" id="btn-new-lot" style="margin-top:10px;margin-bottom:10px;">+ Nouveau lot</button>
     <button class="btn btn-secondary" id="btn-new-lot-reforme" style="margin-bottom:10px;">+ Nouveau lot de réforme</button>
   `;
 
   wireChantierTriTabBar();
   document.getElementById('btn-new-lot').onclick = () => render('add-lot');
+  document.getElementById('btn-attendues-traite').onclick = () => render('attendues-traite');
   document.getElementById('btn-new-lot-reforme').onclick = () => render('add-lot-reforme');
   document.querySelectorAll('.btn-open-lot-repro').forEach(btn => {
     btn.onclick = () => { currentLotId = btn.dataset.id; render('lot-repro-detail'); };
@@ -25487,11 +25809,9 @@ function renderLotSearch(lotId) {
   }
   const btMettre = document.getElementById('btn-mettre-traite');
   if (btMettre) btMettre.onclick = () => {
-    const liste = trouveesAMettre().filter(marquerMiseTraite);
+    const liste = trouveesAMettre().filter(b => marquerMiseTraite(b));
     if (!liste.length) return;
-    saveData(DB);
-    majCompteur();
-    afficherSnackMiseTraite(liste, majCompteur);
+    enregistrerTraiteVerifie(liste, () => { majCompteur(); afficherSnackMiseTraite(liste, majCompteur); }, 'Mise à la traite');
   };
   membresVus.forEach(majLigne);
   majCompteur();
@@ -25629,7 +25949,7 @@ const CATEGORIE_ANIMAL_CONFIG = {
       ag.mouvements.push({ type, cause: MOTIFS_VENTE.includes(type) ? null : cause, acheteur, date, collectifId });
       const t = typeMvt(type);
       ag.statut = t === TYPE_MVT.MORT ? 'morte' : t === TYPE_MVT.VENTE ? 'vendue' : t === TYPE_MVT.VENTE_REPRO ? 'vendue reproduction' : t === TYPE_MVT.PERTE ? 'perdue' : 'autoconsommée';
-      archiverDansRegistre('agnelles', ag.eid, { sanitaire: ag.sanitaire, mouvements: ag.mouvements });
+      archiverDansRegistre('agnelles', ag.eid, { sanitaire: ag.sanitaire, mouvements: ag.mouvements, dateSevrage: ag.dateSevrage });
       DB.agnelles = DB.agnelles.filter(a => a.id !== ag.id);
     }
   },
@@ -27894,25 +28214,139 @@ function ouvrirModalNouveauLot(options) {
   };
 }
 
-/* ---------- Attendues à la traite (consultation, mobile et PC) ----------
-   Ouvert depuis l'Accueil : la liste seule, RIEN n'est créé. Même présentation que Sous délai d'attente : une ligne d'info, le compte, puis
-   « Créer un lot avec ces animaux », qui seul crée (ou rafraîchit) le lot de recherche « Attendues à la traite » (openAutoLot : cocher les trouvées,
-   « Mettre les trouvées à la traite »). Sur chaque carte, « Mise à la traite » et « Pas traite cette campagne » (boutonsTraiteHtml, un geste, bandeau Annuler),
-   comme dans Brebis à régulariser. Pas de « Tout mettre à la traite ». Retour : Accueil ; depuis le lot ainsi créé, retour sur cette liste. */
-let lotSearchOrigine = null;   // 'attendues-traite' quand le lot de recherche a été créé depuis la liste des attendues (retour sur la liste)
+let lotSearchOrigine = null;   // lot de recherche « À passer à l'écho » : écran d'où il a été créé (retour)
+/* ---------- Brebis attendues à la traite (mobile : bip en salle de traite ; PC : n° tapé) (chantier du 20/12) ----------
+   UN seul endroit (Accueil › Attendues à la traite, Chantier de tri) : liste calculée EN DIRECT (attendueTraiteListe, jamais figée) ; un bip sur une
+   attendue la met à la traite à la date de sortie de son dernier agneau (dateFinAllaitement), écriture vérifiée. Agneau encore sous elle, agnelle
+   gardée pas sevrée, marquée « Pas traite » : message ambre + « Mettre à la traite quand même » (date du jour ; l'agnelle n'est jamais sevrée toute
+   seule) ; biper la suivante sans répondre ne fait rien pour elle, elle reste « à voir » en fin de série. Tarie (contrôleur), sans mise bas, sortie :
+   rien n'est écrit. « Annuler le dernier » remet aussi la marque « Pas traite » et son motif. Le lot automatique d'avant (auto-attendues-traite) n'est
+   plus créé ni montré (gardé tel quel). Série gardée sur l'appareil (CLE_SERIE_TRAITE). Contrôle : test_sevrage_traite. */
+const CLE_SERIE_TRAITE = 'ovilog_serie_traite';
+let attenduesOnglet = 'attendues', attenduesQuandMeme = null;
+function serieTraite() {
+  const jour = jourAujourdhuiISO();
+  let j = null;
+  try { j = JSON.parse(localStorage.getItem(CLE_SERIE_TRAITE) || 'null'); } catch (e) { j = null; }
+  if (!j || j.campagne !== DB.campagneDebut || j.jour !== jour || !Array.isArray(j.bipees)) j = { campagne: DB.campagneDebut, jour, bipees: [], aVoir: [], annuler: null };
+  if (!Array.isArray(j.aVoir)) j.aVoir = [];
+  return j;
+}
+function ecrireSerieTraite(j) { try { localStorage.setItem(CLE_SERIE_TRAITE, JSON.stringify(j)); } catch (e) { /* stockage refusé : la série reste à l'écran */ } }
+// Agnelle gardée encore sous la brebis (aSevrer === true) : son n° (le message le nomme)
+function agnelleNonSevreeSous(sheep) { const l = getLambsUnderSheep(sheep, DB.brebis).find(x => x && x.sexe === 'Femelle' && x.triStatut === 'gardée' && agneauSousMere(x)); return l ? numeroVisuel(l.eid) : null; }
+/* Ce que fait un bip en salle de traite (fonction pure) : { cas, b, msg, ton, quandMeme } ; cas = attendue | deja | agneauSous | agnelleNonSevree |
+   pasTraite | tarie | sansMiseBas | sortie | inconnu | ambigu (+ r) */
+function classerBipTraite(val) {
+  const pool = DB.brebis.filter(Boolean);
+  const r = trouverUnParEidOuNumero(pool, val, b => b.eid);
+  if (r.statut === 'ambigu') return { cas: 'ambigu', r };
+  if (r.statut !== 'trouve') return { cas: 'inconnu', msg: 'Aucune brebis de ce n°. Rien n\'est enregistré.', ton: 'neutre' };
+  const b = r.item, n = numeroAnimal(b);
+  if ((b.statut || 'active') !== 'active') {
+    const m = dernierMouvementParDate((b.mouvements || []).filter(x => x && typeMvt(x.type) !== TYPE_MVT.ENTREE));
+    return { cas: 'sortie', b, n, msg: libelleStatutBrebis(b) + (m && m.date ? ' le ' + formatDateFr(m.date) : '') + ' : rien n\'est enregistré.', ton: 'bloc' };
+  }
+  const S = situationTraiteCampagne(b);
+  if (S.code === 'aRegulariser' || S.code === 'videDefinitive') return { cas: 'sansMiseBas', b, n, msg: 'Aucune mise bas enregistrée cette campagne : rien n\'est enregistré.', ton: 'alerte', fiche: true };
+  if (S.code === 'traite') return { cas: 'deja', b, n, msg: 'Déjà à la traite' + (S.date ? ' depuis le ' + formatDateFr(S.date) : '') + ' : rien ne change.', ton: 'neutre' };
+  if (S.code === 'pasTraite' && S.source === 'controleur') return { cas: 'tarie', b, n, msg: 'Cotée « Tarie » par le contrôleur : le contrôle fait foi, rien n\'est enregistré.', ton: 'neutre' };
+  if (S.code === 'pasTraite') return { cas: 'pasTraite', b, n, msg: 'Marquée « Pas traite cette campagne »' + (S.motif ? ' (' + S.motif + ')' : '') + '.', ton: 'alerte', quandMeme: true };
+  if (S.code === 'allaitante') {
+    const ag = agnelleNonSevreeSous(b), fa = dateFinAllaitement(b), k = fa ? fa.sousMere : 0;
+    if (ag) return { cas: 'agnelleNonSevree', b, n, msg: 'Agnelle n°' + ag + ' gardée, pas encore sevrée : elle n\'est pas sevrée toute seule.', ton: 'alerte', quandMeme: true };
+    return { cas: 'agneauSous', b, n, msg: (k > 1 ? k + ' agneaux encore sous elle.' : '1 agneau encore sous elle.'), ton: 'alerte', quandMeme: true };
+  }
+  const fa = dateFinAllaitement(b), d = dateMiseTraiteProposee(b);
+  return { cas: 'attendue', b, n, date: d, msg: 'À la traite depuis le ' + formatDateFr(d) + (fa && fa.motif ? ' (' + fa.motif.toLowerCase() + ')' : ''), ton: 'ok' };
+}
+// Met à la traite (bip ou « quand même ») : fiche relue, marque « Pas traite » gardée pour « Annuler », écriture vérifiée ; ensuite(annuler)
+function mettreTraiteBip(b, ensuite) {
+  const fv = ficheVivante('brebis', b);
+  if (!DB.brebis.includes(fv)) { elementIntrouvableFiche('Mise à la traite'); return false; }
+  const pas = marqueNonTraite(fv);
+  const annuler = { id: fv.id, eid: fv.eid, pas: pas ? JSON.parse(JSON.stringify(pas)) : null };
+  if (!marquerMiseTraite(fv)) return false;
+  return enregistrerTraiteVerifie([fv], () => ensuite(annuler), 'Mise à la traite');
+}
+function annulerMiseTraiteBip(a, ensuite) {
+  const fv = DB.brebis.find(x => x && x.id === a.id);
+  if (!fv) return false;
+  const N = DB.campagneDebut;
+  fv.miseTraite = (Array.isArray(fv.miseTraite) ? fv.miseTraite : []).filter(x => !(x && x.campagne === N));
+  nonTraiteAvantMise.delete(fv.id);
+  if (a.pas && !marqueNonTraite(fv, a.pas.campagne)) { fv.nonTraite = Array.isArray(fv.nonTraite) ? fv.nonTraite : []; fv.nonTraite.push(a.pas); }
+  return enregistrerTraiteVerifie([fv], ensuite, 'Annulation');
+}
 function renderAttenduesTraite() {
-  pageTitle.textContent = 'Attendues à la traite';
+  const pc = isDesktopMode();
+  pageTitle.textContent = 'Brebis attendues à la traite';
+  const J = serieTraite();
   const liste = attendueTraiteListe().map(b => Object.assign({ numero: numeroVisuel(b.eid), eid: b.eid, court: b.numeroCourtTravailSieol || '', sheep: b }, attendueTraiteMotif(b)));
   liste.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || a.numero.localeCompare(b.numero));
-  const cartes = liste.length === 0 ? '<div class="empty">Aucune brebis attendue à la traite pour l\'instant.</div>'
-    : `<div class="cartes-liste" id="att-cartes">${liste.map(a => carteListeHtml({ nm: echapperHtml(a.court || 'n°' + a.numero), pastille: a.motif ? cartePastille(echapperHtml(a.motif)) : '',   // motif : simple information (pastille neutre)
-        l2: a.date ? 'Depuis le ' + formatDateFr(a.date) : '', acts: boutonsTraiteHtml(a.sheep) })).join('')}</div>`;   // mêmes boutons et même écriture que Brebis à régulariser
-  app.innerHTML = `
-    ${infoLigneHtml('Brebis dont les agneaux sont tous partis : à mettre à la traite. Consultation seule, rien n\'est créé.')}
-    <div style="font-size:13px;color:var(--text-muted);margin:2px 2px 14px;" id="att-compte">${liste.length} brebis attendue${liste.length > 1 ? 's' : ''} à la traite.</div>
-    <div class="row" style="margin-bottom:14px;"><button type="button" class="btn btn-secondary" id="btn-att-creer-lot"${liste.length === 0 ? ' disabled' : ''}>Créer un lot avec ces animaux</button></div>
-    ${cartes}`;
-  document.getElementById('btn-att-creer-lot').onclick = () => { lotSearchOrigine = 'attendues-traite'; openAutoLot('auto-attendues-traite', 'Attendues à la traite', liste.map(a => a.eid)); };
+  const mises = J.bipees.filter(x => x.mise).length, total = mises + liste.length, pct = total ? Math.round(mises / total * 100) : 0;
+  const sansDate = (DB.agnelles || []).filter(a => a && a.origine === 'née' && !a.dateSevrage).length;
+  // à voir : brebis à message ambre restées sans réponse, encore pas à la traite
+  const aVoir = J.aVoir.map(id => DB.brebis.find(x => x && x.id === id)).filter(b => b && (b.statut || 'active') === 'active' && situationTraiteCampagne(b).code !== 'traite');
+  const dernier = J.bipees.length ? J.bipees[J.bipees.length - 1] : null;
+  const QM = attenduesQuandMeme && dernier && dernier.id === attenduesQuandMeme ? attenduesQuandMeme : null;
+  const carteBip = dernier ? `<div class="msg-charte ${dernier.ton}" id="at-dernier" role="status"><span>${pc ? 'Dernier n°' : 'Dernier bip'}</span><b class="sv-dernier-n">${echapperHtml(dernier.n)}</b><span>${echapperHtml(dernier.msg)}</span>${dernier.fiche ? `<button type="button" class="lien" id="at-voir-fiche" data-id="${echapperHtml(dernier.id || '')}">Voir sa fiche</button>` : ''}${QM ? `<button type="button" class="btn btn-primary ta-quand-meme" id="at-quand-meme">Mettre à la traite quand même</button>` : ''}</div>`
+    : `<div class="msg-charte neutre" id="at-dernier" role="status"><span>${pc ? 'En attente du premier n°' : 'En attente du premier bip'}</span></div>`;
+  const pastilleTon = { ok: 'vert', alerte: 'ambre', bloc: 'rouge', neutre: '' };
+  const cartesAttendues = liste.length ? `<div class="cartes-liste" id="att-cartes">${liste.map(a => carteListeHtml({ nm: echapperHtml(numeroAnimal(a.sheep)), pastille: a.motif ? cartePastille(echapperHtml(a.motif)) : '',
+      l2: a.date ? 'Depuis le ' + formatDateFr(a.date) : '', acts: boutonsTraiteHtml(a.sheep) })).join('')}</div>` : '<div class="empty">Aucune brebis attendue à la traite pour l\'instant.</div>';
+  const bipees = J.bipees.slice().reverse().slice(0, 60);
+  const cartesBipees = bipees.length ? `<div class="cartes-liste" id="at-bipees">${bipees.map(x => carteListeHtml({ nm: echapperHtml(x.n), pastille: cartePastille(echapperHtml(x.tag), pastilleTon[x.ton] || ''), l2: echapperHtml(x.msg) })).join('')}</div>` : '<div class="cl-aucun">Rien pour l\'instant.</div>';
+  app.innerHTML = `<div class="at-ecran" id="at-ecran">
+    <div class="tuile-charte vert sv-compteur" id="at-compteur"><div class="n">${mises} <span class="sv-sur">à la traite sur ${total}</span></div><div class="l">${liste.length} attendue${liste.length > 1 ? 's' : ''}</div><span class="tri-barre" aria-hidden="true"><i style="width:${pct}%"></i></span></div>
+    ${sansDate ? `<div class="msg-charte neutre" id="at-sans-date"><span>${sansDate} agnelle${sansDate > 1 ? 's' : ''} sans date de sevrage</span><button type="button" class="lien" id="at-renseigner">Renseigner</button></div>` : ''}
+    <label class="sv-champ">${pc ? 'Saisir un n°' : 'Scanner ou saisir le n°'}<input type="text" id="scan-traite" data-bips="recherche" placeholder="${pc ? 'Saisir un n°' : 'Scanner ou saisir le n°'}" autocomplete="off"></label>
+    <div id="at-err" class="error-box hidden"></div>
+    ${carteBip}
+    <div class="tab-bar at-onglets" role="tablist"><button type="button" class="tab-btn${attenduesOnglet === 'attendues' ? ' active' : ''}" data-onglet="attendues" role="tab" aria-selected="${attenduesOnglet === 'attendues'}">Attendues (${liste.length})</button><button type="button" class="tab-btn${attenduesOnglet === 'bipees' ? ' active' : ''}" data-onglet="bipees" role="tab" aria-selected="${attenduesOnglet === 'bipees'}">${pc ? 'Saisies' : 'Bipées'} (${J.bipees.length})</button></div>
+    ${attenduesOnglet === 'bipees' ? cartesBipees : cartesAttendues}
+    ${aVoir.length ? `<div class="tri-sec" id="at-a-voir-titre">À voir (${aVoir.length})</div><div class="cartes-liste" id="at-a-voir">${aVoir.map(b => carteListeHtml({ nm: echapperHtml(numeroAnimal(b)), pastille: cartePastille('À voir', 'ambre'), l2: echapperHtml(classerBipTraite(b.eid).msg || '') })).join('')}</div>` : ''}
+    <div class="mn-barre"><button type="button" class="btn btn-secondary" id="at-annuler"${J.annuler ? '' : ' disabled'}>Annuler le dernier</button><button type="button" class="btn btn-primary" id="at-terminer">Terminer</button></div>
+  </div>`;
+  const scan = document.getElementById('scan-traite'), err = document.getElementById('at-err');
+  setActiveScanTarget(scan);
+  const tags = { attendue: 'À la traite', deja: 'Déjà à la traite', agneauSous: 'À voir', agnelleNonSevree: 'À voir', pasTraite: 'À voir', tarie: 'Tarie', sansMiseBas: 'Sans mise bas', sortie: 'Sortie', inconnu: 'Inconnue', quandMeme: 'À la traite', annule: 'Annulé' };
+  const noter = (c, val, opts) => {
+    const S2 = serieTraite();
+    S2.bipees.push({ id: c.b ? c.b.id : null, n: c.n || String(val), msg: c.msg, ton: c.ton, tag: tags[c.cas] || '', mise: !!(opts && opts.mise), fiche: !!c.fiche, t: Date.now() });
+    if (c.b && c.quandMeme && !S2.aVoir.includes(c.b.id)) S2.aVoir.push(c.b.id);
+    if (c.b && opts && opts.mise) S2.aVoir = S2.aVoir.filter(id => id !== c.b.id);
+    if (opts && opts.annuler !== undefined) S2.annuler = opts.annuler;
+    ecrireSerieTraite(S2);
+    attenduesQuandMeme = c.quandMeme && c.b ? c.b.id : null;
+    renderAttenduesTraite();
+  };
+  const resoudre = val => {
+    err.classList.add('hidden');
+    const c = classerBipTraite(val);
+    if (c.cas === 'ambigu') { playBeepAmbigu(); renderCandidatsEidChips(c.r.candidats, err, b => resoudre(cleanEid(b.eid)), b => b.eid, introChoixNumeroTape(c.r, val)); err.classList.remove('hidden'); return; }
+    if (c.cas === 'deja') { playBeepDejaTrouve(); noter(c, val); return; }
+    if (c.cas !== 'attendue') { if (c.quandMeme) playBeepTrouve(); else playBeepRate(); noter(c, val); return; }
+    mettreTraiteBip(c.b, annuler => { playBeepTrouve(); noter(c, val, { mise: true, annuler }); });
+  };
+  scan.addEventListener('keydown', e => { if (e.key !== 'Enter' && e.keyCode !== 13) return; const v = String(scan.value || '').trim(); scan.value = ''; if (v) resoudre(v); });
+  const qm = document.getElementById('at-quand-meme');
+  if (qm) qm.onclick = () => {
+    const b = DB.brebis.find(x => x && x.id === QM);
+    if (!b) return;
+    mettreTraiteBip(b, annuler => noter({ cas: 'quandMeme', b, n: numeroAnimal(b), msg: 'Mise à la traite quand même, le ' + formatDateFr(jourAujourdhuiISO()), ton: 'ok' }, b.eid, { mise: true, annuler }));
+  };
+  const vf = document.getElementById('at-voir-fiche');
+  if (vf) vf.onclick = () => { const b = DB.brebis.find(x => x && x.id === vf.dataset.id); if (b) { detailOrigin = 'attendues-traite'; render('detail', b.id); } };
+  document.querySelectorAll('.at-onglets .tab-btn').forEach(t => { t.onclick = () => { attenduesOnglet = t.dataset.onglet; renderAttenduesTraite(); }; });
+  const rs = document.getElementById('at-renseigner');
+  if (rs) rs.onclick = () => { render('sevrage-agnelles'); const t = document.getElementById('sv-toutes'); if (t && !t.disabled) t.click(); };
+  document.getElementById('at-annuler').onclick = () => {
+    const S2 = serieTraite(), a = S2.annuler;
+    if (!a) return;
+    annulerMiseTraiteBip(a, () => { const S3 = serieTraite(); S3.annuler = null; const x = S3.bipees.slice().reverse().find(y => y.id === a.id && y.mise); if (x) x.mise = false; S3.bipees.push({ id: a.id, n: numeroAnimal(a.eid), msg: 'Annulé : état d\'avant remis' + (a.pas ? ' (« Pas traite » remise)' : ''), ton: 'neutre', tag: tags.annule, t: Date.now() }); ecrireSerieTraite(S3); attenduesQuandMeme = null; renderAttenduesTraite(); });
+  };
+  document.getElementById('at-terminer').onclick = () => { attenduesQuandMeme = null; render('home'); };
   // une brebis isolée : « Mise à la traite » / « Pas traite cette campagne » en un geste (bandeau 6 s avec Annuler) ; elle quitte aussitôt la liste
   brancherBoutonsPasTraite(app, () => { if (currentView === 'attendues-traite') render('attendues-traite'); });
 }
@@ -35320,7 +35754,7 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
         ...((ag.notes || []).length ? { notes: ag.notes.slice() } : {}),
         controleLaitier: [], statut: 'active'
       });
-      archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements });
+      archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements, dateSevrage: ag.dateSevrage });
       archiverNotesAgnelleRegistre(ag);
     });
     // Seules les agnelles en conflit restent -- jamais DB.agnelles = []
@@ -40650,7 +41084,7 @@ const TYPES_CONTACT = [{ k: 'bug', l: 'Bug', ton: 'rouge' }, { k: 'question', l:
 const VUES_SANS_BULLE = new Set(['boot', 'auth', 'attente-compte', 'verifier-email', 'premiere-configuration', 'diag-bluetooth']);
 const ECRANS_CONTACT = { home: 'Accueil', list: 'Brebis', detail: 'Fiche brebis', beliers: 'Béliers', 'belier-detail': 'Fiche bélier', agneaux: 'Agneaux', 'agneau-detail': 'Fiche agneau',
   agnelles: 'Agnelles', 'agnelles-inventaire': 'Agnelles', 'agnelle-detail': 'Fiche agnelle', lots: 'Chantier de tri', 'lot-repro-detail': 'Lot de reproduction',
-  'echo-rapide': 'Échographies', 'echographies': 'Échographies', 'passage-echo': 'Passage d\'écho', 'historique-echo': 'Historique des échographies', 'misebas-rapide': 'Mises bas', 'attendues-traite': 'Attendues à la traite', 'identifier-agneaux': 'Identifier les agneaux', 'controle-laitier': 'Contrôle laitier',
+  'echo-rapide': 'Échographies', 'echographies': 'Échographies', 'passage-echo': 'Passage d\'écho', 'historique-echo': 'Historique des échographies', 'misebas-rapide': 'Mises bas', 'attendues-traite': 'Brebis attendues à la traite', 'sevrage-agnelles': 'Sevrage des agnelles', 'identifier-agneaux': 'Identifier les agneaux', 'controle-laitier': 'Contrôle laitier',
   inventaire: 'Mouvements d\'animaux', 'inventaire-actifs': 'Inventaire', sanitaire: 'Carnet sanitaire', qualite: 'Production laitière', journal: 'Calendrier',
   'bilan-campagne': 'Bilan de campagne', registre: 'Registre d\'élevage', 'declaration-annuelle': 'Déclaration annuelle', parametres: 'Paramètres', 'liste-serie': 'Liste série' };
 // var (et non let/const) : render() et onEidScanned peuvent être appelés avant que ce bloc ne s'exécute (démarrage)

@@ -1,6 +1,6 @@
 /* « Mise à la traite » (mobile et PC). Une brebis attendue à la traite qu'on met à la traite (bouton en un geste, ou trouvées cochées dans le
    lot « Attendues à la traite » PUIS « Mettre les trouvées à la traite ») quitte les attendues et passe dans « Traites » (en attente du
-   1er contrôle) ; date = jour de la mise à la traite ; bandeau 6 s avec « Annuler ». Exclusive avec « Pas traite cette campagne » (la dernière
+   1er contrôle) ; date = sortie du dernier agneau (chantier du 20/12), jour du geste dans saisieLe ; bandeau 6 s avec « Annuler ». Exclusive avec « Pas traite cette campagne » (la dernière
    information gagne). Une brebis contrôlée avec une quantité n'est jamais « attendue ». Les six groupes de Brebis à régulariser restent
    exclusifs. Les autres lots de recherche gardent leurs coches sans bouton. saveData REMPLACÉ ; jeu synthétique (indicatif 000456). */
 import { chromium } from 'playwright';
@@ -49,9 +49,9 @@ for (const bureau of [false, true]) {
   eq(await p.evaluate(() => [...document.querySelectorAll('.btn-mise-traite')].map(b => b.dataset.id)), ['b1', 'b2'], nom + ' : bouton sur chaque attendue, à côté de « Pas traite »');
   await p.click('.btn-mise-traite[data-id="b1"]');
   const apres = await p.evaluate(() => ({ m: DB.brebis[0].miseTraite, snack: document.querySelector('.mt-snack') && document.querySelector('.mt-snack').innerText, txt: document.getElementById('app').textContent.replace(/\s+/g, ' ') }));
-  eq(apres.m, [{ campagne: 2026, date: '2027-03-20' }], nom + ' : mise à la traite enregistrée à la date du jour');
+  eq(apres.m, [{ campagne: 2026, date: '2026-10-12', saisieLe: '2027-03-20' }], nom + ' : mise à la traite à la date de sortie du dernier agneau (mort-né : date de la mise bas), jour du geste dans saisieLe (chantier du 20/12)');
   check(/n°69001 · mise à la traite/.test(apres.snack) && /Annuler/.test(apres.snack), nom + ' : bandeau : ' + apres.snack);
-  check(/mise à la traite le 20\/03, en attente du 1er contrôle/.test(apres.txt), nom + ' : détail dans « Traites »');
+  check(/mise à la traite le 12\/10\/2026, en attente du 1er contrôle/.test(apres.txt), nom + ' : détail dans « Traites »');
   eq(await groupes(p), [['b5'], ['b3'], ['b2'], ['b1', 'b4'], [], []], nom + ' : six groupes exclusifs, b1 dans « Traites »');
   eq(await p.evaluate(() => [attendueTraiteListe().map(b => b.id), dashboardStatsData().attendueTraiteCount]), [['b2'], 1], nom + ' : accueil : b1 n\'est plus attendue');
   await p.click('#mt-snack-annuler');
@@ -67,7 +67,7 @@ for (const bureau of [false, true]) {
     b.controleLaitier = []; retirerMiseTraite(b); r.push(situationTraiteCampagne(b).code);
     return r;
   });
-  eq(ex, ['pasTraite', 0, 'traite', 0, 'pasTraite', 'traite/controle', 'attendue'], nom + ' : la dernière information gagne ; Tarie seul = pas traite ; quantité = traite');
+  eq(ex, ['pasTraite', 0, 'traite', 0, 'pasTraite', 'traite/controle', 'pasTraite'], nom + ' : la dernière information gagne ; Tarie seul = pas traite ; quantité = traite ; retirer la mise à la traite remet la marque « Pas traite » qu\'elle avait retirée (D5)');
 
   // ================================================================ 4. fiche : bouton, puis « Mise à la traite le … » + Annuler
   if (!bureau) {
@@ -78,27 +78,16 @@ for (const bureau of [false, true]) {
   check(await p.evaluate(() => !!document.querySelector('#pt-bloc-fiche .btn-mise-traite')), nom + ' : fiche : bouton dans le bloc Traite');
   await p.click('#pt-bloc-fiche .btn-mise-traite');
   const fiche = await p.evaluate(() => document.getElementById('pt-bloc-fiche').innerText);
-  check(/Mise à la traite le 20\/03/.test(fiche) && /en attente du 1er contrôle/.test(fiche), nom + ' : fiche : ' + fiche);
+  check(/Mise à la traite le 12\/10/.test(fiche) && /en attente du 1er contrôle/.test(fiche), nom + ' : fiche : ' + fiche);
   check(await p.evaluate(() => !document.getElementById('pt-badge-attendue')), nom + ' : fiche : plus de bandeau « Attendue à la traite »');
   await p.click('#mt-fiche-annuler');
   eq(await sit(p).then(x => x.b2), 'attendue', nom + ' : fiche : Annuler');
 
-  // ================================================================ 5. lot « Attendues à la traite » : cocher, PUIS « Mettre les trouvées à la traite »
-  await p.evaluate(() => { try { localStorage.clear(); } catch (e) {} openAutoLot('auto-attendues-traite', 'Attendues à la traite', attendueTraiteListe().map(b => b.eid)); });
-  eq(await p.evaluate(() => { const b = document.getElementById('btn-mettre-traite'); return [b.disabled, b.textContent]; }), [true, 'Mettre les trouvées à la traite'], nom + ' : lot : bouton désactivé tant que rien n\'est coché');
-  await p.click('.lot-check[data-eid="250000004569001"]');
-  await p.click('.lot-check[data-eid="250000004569002"]');
-  await p.click('.lot-check[data-eid="250000004569002"]');   // finalement écartée avant de valider
-  eq(await p.evaluate(() => [document.getElementById('btn-mettre-traite').textContent, (DB.brebis[0].miseTraite || []).length]), ['Mettre les trouvées à la traite (1)', 0], nom + ' : cocher n\'enregistre rien');
-  await p.click('#btn-mettre-traite');
-  eq(await sit(p).then(x => [x.b1, x.b2]), ['traite/miseTraite', 'attendue'], nom + ' : seule la trouvée cochée est mise à la traite');
-  eq(await p.evaluate(() => [document.getElementById('btn-mettre-traite').disabled, /mise à la traite/.test(document.querySelector('.mt-snack').innerText)]), [true, true], nom + ' : bouton revenu à zéro, bandeau');
-  await p.click('#mt-snack-annuler');
-  eq(await p.evaluate(() => [situationTraiteCampagne(DB.brebis[0]).code, document.getElementById('btn-mettre-traite').textContent]), ['attendue', 'Mettre les trouvées à la traite (1)'], nom + ' : Annuler : de nouveau attendue, coche gardée');
+  // ================================================================ 5. le lot automatique « Attendues à la traite » n'est plus créé (chantier du 20/12 : écran « Brebis attendues à la traite », test_sevrage_traite)
   // autre lot de recherche : coches seulement, pas de bouton
   await p.evaluate(() => { DB.lots.push({ id: 'lot-x', nom: 'Lot X', membres: [DB.brebis[0].eid], dateCreation: '2027-03-01' }); currentLotId = 'lot-x'; render('lot-search'); });
   check(await p.evaluate(() => !document.getElementById('btn-mettre-traite')), nom + ' : autre lot : pas de bouton');
-  console.log('OK ' + nom + ' : mise à la traite (règle, groupes, bouton, bandeau, fiche, lot « Attendues à la traite »).');
+  console.log('OK ' + nom + ' : mise à la traite (règle, groupes, bouton, bandeau, fiche).');
   await p.context().close();
 }
 await browser.close();
