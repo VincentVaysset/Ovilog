@@ -57,6 +57,8 @@ await browser.close();
   const L = 'a-zà-öø-ÿ';
   const PRON = new RegExp(`(^|[^${L}0-9_'’.#\\-{\\[(])(tu|te|toi|ton|ta|tes|toi-même)(?=$|[\\s,.!?;:»)…<"'’])|(^|[^${L}0-9_])t['’](?=[${L}])`, 'iu');
   const IMP_TU = /(^|[^a-zà-öø-ÿ'’])(choisis|reviens|attends|fais|mets|prends|reprends|dis-nous|relis|écris|réessaie|bipe-la)(?=[\s,.!?;:»)…<"']|$)/iu;
+  // impératif au « tu » suivi d'un pronom (« modifie-la », « connecte-toi », « supprime-le ») : la forme au « vous » finit par « -ez-le »
+  const IMP_PRONOM = /(^|[^a-zà-öø-ÿ'’-])[a-zà-öø-ÿ]{3,}[es]-(le|la|les|toi|moi|lui)(?=[\s,.!?;:»)…<"']|$)/iu;
   const VERBES = 'Sélectionne|Renseigne|Indique|Précise|Ajoute|Coche|Décoche|Tape|Touche|Clique|Appuie|Scanne|Bipe|Pense|Installe|Vérifie|Utilise|Relance|Termine|Complète|Corrige|Ferme|Garde|Enregistre|Ouvre|Crée|Saisis|Libère|Contacte|Valide|Recommence';
   const DEBUT_PHRASE = new RegExp(`(^|[.!?—]\\s+|«\\s*)(${VERBES})(-le|-la|-les)?\\s`, 'u');
   const APRES_DEUX_POINTS = new RegExp(`\\s[:;]\\s+(${VERBES.toLowerCase()})(-le|-la|-les)?\\s`, 'u');
@@ -68,6 +70,9 @@ await browser.close();
     while (l.includes('/*')) { const [a, ...b] = l.split('/*'); const r = b.join('/*'); if (r.includes('*/')) l = a + r.split('*/').slice(1).join('*/'); else { l = a; bloc = true; break; } }
     if (/^\s*\/\//.test(l)) return;
     l = l.replace(/\s\/\/\s.*$/, '').replace(/<!--.*?-->/g, '');
+    // lu sur la ligne entière : un gabarit HTML qui contient d'autres guillemets échappe au découpage en chaînes ci-dessous
+    const mp = l.replace(/<[^>]*>/g, ' ').match(IMP_PRONOM);
+    if (mp) trouves.push((i + 1) + ' : « ' + mp[0].trim() + ' »');
     const chaines = [...l.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)].map(m => m[1] ?? m[2] ?? m[3] ?? '');
     chaines.forEach(c => {
       const t = c.replace(/\\'/g, "'").replace(/\$\{[^}]*\}/g, ' ').replace(/<[^>]*>/g, ' ');
