@@ -34,7 +34,9 @@ export async function demarrerHarnais() {
     const page = await ctx.newPage();
     await page.addInitScript(({ d, r }) => { window.electronAPI = d ? { isDesktop: true, version: '1.0.test' } : undefined; window.__fakeReseau = r || {}; }, { d: !!opts.desktop, r: opts.reseau || {} });
     await page.route('**/vendor/firebase.bundle.js', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: bundle }));
-    const dev = { ctx, page, uid: null, erreurs: [], dialogues: [] };
+    const dev = { ctx, page, uid: null, erreurs: [], dialogues: [], rechargements: [] };
+    // Rechargements de la page APRÈS l'ouverture : l'appli n'en fait que pour « Se déconnecter » et un autre compte ; un rechargement inattendu fait échouer h.connecter, jamais masqué.
+    page.on('framenavigated', f => { if (dev.ouverte && f === page.mainFrame()) dev.rechargements.push(f.url()); });
     page.on('pageerror', e => { dev.erreurs.push(e.message); });
     page.on('dialog', d => { dev.dialogues.push(d.message()); d.accept(); });
     page.on('response', async r => {
@@ -42,6 +44,7 @@ export async function demarrerHarnais() {
     });
     await page.goto(URL_APP, { waitUntil: 'load' });
     await page.waitForTimeout(300);
+    dev.ouverte = true;
     h.appareils.push(dev);
     return dev;
   };
@@ -87,7 +90,28 @@ export async function demarrerHarnais() {
   h.clientId = dev => dev.page.evaluate(() => window.__fakeClientId);
 
   h.inscrire = async (dev, email, mdp) => { await dev.page.evaluate(async ({ e, p }) => { await window.OvilogSync.signup(e, p); }, { e: email, p: mdp }); };
-  h.connecter = async (dev, email, mdp) => { await dev.page.evaluate(async ({ e, p }) => { await window.OvilogSync.login(e, p); }, { e: email, p: mdp }); };
+  // Connexion lancée dans la page, puis résultat attendu par petites lectures : une évaluation tenue ouverte pendant toute la connexion
+  // échouait sur GitHub (« Execution context was destroyed »). Un vrai rechargement de la page pendant la connexion reste une ERREUR explicite.
+  h.connecter = async (dev, email, mdp, { timeout = 30000 } = {}) => {
+    if (!dev.rechargements) {   // appareil ouvert hors de h.ouvrir (ex. ancienne version lue dans l'historique git) : compteur posé ici
+      dev.rechargements = [];
+      dev.page.on('framenavigated', f => { if (f === dev.page.mainFrame()) dev.rechargements.push(f.url()); });
+    }
+    const avant = dev.rechargements.length;
+    await dev.page.evaluate(({ e, p }) => {
+      window.__connexionTest = { fini: false, erreur: null };
+      window.OvilogSync.login(e, p).then(() => { window.__connexionTest.fini = true; }, err => { window.__connexionTest = { fini: true, erreur: String(err && err.message || err) }; });
+    }, { e: email, p: mdp });
+    const debut = Date.now();
+    while (Date.now() - debut < timeout) {
+      if (dev.rechargements.length > avant) throw new Error('la page s\'est rechargée pendant la connexion (' + dev.rechargements.slice(avant).join(', ') + ') : à vérifier dans l\'appli');
+      let r = null;
+      try { r = await dev.page.evaluate(() => window.__connexionTest); } catch (e) { if (dev.rechargements.length > avant) continue; throw e; }
+      if (r && r.fini) { if (r.erreur) throw new Error(r.erreur); return; }
+      await dev.page.waitForTimeout(50);
+    }
+    throw new Error('TIMEOUT en attendant : fin de la connexion');
+  };
   h.fin = async () => { for (const d of h.appareils) { try { await d.ctx.close(); } catch (e) {} } await browser.close(); await h.cleanup(); };
   return h;
 }
