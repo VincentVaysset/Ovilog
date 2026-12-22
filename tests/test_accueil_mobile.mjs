@@ -203,9 +203,13 @@ await m.evaluate(jeu, ''); await m.evaluate(() => {
   DB.brebis[1].controleLaitier = [{ campagne: 2026, controle: 1, date: '2026-12-10', quantite: 2200 }, { campagne: 2026, controle: 2, date: '2027-01-10', quantite: 1900 }];
   render('home');
 });
-const cl = await m.evaluate(() => ({ titre: document.querySelector('#ac-controle-laitier .ac-titre').textContent, cols: [...document.querySelectorAll('#ac-controle-laitier .ac-cl div')].map(d => [d.querySelector('span').textContent, d.querySelector('b').textContent, d.querySelector('small').textContent]), texte: document.getElementById('app').textContent }));
-eq(cl.titre, 'Contrôle laitier · moyenne par contrôle', 'titre');
-eq(cl.cols, [['1er contrôle', '2,10 L', '2 brebis'], ['2e contrôle', '1,80 L', '2 brebis']], 'moyenne et nombre de brebis par contrôle, mêmes données que l\'écran Contrôle laitier, sans résumé SIEOL : C1 à Cn de la campagne (2 contrôles = 2 colonnes, jamais plus)');
+const cl = await m.evaluate(() => ({ titre: document.querySelector('#ac-controle-laitier .ac-titre').textContent, lignes: [...document.querySelectorAll('#ac-controle-laitier .ac-cl2-l')].map(d => [d.querySelector('.ac-cl2-t').textContent, d.querySelector('.ac-cl-n').textContent.replace(/\u00a0/g, ' '), d.querySelector('.ac-cl-n1').textContent]), texte: document.getElementById('app').textContent }));
+eq(cl.titre, 'Contrôle laitier · lait par brebis', 'titre');
+eq(cl.lignes, [['1er contrôle', '2 100 mL à la traite · calculé sur 2 brebis', '—'], ['2e contrôle', '1 800 mL à la traite · calculé sur 2 brebis', '—']], 'sans résumé SIEOL : moyenne à la traite calculée sur les brebis contrôlées, jamais en L/jour ; campagne précédente sans contrôle : —');
+await m.evaluate(() => { DB.resumeControleLaitier = [{ campagne: 2026, controle: 1, nbBrebis: 241, laitControle: 332.04, laitTroupeau: 2205 }, { campagne: 2025, controle: 2, nbBrebis: 323, laitControle: 411.68 }]; render('home'); });
+eq(await m.evaluate(() => [...document.querySelectorAll('#ac-controle-laitier .ac-cl2-l')].map(d => [d.querySelector('.ac-cl-n').textContent.replace(/\u00a0/g, ' '), d.querySelector('.ac-cl-n1').textContent.replace(/\u00a0/g, ' ')])),
+  [['241 brebis · 2,21 L/jour', '—'], ['1 800 mL à la traite · calculé sur 2 brebis', '323 brebis · 1 275 mL à la traite (SIEOL)']],
+  'résumé SIEOL : nb_brebis et L/jour du résumé (2 205 mL = 2,21) ; résumé sans valeur journalière : moyenne à la traite du résumé, sans conversion');
 check(!/relevé\(s\) enregistré\(s\)/.test(cl.texte), 'plus de « relevés enregistrés au total »');
 check(await m.evaluate(() => !/Répartition par stade/.test(document.getElementById('app').textContent)), 'plus d\'ancienne carte « Répartition par stade »');
 console.log('OK 6 Contrôle laitier : moyenne et brebis par contrôle.');

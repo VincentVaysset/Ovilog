@@ -40,7 +40,7 @@ const cartes = () => mob.evaluate(() => [...document.querySelectorAll('.cl-carte
 check(await mob.evaluate(() => /\d+ contrôles? cette campagne.* · quantités en mL · import des résultats : Paramètres › Imports/.test(document.getElementById('cl-ligne-imports').textContent)), 'ligne sous le titre');
 check(await mob.evaluate(() => ![...document.querySelectorAll('#app button')].some(b => /Importer/.test(b.textContent)) && !document.getElementById('cl-distrib') && !document.querySelector('table')), 'aucun import, pas de distribution du C3, plus de tableau');
 const tuiles = await mob.evaluate(() => [...document.querySelectorAll('#cl-tuiles .reg-tuile')].map(t => { const r = t.getBoundingClientRect(); return [t.querySelector('.reg-tuile-l').textContent, t.querySelector('.reg-tuile-v').textContent.replace(/\s+/g, ' '), t.querySelector('.reg-tuile-s').textContent, Math.round(r.x), Math.round(r.y), t.classList[1]]; }));
-eq(tuiles.map(t => t.slice(0, 3)), [['Brebis contrôlées', '7', 'sur 10 présentes · au moins un contrôle'], ['Dernier contrôle · C3', '1 060 mL', '6 brebis']], 'tuiles');
+eq(tuiles.map(t => t.slice(0, 3)), [['Brebis contrôlées', '7', 'sur 10 présentes · au moins un contrôle'], ['Dernier contrôle · C3', '1 060 mL', 'calculé sur 6 brebis']], 'tuiles (sans résumé SIEOL : moyenne calculée, avec sa source)');
 eq(tuiles.map(t => t[5]), ['vert', 'bleu'], 'couleurs des tuiles');
 check(new Set(tuiles.map(t => t[3])).size === 2 && new Set(tuiles.map(t => t[4])).size === 1, 'deux tuiles côte à côte');
 const moyMob = await mob.evaluate(() => [...document.querySelectorAll('#cl-moyennes .cl-moy')].map(e => e.querySelector('.cl-moy-l').textContent + ' ' + e.querySelector('.cl-moy-v').textContent.replace(/\s+/g, ' ')));

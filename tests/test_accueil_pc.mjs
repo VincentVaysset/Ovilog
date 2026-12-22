@@ -35,8 +35,8 @@ function jeu(avecSousDelai) {
   DB.beliers = [fiche('B1', { statut: 'actif' }), fiche('B2', { statut: 'vendu' })]; DB.agnelles = [fiche('A1', {})]; DB.lots = []; DB.registre = { brebis: {}, beliers: {}, agnelles: {} };
   DB.mouvementsCollectifs = [{ id: 'MC1', categorie: 'brebis', type: 'Vente', cause: '', acheteur: 'Négociant', date: '2026-11-28', membres: [DB.brebis[4].eid, DB.brebis[DB.brebis.length - 1].eid], createdAt: 1 }];
   const rc = (campagne, controle, nb, l) => ({ campagne, controle, nbBrebis: nb, laitTroupeau: l });
-  // résumé SIEOL volontairement différent : l'Accueil lit les contrôles des brebis, comme l'écran Contrôle laitier (tout import)
-  DB.resumeControleLaitier = [rc(2026, 1, 396, 9999), rc(2026, 2, 388, 9999), rc(2026, 3, 371, 9999), rc(2025, 1, 400, 9999), rc(2025, 2, 390, 9999), rc(2025, 3, 380, 9999)];
+  // campagne précédente : résumés SIEOL (chiffres troupeau officiels, L/jour) ; campagne en cours : aucun résumé (moyenne calculée sur les brebis contrôlées)
+  DB.resumeControleLaitier = [rc(2025, 1, 400, 2210), rc(2025, 2, 390, 2160), rc(2025, 3, 380, 1710)];
   const ctl = (campagne, controle, quantite) => ({ campagne, controle, quantite, date: (campagne + (controle > 1 ? 1 : 0)) + '-' + (controle === 1 ? '12' : '0' + controle) + '-10' });
   [[2290, 2200, 1810, 2220, 2170, 1700], [2270, 2180, 1790, 2200, 2150, 1720], [2280, 2190, 1800, 2210, 2160, 1710]].forEach((q, i) => {
     DB.brebis[i].controleLaitier = [ctl(2026, 1, q[0]), ctl(2026, 2, q[1]), ctl(2026, 3, q[2]), ctl(2025, 1, q[3]), ctl(2025, 2, q[4]), ctl(2025, 3, q[5])];
@@ -65,7 +65,9 @@ eq(D.mouvements.map(m => [m.date, m.lot, m.nb, m.categorie, m.type, m.detail]), 
   ['2026-11-24', false, 1, 'Agneau', 'Mort', 'Non renseignée']], 'derniers mouvements : sorties ET entrées, un lot = une ligne, brebis et agneaux, 5 lignes du plus récent au plus ancien, cause par défaut « Non renseignée »');
 const toutes = await pc.evaluate(() => derniersMouvementsPcData(99));
 eq(toutes.filter(m => m.type === 'Achat').map(m => [m.date, m.categorie, m.type].join('|')), ['2026-11-26|Brebis|Achat'], 'entrées affichées : les achats de la campagne seulement (l\'achat de 2024 est hors campagne ; les 6 naissances bouclées n\'encombrent plus l\'accueil)');
-eq(D.lait.points.map(p => [p.libelle, p.actuel, p.precedent, p.nbBrebis]), [['1er contrôle', 2.28, 2.21, 3], ['2e contrôle', 2.19, 2.16, 3], ['3e contrôle', 1.8, 1.71, 3]], 'contrôle laitier : campagne en cours et précédente, mêmes données que l\'écran Contrôle laitier');
+eq(D.lait.lignes.map(l => [l.libelle, l.actuel.texte.replace(/\u00a0/g, ' '), l.precedent.texte.replace(/\u00a0/g, ' '), l.actuel.lJour, l.precedent.lJour]),
+  [['1er contrôle', '2 280 mL à la traite · calculé sur 3 brebis', '400 brebis · 2,21 L/jour', null, 2.21], ['2e contrôle', '2 190 mL à la traite · calculé sur 3 brebis', '390 brebis · 2,16 L/jour', null, 2.16], ['3e contrôle', '1 800 mL à la traite · calculé sur 3 brebis', '380 brebis · 1,71 L/jour', null, 1.71]],
+  'contrôle laitier : précédente = résumé SIEOL en L/jour ; en cours sans résumé = moyenne à la traite calculée, jamais convertie en L/jour');
 eq([D.attendues.total, D.attendues.liste.map(a => [a.motif, a.date])], [3, [['Agneau vendu', '2026-11-27'], ['Agneau vendu', '2026-11-25'], ['Agneau mort', '2026-11-24']]], 'attendues à la traite : motif et date de la dernière sortie');
 eq(D.mortalite.brebis, { morts: 3, effectif: 14, entrees: 0, base: 14, date: '2026-10-01', causes: [['Mammite', 2], ['Non renseignée', 1]] }, 'mortalité brebis : base = brebis présentes au début de la campagne (9 présentes + 3 mortes + 2 vendues depuis) + entrées (mortaliteBrebisCampagne) ; cause vide = « Non renseignée »');
 eq(D.mortalite.agneaux, { pertes: 3, nes: 7, mortNes: 1, avortons: 0, causes: [['Mort-nés', 1], ['Non renseignée', 1], ['Pneumonie', 1]] }, 'mortalité agneaux : base = agneaux nés ; « Mort-nés » sur sa ligne ; cause par défaut « Mort » = « Non renseignée »');
@@ -82,7 +84,7 @@ const A = await pc.evaluate(() => {
     ancien: !!document.querySelector('.dash-callout, .compare-bar-track, .compteur-case, .bar-track'), hex: document.getElementById('app').innerHTML.match(/#[0-9a-fA-F]{3,6}\b/g) };
 });
 eq(A.titre, 'Accueil', 'titre du bandeau');
-eq(A.cartes, ['Mises bas · réalisé', 'Reproduction · échographies', 'Derniers mouvements · brebis et agneaux', 'Contrôle laitier · moyenne par brebis', 'Attendues à la traite', 'Mortalité brebis', 'Mortalité agneaux'], 'cartes dans l\'ordre de la maquette');
+eq(A.cartes, ['Mises bas · réalisé', 'Reproduction · échographies', 'Derniers mouvements · brebis et agneaux', 'Contrôle laitier · lait par brebis', 'Attendues à la traite', 'Mortalité brebis', 'Mortalité agneaux'], 'cartes dans l\'ordre de la maquette');
 check(A.gauche < A.droite, 'Mises bas à gauche, Reproduction à droite (exception demandée) : ' + A.gauche + ' / ' + A.droite);
 eq(A.tuiles.map(t => t.t), ['Brebis actives9', 'Béliers actifs1', 'Agneaux actifs21 mâle · 1 femelle', 'Agnelles actives1', 'Sous délai d\'attente1'], 'tuiles : libellés et chiffres');
 eq(A.tuiles.map(t => t.bg), ['rgb(227, 243, 230)', 'rgb(230, 240, 250)', 'rgb(251, 238, 215)', 'rgb(251, 238, 215)', 'rgb(251, 227, 224)'], 'tuiles : pastels vert, bleu, ambre, ambre, rouge (sous délai > 0)');
@@ -91,7 +93,7 @@ check(/4\s*brebis ont mis bas sur 8 attendues/.test(A.mb) && /50 %/.test(A.mb) &
 check(/Nés : 1 mort-né · 4 mâles \/ 2 femelles/.test(A.mb) && /Sortis : 2 morts · 2 vendus/.test(A.mb) && /Restants : 1 mâle \/ 1 femelle/.test(A.mb), 'carte Mises bas : lignes Nés, Sortis et Restants (campagne en cours) : ' + A.mb);
 check(/2 passages · dernier le 20\/08\/2026/.test(A.rp) && /4 brebis présentes pas encore passées/.test(A.rp) && /1Passées le 20\/08\/2026/.test(A.rp) && /1Pleines/.test(A.rp) && /0Vides/.test(A.rp) && /100,0 %% pleines/.test(A.rp) && /pleines ÷ passées/.test(A.rp), 'carte Reproduction : ' + A.rp);
 check(/28\/11\/2026/.test(A.mv) && /2 brebis.?lot/.test(A.mv) && /Négociant/.test(A.mv) && /Non renseignée/.test(A.mv) && /26\/11\/2026/.test(A.mv) && /Achat/.test(A.mv) && !/Entrée/.test(A.mv), 'tableau des derniers mouvements : ' + A.mv);
-check(A.nbRect === 6 && /2,28 L/.test(A.lait) && /3 brebis/.test(A.lait) && /Campagne précédente/.test(A.lait), 'contrôle laitier : 6 barres SVG, moyennes et nombre de brebis : ' + A.nbRect);
+check(A.nbRect === 3 && /400 brebis · 2,21 L\/jour/.test(A.lait.replace(/\u00a0/g, ' ')) && /calculé sur 3 brebis/.test(A.lait) && /Campagne précédente/.test(A.lait), 'contrôle laitier : graphique des seuls L/jour (3 barres, campagne précédente), moyennes à la traite en texte : ' + A.nbRect + ' ' + A.lait);
 check(/3/.test(A.att) && /Agneau vendu/.test(A.att) && /Agneau mort/.test(A.att), 'attendues à la traite : ' + A.att);
 check(/3 morts · 21,4 %/.test(A.mortB) && /Base : 14 brebis au début de la campagne \(01\/10\/2026\)\./.test(A.mortB) && /Mammite2/.test(A.mortB) && /Non renseignée1/.test(A.mortB), 'mortalité brebis : ' + A.mortB);
 check(/3 pertes · 42,9 %/.test(A.mortA) && /Base : 7 agneaux nés \(dont 1 mort-né\)\./.test(A.mortA) && /Mort-nés1/.test(A.mortA) && /Non renseignée1/.test(A.mortA), 'mortalité agneaux : ' + A.mortA);
