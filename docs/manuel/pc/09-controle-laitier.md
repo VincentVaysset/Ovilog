@@ -10,13 +10,16 @@ Où : PC
 - Carte « Moyenne par contrôle · à la traite » : avec le résumé SIEOL du contrôle, moyenne et nombre de brebis viennent de lui
   (« SIEOL · … brebis ») ; sans résumé, calculées sur toutes les brebis contrôlées ce jour-là, même sorties depuis
   (« calculé sur … brebis »). Les exports reprennent ces moyennes (tuiles du PDF, feuille « Moyennes troupeau » de l'Excel).
-- Du lait = une quantité supérieure à 0 : un contrôle à 0 mL ou un code seul n'entre ni dans les moyennes calculées, ni dans les
-  brebis contrôlées, ni dans la distribution ou les filtres. Le « 0 » et son code restent affichés sur la fiche.
-- Situation de traite d'une brebis sans aucun contrôle avec du lait dans la campagne : code 07 (contrôle sauté) = traite ;
-  06 (malade), 08 (mammite) ou 09 (tarie) = pas traite. Un seul contrôle avec du lait = traite, quels que soient les autres codes.
-  « Mise à la traite » reste possible avec un 06 ou un 08 ; avec un 09, le contrôle fait foi. Un contrôle à 0 mL sans code :
-  « Contrôle à 0 mL sans code : à vérifier » sur la fiche, la brebis n'est jamais classée toute seule.
+- Lait compté : une quantité supérieure à 0, avec un code 01 à 05, 08 ou sans code. Un 0 mL, un code seul, et les codes 06
+  (malade), 07, 09, 10 et 11 (même avec du lait) n'entrent ni dans les moyennes calculées, ni dans les brebis contrôlées, ni dans
+  la distribution ou les filtres. Le lait et le code restent affichés sur la fiche.
+- Situation de traite : un contrôle avec du lait (06 compris, 11 non) = traite, quels que soient les autres codes. Sinon :
+  07 (contrôle sauté) = traite ; 09 (tarie) et 10 (vide définitive) = pas traite, le contrôle fait foi ; un 10 suivi d'une mise
+  bas de la même campagne ne compte plus. 06 ou 08 sans lait, 11 = pas traite, « Mise à la traite » reste possible. Un contrôle
+  à 0 mL sans code ou un code 01 à 05 sans lait : « … : à vérifier » sur la fiche, la brebis n'est jamais classée toute seule.
 - Import : Paramètres › Imports, carte « Contrôle laitier » (« Importer les fichiers SIEOL » ou « Importer un fichier Excel »).
   Le fichier résumé peut être importé seul. Si un résumé est déjà enregistré, ce qui lui manque est ajouté sans question et
   montré dans l'aperçu (« Résumés déjà enregistrés : informations ajoutées ») ; une valeur différente reste à trancher
   (« Garder l'actuel » ou « Remplacer »). Rien n'est enregistré avant « Confirmer l'import ».
+- Une combinaison impossible (01 à 05 sans lait ; 07, 09 ou 10 avec du lait) est importée telle quelle et signalée en ambre
+  dans l'aperçu, à vérifier : rien n'est corrigé ni refusé.

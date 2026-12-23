@@ -12,7 +12,7 @@ Où : Mobile (titre « Mon troupeau »)
 - Carte « Dernière échographie » : le résultat du dernier passage d'écho.
 - Carte « Contrôle laitier · lait par brebis » : pour chaque contrôle, la campagne en cours et la précédente.
   Avec le résumé SIEOL du contrôle : le nombre de brebis contrôlées et le lait par jour et par brebis, tout le troupeau
-  (« 340 brebis · 1,71 L/jour »). Sans résumé : la moyenne à la traite des brebis contrôlées, avec « calculé sur … brebis ».
+  (« 300 brebis · 1,80 L/jour »). Sans résumé : la moyenne à la traite des brebis contrôlées, avec « calculé sur … brebis ».
   Le PC montre les mêmes chiffres.
 
 ## Bon à savoir

@@ -40,8 +40,8 @@ const CAHIER = 'numero_visuel_sieol;ano_repro;ctl1_ml;ctl1_anomalie;ctl2_ml;ctl2
 {
   const p = await ouvrir(true);
   eq(await p.evaluate(() => libelleAnomalieControle(10)), 'Vide définitive', 'code 10 = « Vide définitive »');
-  eq(await p.evaluate(() => [parseCelluleControleLaitierModele('1400/10').invalide, parseCelluleControleLaitierModele('10'), parseCelluleControleLaitierModele('09'), parseCelluleControleLaitierModele('11'), parseCelluleControleLaitierModele('12'), parseCelluleControleLaitierModele('03').invalide, parseCelluleControleLaitierModele('0/10'), parseCelluleControleLaitierModele('0/08'), parseCelluleControleLaitierModele('0').present === false, parseCelluleControleLaitierModele('0/01').invalide].map(x => x === true ? true : (x.quantite === undefined ? x : [x.quantite, x.anomalie]))),
-    [true, [null, 10], [null, 9], [null, 11], [12, null], true, [null, 10], [null, 8], true, true], 'modèle Excel : 0 de lait = pas de lait (« 0/10 », « 0/08 » = code seul, « 0 » = case vide, « 0/01 » invalide) ; « 1400/10 » refusé (jamais de lait avec le code 10) ; code seul sans barre : « 10 », « 09 », « 11 » ; « 12 » = 12 mL ; un code jamais seul invalide');
+  eq(await p.evaluate(() => [(x => [x.quantite, x.anomalie, x.impossible])(parseCelluleControleLaitierModele('1400/10')), parseCelluleControleLaitierModele('10'), parseCelluleControleLaitierModele('09'), parseCelluleControleLaitierModele('11'), parseCelluleControleLaitierModele('12'), (x => [x.quantite, x.anomalie, x.impossible])(parseCelluleControleLaitierModele('03')), parseCelluleControleLaitierModele('0/10'), parseCelluleControleLaitierModele('0/08'), parseCelluleControleLaitierModele('0').present === false, (x => [x.quantite, x.anomalie, x.impossible])(parseCelluleControleLaitierModele('0/01'))].map(x => x === true || Array.isArray(x) ? x : (x.quantite === undefined ? x : [x.quantite, x.anomalie]))),
+    [[1400, 10, true], [null, 10], [null, 9], [null, 11], [12, null], [null, 3, true], [null, 10], [null, 8], true, [null, 1, true]], 'modèle Excel : 0 de lait = pas de lait (« 0/10 », « 0/08 » = code seul, « 0 » = case vide) ; combinaison impossible (« 1400/10 », « 03 », « 0/01 ») importée telle quelle et signalée (23/12) ; code seul sans barre : « 10 », « 09 », « 11 » ; « 12 » = 12 mL');
   await p.context().close();
 }
 // 2. import SIEOL : aperçu, rien d'office, puis cases cochées
@@ -59,12 +59,12 @@ const CAHIER = 'numero_visuel_sieol;ano_repro;ctl1_ml;ctl1_anomalie;ctl2_ml;ctl2
     cases: [...document.querySelectorAll('#carte-code10 input[type=checkbox]')].map(c => c.checked)
   }));
   check(/2 brebis en code 10, pas encore marquées vides dans Ovilog/.test(carte.aMarquer) && /n°602 · n°604/.test(carte.aMarquer) && !/anomalie repro|C3/.test(carte.aMarquer), 'à marquer : n°602 et n°604, sans source : ' + carte.aMarquer);
-  check(carte.lait.length === 1 && /n°605/.test(carte.lait[0]) && /code 10 au C3/.test(carte.lait[0]) && /1\s450\smL au C1/.test(carte.lait[0]) && /1\s350\smL au C2/.test(carte.lait[0]), 'code 10 avec du lait : n°605, source et lait montrés : ' + JSON.stringify(carte.lait));
+  check(carte.lait.length === 2 && /n°601 : code 10 au C3, mais .*1\s300\smL au C3/.test(carte.lait[0]) && /n°605/.test(carte.lait[1]) && /code 10 au C3/.test(carte.lait[1]) && /1\s450\smL au C1/.test(carte.lait[1]) && /1\s350\smL au C2/.test(carte.lait[1]), 'code 10 avec du lait : n°601 (lait et code 10 sur le C3, importé tel quel) et n°605, source et lait montrés : ' + JSON.stringify(carte.lait));
   check(/Déjà marquée vide définitive : n°603 \(rien n'est changé\)/.test(carte.t) && /sans code 10 dans le fichier : n°606/.test(carte.t), 'déjà marquée (603) et marquée sans code (606) en ligne grise : ' + carte.t);
   check(!/cotée/i.test(carte.t), 'jamais « cotée », toujours « code 10 »');
   const rejet = await p.evaluate(() => (document.getElementById('import-cl-rejets10') || {}).textContent || '');
-  check(/Du lait avec un code « sans lait » .* impossible, contrôle laissé de côté/.test(rejet) && /n°601 C3 : 1\s300\smL avec le code 10/.test(rejet), 'SIEOL : lait + code 10 sur un même contrôle refusé et montré : ' + rejet);
-  eq(carte.cases, [false, false], 'cases décochées d\'office');
+  check(/Une combinaison impossible .* importée telle quelle, à vérifier/.test(rejet) && /n°601 C3 : 1\s300\smL avec le code 10/.test(rejet), 'SIEOL : lait + code 10 sur un même contrôle importé tel quel et signalé (23/12) : ' + rejet);
+  eq(carte.cases, [false, false, false], 'cases décochées d\'office (à marquer, puis une par brebis avec du lait)');
   if (CAP) { await p.evaluate(() => document.getElementById('carte-code10').scrollIntoView({ block: 'center' })); await (await p.$('#carte-code10')).screenshot({ path: path.join(CAP, 'apres_import_code10.png') }); }
   check(await p.evaluate(() => window.__saves === 0), 'aperçu : rien n\'est écrit');
   await p.click('#btn-confirm-import-cl');
@@ -74,7 +74,7 @@ const CAHIER = 'numero_visuel_sieol;ano_repro;ctl1_ml;ctl1_anomalie;ctl2_ml;ctl2
     return { c601: b('601').controleLaitier.map(c => c.controle), vides: DB.brebis.filter(x => estVideDefinitiveCampagneN(x, 2026)).map(x => x.numeroCourtTravailSieol), c604: b('604').controleLaitier, c605: b('605').controleLaitier.map(c => [c.controle, c.quantite, c.anomalie]) };
   });
   eq(r.vides, ['603', '606'], 'rien coché : aucune brebis marquée');
-  eq(r.c601, [1, 2], 'SIEOL : le contrôle lait + code 10 (C3) n\'est pas importé');
+  eq(r.c601, [1, 2, 3], 'SIEOL : le contrôle lait + code 10 (C3) est importé tel quel (23/12)');
   eq(r.c604.map(c => [c.controle, c.quantite, c.anomalie]), [[3, null, 10]], 'SIEOL : contrôle à code seul gardé (quantité vide, code 10)');
   eq(r.c605, [[1, 1450, null], [2, 1350, null], [3, null, 10]], 'SIEOL : lait et code seul gardés');
   eq(await p.evaluate(() => DB.brebis.find(x => x.numeroCourtTravailSieol === '606').controleLaitier.map(c => [c.controle, c.quantite, c.anomalie])), [[1, null, 9]], 'SIEOL : « 0 » + code 09 = code sans lait ; « 0 » sans code = rien');
@@ -84,7 +84,7 @@ const CAHIER = 'numero_visuel_sieol;ano_repro;ctl1_ml;ctl1_anomalie;ctl2_ml;ctl2
   await p.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from(RESUME) });
   await p.setInputFiles('#import-cl-cahier-file', { name: 'cahier.csv', mimeType: 'text/csv', buffer: Buffer.from(CAHIER) });
   await p.waitForSelector('#carte-code10 .code10-tous');
-  await p.check('#carte-code10 .code10-tous'); await p.check('#carte-code10 .code10-lait');
+  await p.check('#carte-code10 .code10-tous'); await p.locator('#carte-code10 .code10-lait-bloc', { hasText: 'n°605' }).locator('.code10-lait').check();   // 605 seulement (601 : lait et code 10 au C3, laissée)
   await p.click('#btn-confirm-import-cl');
   await p.waitForFunction(() => DB.brebis.filter(x => estVideDefinitiveCampagneN(x, 2026)).length === 5);
   eq(await p.evaluate(() => DB.brebis.filter(x => estVideDefinitiveCampagneN(x, 2026)).map(x => x.numeroCourtTravailSieol).sort()), ['602', '603', '604', '605', '606'], 'cases cochées : 602, 604 et 605 marquées, 603 inchangée');
@@ -96,7 +96,7 @@ const CAHIER = 'numero_visuel_sieol;ano_repro;ctl1_ml;ctl1_anomalie;ctl2_ml;ctl2
 {
   const p = await ouvrir(true);
   const xlsx = await p.evaluate(async () => {
-    const rows = [['Modèle'], [''], [''], ['', '', '20/01/2027', '20/02/2027', '20/03/2027', '20/04/2027'], ['EID', 'SIEOL', 'Contrôle 1', 'Contrôle 2', 'Contrôle 3', 'Contrôle 4'], ['', '602', '', '', '', '10'], ['', '605', '1450', '1350', '', '10'], ['', '601', '', '', '', '1100']];
+    const rows = [['Modèle'], [''], [''], ['', '', '20/01/2027', '20/02/2027', '20/03/2027', '20/04/2027'], ['EID', 'SIEOL', 'Contrôle 1', 'Contrôle 2', 'Contrôle 3', 'Contrôle 4'], ['', '602', '', '', '', '10'], ['', '605', '1450', '1350', '', '10'], ['', '601', '', '', '', '1100'], ['', '603', '', '', '', '03']];   // 603 : « 03 » sans lait = combinaison impossible, importée et signalée (23/12)
     return Array.from(await buildXlsxWorkbook([{ name: CONTROLE_LAITIER_MODELE_SHEET, rows }]));
   });
   await p.evaluate(() => render('import-controle-laitier-modele'));
@@ -106,6 +106,8 @@ const CAHIER = 'numero_visuel_sieol;ano_repro;ctl1_ml;ctl1_anomalie;ctl2_ml;ctl2
   check(/1 brebis en code 10, pas encore marquée vide/.test(t.a) && /n°602/.test(t.a), 'modèle : n°602 à marquer : ' + t.a);
   check(t.l.length === 1 && /n°605/.test(t.l[0]) && /code 10 au C4/.test(t.l[0]), 'modèle : n°605 code 10 avec du lait : ' + JSON.stringify(t.l));
   check(t.visible, 'modèle : « Confirmer » visible (des mesures au C4 seulement comptent)');
+  const imp = await p.evaluate(() => (document.getElementById('import-cl-modele-impossibles') || {}).textContent || '');
+  check(/Une combinaison impossible .*importée telle quelle, à vérifier/.test(imp) && /\(603\) C4 : code 03 sans lait/.test(imp), 'modèle : « 03 » sans lait signalé en ambre, jamais bloquant : ' + imp);
   await p.check('#carte-code10 .code10-tous');
   await p.click('#btn-confirm-import-cl-modele');
   await p.waitForFunction(() => window.__saves > 0);
@@ -113,6 +115,7 @@ const CAHIER = 'numero_visuel_sieol;ano_repro;ctl1_ml;ctl1_anomalie;ctl2_ml;ctl2
   eq(r.vides, ['602', '603', '606'], 'modèle : seule la case cochée (602) est marquée, 605 (lait) non');
   eq(r.c601, [[4, 1100]], 'modèle : une mesure au C4 seul est écrite');
   eq(r.c602, [[4, null, 10]], 'modèle : code 10 seul écrit au C4');
+  eq(await p.evaluate(() => DB.brebis.find(x => x.numeroCourtTravailSieol === '603').controleLaitier.map(c => [c.controle, c.quantite, c.anomalie])), [[4, null, 3]], 'modèle : « 03 » sans lait importé tel quel');
   await p.context().close();
 }
 // 4. fiche brebis : n° de lactation dans Index, « sans lait » dans Contrôles

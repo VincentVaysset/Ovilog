@@ -7,12 +7,13 @@ Où : Mobile
   Avec le résumé SIEOL du contrôle, la moyenne et le nombre de brebis viennent de lui (« SIEOL · … brebis ») ;
   sans résumé, elle est calculée sur toutes les brebis contrôlées ce jour-là, même sorties depuis (« calculé sur … brebis »).
 - Le récapitulatif d'un contrôle reprend aussi la moyenne à la traite et les anomalies du troupeau du résumé SIEOL.
-- Du lait = une quantité supérieure à 0 : un contrôle à 0 mL ou un code seul n'entre ni dans les moyennes calculées, ni dans les
-  brebis contrôlées, ni dans la distribution ou les filtres. Le « 0 » et son code restent affichés sur la fiche.
-- Situation de traite d'une brebis sans aucun contrôle avec du lait dans la campagne : code 07 (contrôle sauté) = traite ;
-  06 (malade), 08 (mammite) ou 09 (tarie) = pas traite. Un seul contrôle avec du lait = traite, quels que soient les autres codes.
-  « Mise à la traite » reste possible avec un 06 ou un 08 ; avec un 09, le contrôle fait foi. Un contrôle à 0 mL sans code :
-  « Contrôle à 0 mL sans code : à vérifier » sur la fiche, la brebis n'est jamais classée toute seule.
+- Lait compté : une quantité supérieure à 0, avec un code 01 à 05, 08 ou sans code. Un 0 mL, un code seul, et les codes 06
+  (malade), 07, 09, 10 et 11 (même avec du lait) n'entrent ni dans les moyennes calculées, ni dans les brebis contrôlées, ni dans
+  la distribution ou les filtres. Le lait et le code restent affichés sur la fiche.
+- Situation de traite : un contrôle avec du lait (06 compris, 11 non) = traite, quels que soient les autres codes. Sinon :
+  07 (contrôle sauté) = traite ; 09 (tarie) et 10 (vide définitive) = pas traite, le contrôle fait foi ; un 10 suivi d'une mise
+  bas de la même campagne ne compte plus. 06 ou 08 sans lait, 11 = pas traite, « Mise à la traite » reste possible. Un contrôle
+  à 0 mL sans code ou un code 01 à 05 sans lait : « … : à vérifier » sur la fiche, la brebis n'est jamais classée toute seule.
 - « Mises bas sans contrôle laitier » : comptées une fois le dernier contrôle prévu importé.
 - Les codes d'anomalie s'affichent sur 2 chiffres, avec une légende.
 - « Trier par », filtres, « Créer un lot de recherche », « Export Excel » et « Export PDF ».

@@ -6190,6 +6190,8 @@ const CODES_ANOMALIE_REGLABLES = [1, 2, 3, 4, 5];
 const LIBELLES_ANOMALIE_DEPART = { 1: 'Problème de pis', 2: '', 3: 'Boucle électronique manquante', 4: 'Boucle conventionnelle manquante', 5: 'Réforme' };
 // Ce que chaque code accepte : 01 à 05 toujours avec du lait (ANOMALIE_CONTROLE_JAMAIS_SEUL) ; 07, 09, 10 jamais avec du lait ; 06, 08, 11 avec ou sans
 const ANOMALIE_CONTROLE_SANS_LAIT = new Set([7, 9, 10]);
+// Texte d'une combinaison impossible signalée à l'import (23/12) : « 1 400 mL avec le code 09 · Tarie » ou « code 03 · … sans lait »
+const texteCombinaisonImpossible = (quantite, code) => quantite !== null && quantite !== undefined ? String(quantite).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0') + '\u00a0mL avec le code ' + codeAnomalieTexte(code) : 'code ' + codeAnomalieTexte(code) + ' sans lait';
 function codeAnomalieTexte(n) { return String(n).padStart(2, '0'); }
 function libelleAnomalieControle(code) {
   if (code === null || code === undefined || code === '') return null;
@@ -9551,7 +9553,7 @@ function mortaliteSanitaireData() {
 }
 
 /* Contrôle laitier de l'Accueil (22/12, mobile et PC : mêmes lignes, même texte) : pour chaque contrôle, campagne en cours ET précédente, d'après
-   moyennesTroupeauControle : résumé SIEOL = « 340 brebis · 1,71 L/jour » (nb_brebis et moy_jour_troupeau_ml, tout le troupeau) ; sans valeur journalière dans
+   moyennesTroupeauControle : résumé SIEOL = « 300 brebis · 1,80 L/jour » (nb_brebis et moy_jour_troupeau_ml, tout le troupeau) ; sans valeur journalière dans
    le résumé ou sans résumé = moyenne à la traite avec sa source, jamais convertie en L/jour ; le graphique PC ne porte que des L/jour (jamais deux unités). */
 function accueilControleLaitierData() {
   const N = DB.campagneDebut;
@@ -11963,7 +11965,7 @@ function recapCampagneData(N) {
   const sit = new Map(ayant.map(s => [s, situationTraiteCampagne(s)]));
   const traites = ayant.filter(s => sit.get(s).code === 'traite'), nonTraites = ayant.filter(s => sit.get(s).code === 'pasTraite');
   const attente = ayant.filter(s => ['attendue', 'allaitante'].includes(sit.get(s).code));   // en attente (campagne en cours) : allaitantes + attendues
-  const taries = nonTraites.filter(s => sit.get(s).source === 'controleur');
+  const taries = nonTraites.filter(s => sit.get(s).source === 'controleur' && sit.get(s).anomalie !== 10);   // 09 seulement (un 10 = vide définitive)
   const avortements = ayant.filter(s => agN(s).some(a => a.avortement));
   const vd = s => videDefinitiveRetenue(s, N);
   const pas = { vdPresentes: pasMB.filter(s => !sortie(s) && vd(s)), vdSorties: pasMB.filter(s => sortie(s) && vd(s)), autresSorties: pasMB.filter(s => sortie(s) && !vd(s)), sansInfo: pasMB.filter(s => !sortie(s) && !vd(s)) };
@@ -12234,7 +12236,7 @@ function completerSyntheseFigee(N, source) {
   const finN = F.fin || campagneFinISO(N), sortie = x => { const d = estSortieDuTroupeau(x) ? dateSortieAnimal(x) : null; return !!d && d <= finN; };
   const ligne = l => ({ presentes: l.filter(x => !sortie(x)).length, sorties: l.filter(sortie).length, total: l.length });
   const traites = ayant.filter(x => sit.get(x).code === 'traite'), nonTraites = ayant.filter(x => sit.get(x).code === 'pasTraite');
-  const taries = nonTraites.filter(x => sit.get(x).source === 'controleur'), attente = ayant.filter(x => sit.get(x).code === 'allaitante');
+  const taries = nonTraites.filter(x => sit.get(x).source === 'controleur' && sit.get(x).anomalie !== 10), attente = ayant.filter(x => sit.get(x).code === 'allaitante');
   const sansMB = toutes.filter(x => !(x.agnelages || []).some(a => a && a.campagne === N) && situationTraiteSelonControles(x, N).code === 'traite');
   const nAyant = F.base.ayant.length, total = traites.length + sansMB.length;
   const R = { traites: traites.length, nonTraites: nonTraites.length, taries: taries.length, ayant: nAyant };
@@ -14665,26 +14667,51 @@ function controlesLaitCampagne(sheep, campagne) {
 // Du lait mesuré = une quantité SUPÉRIEURE à 0 (22/12) : 0 mL, avec ou sans code, n'est pas du lait ; un code seul et « 0 + même code » se lisent pareil
 const controleAvecLait = c => !!c && typeof c.quantite === 'number' && c.quantite > 0;
 const controleTarie = c => Number(c.anomalie) === 9;
-/* Classement de traite d'après les contrôles d'UNE campagne (22/12, règle du propriétaire), UNE fonction pour la fiche, l'Accueil, Brebis à régulariser,
-   la Synthèse et le Bilan de lactation, PC et mobile. Lait à un seul contrôle = traite, quels que soient les autres codes. Sinon : marque « Pas traite » de
-   l'éleveur ; 07 (contrôle sauté) = traite ; 09 (tarie) = pas traite, le contrôle fait foi (une « Mise à la traite » ne la change pas) ; « Mise à la traite »
-   saisie à la main = traite (valable avec 06 ou 08) ; 06 (malade) ou 08 (mammite des deux côtés) = pas traite ; 0 mL sans code = « à vérifier », jamais
-   classée toute seule (code null : la brebis garde sa situation, attendue ou allaitante). */
+/* Codes d'anomalie et lait (23/12, règle du propriétaire), DEUX lectures d'un contrôle, chacune UNE fonction :
+   - controleCompteLait : compté dans les moyennes et effectifs CALCULÉS (sans résumé SIEOL), brebis contrôlées, distribution, filtres de quantité,
+     Lots PC : du lait (> 0) et un code qui n'est ni 06 (malade), ni 07 (contrôle sauté), ni 09 (tarie), ni 10 (vide définitive), ni 11 (allaitante) ;
+     01 à 05 et 08 (mammite d'un côté) avec du lait comptent.
+   - controleLaitTraite : du lait qui classe la brebis traite : du lait (> 0) et un code qui n'est ni 07, ni 09, ni 10, ni 11 (06 avec du lait = traite).
+   Un 07, 09 ou 10 importé avec du lait (combinaison impossible, signalée à l'import) se lit comme le code seul. Le lait reste enregistré et affiché.
+   SEUL endroit de ces règles : les deux listes ci-dessous (à changer ici, et nulle part ailleurs). Règles vérifiées sur un contrôle réel, égalité
+   exacte avec le résumé SIEOL ; 06 et 11 avec du lait à confirmer. */
+const CODES_LAIT_NON_COMPTE = new Set([6, 7, 9, 10, 11]);   // jamais comptés dans les moyennes et effectifs calculés, même avec du lait (06 et 11 : à confirmer)
+const CODES_LAIT_NON_TRAITE = new Set([7, 9, 10, 11]);      // du lait qui ne classe pas la brebis traite (11 : à confirmer)
+const controleCompteLait = c => controleAvecLait(c) && !CODES_LAIT_NON_COMPTE.has(Number(c.anomalie));
+const controleLaitTraite = c => controleAvecLait(c) && !CODES_LAIT_NON_TRAITE.has(Number(c.anomalie));
+// Même lecture sur une ligne de l'écran Contrôle laitier (r['c' + k] = quantité, r['a' + k] = code)
+const celluleCompteLait = (r, k) => !!r && controleCompteLait({ quantite: r['c' + k], anomalie: r['a' + k] });
+const MOTIF_VIDE_CONTROLEUR = 'Vide définitive (code 10 au contrôle)';
+/* Classement de traite d'après les contrôles d'UNE campagne (règle du propriétaire du 22/12, complétée le 23/12), UNE fonction pour la fiche, l'Accueil,
+   Brebis à régulariser, la Synthèse et le Bilan de lactation, PC et mobile. Un contrôle avec du lait (controleLaitTraite, 06 compris, 11 non) = traite,
+   quels que soient les autres codes. Sinon : marque « Pas traite » de l'éleveur ; 07 (contrôle sauté) = traite ; 09 (tarie) et 10 (vide définitive) = pas
+   traite, le contrôle fait foi (une « Mise à la traite » ne la change pas) — un 10 suivi d'une mise bas de la même campagne à une date POSTÉRIEURE au
+   contrôle ne s'applique plus (la donnée du contrôle reste) ; « Mise à la traite » saisie à la main = traite (valable avec 06, 08, 11) ; 06 ou 08 sans
+   lait, 11 avec ou sans lait = pas traite ; 0 mL sans code ou 01 à 05 sans lait = « à vérifier », jamais classée toute seule (code null : la brebis
+   garde sa situation, attendue ou allaitante). */
 function situationTraiteSelonControles(sheep, N) {
   const ctrl = controlesLaitCampagne(sheep, N), marque = marqueNonTraite(sheep, N);
   const tri = l => l.slice().sort((a, b) => (Number(a.controle) || 0) - (Number(b.controle) || 0));
-  if (ctrl.some(controleAvecLait)) {
+  if (ctrl.some(controleLaitTraite)) {
     const tarie = tri(ctrl.filter(controleTarie))[0];
     return { code: 'traite', tarieAu: tarie ? (Number(tarie.controle) || null) : null, ecart: !!marque };
   }
   if (marque) return { code: 'pasTraite', motif: marque.motif || '', source: 'eleveur', date: marque.date || null };
   const code = n => ctrl.some(c => Number(c.anomalie) === n);
   if (code(7)) { const c7 = tri(ctrl.filter(c => Number(c.anomalie) === 7))[0]; return { code: 'traite', source: 'controleSaute', controle: Number(c7.controle) || null }; }
-  if (code(9)) return { code: 'pasTraite', motif: MOTIF_TARIE_CONTROLEUR, source: 'controleur' };
+  if (code(9)) return { code: 'pasTraite', motif: MOTIF_TARIE_CONTROLEUR, source: 'controleur', anomalie: 9 };
+  // 10 : ne s'applique plus si la brebis a mis bas dans la même campagne APRÈS ce contrôle (contrôle sans date : il s'applique)
+  const misesBas = (sheep && Array.isArray(sheep.agnelages) ? sheep.agnelages : []).filter(a => a && a.campagne === N && a.date);
+  const dix = ctrl.filter(c => Number(c.anomalie) === 10 && !(c.date && misesBas.some(a => a.date > c.date)));
+  if (dix.length) return { code: 'pasTraite', motif: MOTIF_VIDE_CONTROLEUR, source: 'controleur', anomalie: 10 };
   const mise = marqueMiseTraite(sheep, N);   // mise à la traite par l'éleveur, en attente du 1er contrôle : traite
   if (mise) return { code: 'traite', source: 'miseTraite', date: mise.date || null };
-  if (code(8) || code(6)) return { code: 'pasTraite', motif: (texteAnomalieControle(code(8) ? 8 : 6) || '') + ' (contrôle sans lait)', source: 'code', anomalie: code(8) ? 8 : 6 };
-  return { code: null, aVerifier: ctrl.some(c => !controleAvecLait(c) && c.quantite === 0 && (c.anomalie === null || c.anomalie === undefined || c.anomalie === '')) };
+  const pc = [8, 6, 11].find(n => code(n));
+  if (pc) return { code: 'pasTraite', motif: (texteAnomalieControle(pc) || '') + (pc === 11 ? ' (contrôle)' : ' (contrôle sans lait)'), source: 'code', anomalie: pc };
+  const sansCode = c => c.anomalie === null || c.anomalie === undefined || c.anomalie === '';
+  const aVerifier = ctrl.some(c => !controleAvecLait(c) && c.quantite === 0 && sansCode(c)) ? 'zero'
+    : ctrl.some(c => !controleAvecLait(c) && Number(c.anomalie) >= 1 && Number(c.anomalie) <= 5) ? 'codeSansLait' : false;
+  return { code: null, aVerifier };
 }
 /* Situation de traite d'une brebis pour la campagne en cours (une seule, lue à l'affichage, jamais stockée) :
    { code: 'traite' | 'pasTraite' | 'attendue' | 'allaitante' | 'videDefinitive' | 'aRegulariser', motif, source ('eleveur' | 'controleur'),
@@ -14887,7 +14914,7 @@ function blocTraiteCampagneHtml(sheep) {
   else if (S.code === 'pasTraite' && S.source === 'code') corps = `<div class="pt-ligne" id="pt-code-sans-lait"><span class="reg-pastille gris">Pas traite ${lib}</span><span class="reg-info" style="margin:0;">${echapperHtml(S.motif)}</span><span class="pt-actions">${boutonMiseTraiteHtml(sheep)}</span></div>`;
   else if (S.code === 'pasTraite') corps = `<div class="pt-ligne"><span class="reg-pastille gris">Pas traite ${lib}</span>${selectMotifNonTraiteHtml('pt-fiche-motif', S.motif)}<button type="button" class="btn btn-secondary" id="pt-fiche-annuler">Annuler</button></div>`;
   else if (S.code === 'attendue' || S.code === 'allaitante') corps = `<div class="pt-ligne"><span class="reg-pastille bleu">${S.code === 'attendue' ? 'Attendue à la traite' : 'Allaitante'}</span>${S.code === 'attendue' ? boutonsTraiteHtml(sheep) : boutonPasTraiteHtml(sheep)}</div>`
-    + (S.aVerifier ? '<div class="msg-charte alerte" id="pt-a-verifier"><b>Contrôle à 0 mL sans code : à vérifier</b><span>Ni lait ni code : la brebis n\'est classée ni traite ni pas traite d\'après ce contrôle. Rien n\'est corrigé tout seul.</span></div>' : '');
+    + (S.aVerifier ? '<div class="msg-charte alerte" id="pt-a-verifier"><b>' + (S.aVerifier === 'codeSansLait' ? 'Code 01 à 05 sans lait : à vérifier' : 'Contrôle à 0 mL sans code : à vérifier') + '</b><span>' + (S.aVerifier === 'codeSansLait' ? 'Un code 01 à 05 va toujours avec du lait' : 'Ni lait ni code') + ' : la brebis n\'est classée ni traite ni pas traite d\'après ce contrôle. Rien n\'est corrigé tout seul.</span></div>' : '');
   else return '';
   return `<div class="card pt-bloc" id="pt-bloc-fiche">${sectionHeaderHtml(ICON_LAIT, 'blue', 'Traite · campagne ' + lib)}${corps}</div>`;
 }
@@ -15444,14 +15471,15 @@ function resultatEchoFiche(e) { return e.special ? e.special : isGestanteEcho(e)
 function comptageEchoFiche(e) { return e.special ? '' : e.nombreAgneaux ? libelleNombreAgneaux(e.nombreAgneaux) : e.agneaux === 'Double' ? '2 agneaux et plus' : e.agneaux === 'Simple' ? '1 agneau' : ''; }
 // Pastilles du bandeau : [texte, ton] (ton : vert, bleu, ambre, rouge, gris)
 const TON_STATUT_REPRO_FICHE = { 'Mise bas': 'vert', 'Gestante (en cours)': 'vert', 'Pseudogestation': 'bleu', 'Avortée': 'rouge', 'Vide': 'gris', 'Vide définitive': 'gris', 'Aucune info repro': 'gris' };
+const texteAVerifierTraite = v => v === 'codeSansLait' ? 'code 01 à 05 sans lait : à vérifier' : 'contrôle à 0 mL sans code : à vérifier';
 function situationTraiteFiche(sheep) {
   if ((sheep.statut || 'active') !== 'active') return null;
   const S = situationTraiteCampagne(sheep);
   if (S.code === 'traite' && S.source === 'controleSaute') return { lib: 'Traite', ton: 'vert', sous: 'contrôle sauté' + (S.controle ? ' au ' + S.controle + 'e contrôle' : '') + ', sans mesure' };
   if (S.code === 'traite') return { lib: S.source === 'miseTraite' ? 'Mise à la traite' : 'Traite', ton: 'vert', sous: S.source === 'miseTraite' ? (S.date ? 'le ' + formatDateFr(S.date) + ', en attente du 1er contrôle' : 'en attente du 1er contrôle') : (S.tarieAu ? 'tarie au ' + S.tarieAu + 'e contrôle' : '') };
   if (S.code === 'pasTraite') return { lib: 'Pas traite', ton: 'gris', sous: S.motif || '' };
-  if (S.code === 'attendue') return { lib: 'Attendue à la traite', ton: 'bleu', sous: 'tous ses agneaux sont partis' + (S.aVerifier ? ' · contrôle à 0 mL sans code : à vérifier' : '') };
-  if (S.code === 'allaitante') return { lib: 'Allaitante', ton: 'bleu', sous: S.aVerifier ? 'contrôle à 0 mL sans code : à vérifier' : '' };
+  if (S.code === 'attendue') return { lib: 'Attendue à la traite', ton: 'bleu', sous: 'tous ses agneaux sont partis' + (S.aVerifier ? ' · ' + texteAVerifierTraite(S.aVerifier) : '') };
+  if (S.code === 'allaitante') return { lib: 'Allaitante', ton: 'bleu', sous: S.aVerifier ? texteAVerifierTraite(S.aVerifier) : '' };
   return null;
 }
 function statutFicheBrebis(sheep) {
@@ -16440,7 +16468,7 @@ function renderDetail(id) {
       const nonT = marqueNonTraite(sheep, N), miseT = marqueMiseTraite(sheep, N);
       const traiteN = N === S ? [D.traite ? D.traite.lib + (D.traite.sous ? ' · ' + D.traite.sous : '') : ''] : [];
       if (N !== S && miseT) traiteN.push('Mise à la traite le ' + formatDateFr(miseT.date));
-      if (N !== S && nonT && !ctrlN.some(controleAvecLait)) traiteN.push('Pas traite' + (nonT.motif ? ' (' + nonT.motif + ')' : ''));
+      if (N !== S && nonT && !ctrlN.some(controleLaitTraite)) traiteN.push('Pas traite' + (nonT.motif ? ' (' + nonT.motif + ')' : ''));
       traiteN.push(ctrlN.filter(controleAvecLait).length + ' contrôle' + (ctrlN.filter(controleAvecLait).length > 1 ? 's' : '') + ' avec lait' + (tarie ? ' · tarie au ' + (Number(tarie.controle) || '?') + 'e contrôle' : ''));
       detailCarriere = `<div class="fbp-detail-carriere" id="fbp-detail-carriere">`
         + carte('Campagne ' + rCar.lib + ' · agneaux', '', lambsN.length ? tableau('fiche-brebis-carriere-agneaux', '<th class="l">Agneau</th><th class="l">Sexe</th><th class="l">Devenir</th>', lambsN.map(x => `<tr><td class="l">${esc(x[0])}</td><td class="l">${esc(x[1])}</td><td class="l">${esc(x[2])}</td></tr>`).join('')) : vide('Aucun agneau enregistré cette campagne.'))
@@ -20038,7 +20066,7 @@ function quantitesControlesCampagne(campagne) {
     if (!cle || vues.has(cle)) return;
     vues.add(cle);
     const parK = {};
-    (liste || []).forEach(c => { if (c && c.campagne === campagne && controleAvecLait(c)) parK[c.controle] = c.quantite; });   // 0 mL (avec ou sans code) = pas de lait : exclu
+    (liste || []).forEach(c => { if (c && c.campagne === campagne && controleCompteLait(c)) parK[c.controle] = c.quantite; });   // contrôle compté seulement (controleCompteLait : ni 0 mL, ni 06, 07, 09, 10, 11)
     Object.keys(parK).forEach(k => { (parControle[k] = parControle[k] || []).push(parK[k]); });
   };
   (DB.brebis || []).forEach(s => lire(cleanEid(s.eid || ''), s.controleLaitier));
@@ -20070,7 +20098,7 @@ function moyennesTroupeauControle(campagne) {
   return res;
 }
 const texteMlTroupeau = v => v === null || v === undefined ? '—' : String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0') + '\u00a0mL';
-// L par jour à 2 décimales, arrondi depuis les mL entiers (2205 mL = 2,21 L ; jamais 2,20 par l'arrondi d'un nombre à virgule)
+// L par jour à 2 décimales, arrondi depuis les mL entiers (1805 mL = 1,81 L ; jamais 1,80 par l'arrondi d'un nombre à virgule)
 const texteLJourTroupeau = ml => fmtDecimal(Math.round(ml / 10) / 100, 2) + '\u00a0L/jour';
 // Texte d'une moyenne troupeau à l'Accueil : L/jour quand le résumé SIEOL le donne, sinon mL à la traite avec sa source
 function texteMoyenneTroupeauAccueil(m) {
@@ -20093,7 +20121,7 @@ function controleLaitierPcData(rows, nc) {
   const moy = k => { const m = mt[k]; return m ? { n: m.nbBrebis, moyenne: m.mlTraite, source: m.source, m } : { n: 0, moyenne: null, source: null, m: null }; };
   return {
     actives: rows.length,
-    controlees: rows.filter(r => nc.some(k => r['c' + k] > 0)).length,   // au moins un contrôle AVEC du lait (0 mL = pas de lait)
+    controlees: rows.filter(r => nc.some(k => celluleCompteLait(r, k))).length,   // au moins un contrôle COMPTÉ (controleCompteLait : ni 0 mL, ni 06, 07, 09, 10, 11)
     moyennes: Object.fromEntries(nc.map(k => [k, moy(k)])),
     sansControle: brebisMiseBasSansControleLaitier(DB.campagneDebut)
   };
@@ -20115,7 +20143,7 @@ function carteMoyennesControlesHtml(d, nc) {
 }
 // Tranches de mL (fixes) du contrôle choisi, sur les brebis contrôlées ; nSeuil = brebis qui passent le filtre « < seuil » ou « > seuil »
 function controleLaitierDistribution(rows, controle, operateur, seuil) {
-  const valeurs = rows.map(r => r['c' + controle]).filter(v => typeof v === 'number' && v > 0);   // 0 mL = pas de lait : hors tranches
+  const valeurs = rows.filter(r => celluleCompteLait(r, controle)).map(r => r['c' + controle]);   // contrôle compté seulement (controleCompteLait)
   const B = CL_BORNES_DISTRIBUTION;
   const bins = B.concat([Infinity]).map((hi, i) => ({ lo: i === 0 ? -Infinity : B[i - 1], hi, n: 0, label: i === 0 ? 'moins de ' + B[0] : i === B.length ? B[B.length - 1] + ' à 2500' : B[i - 1] + ' à ' + hi }));
   valeurs.forEach(v => { bins.find(b => v >= b.lo && v < b.hi).n++; });
@@ -20266,7 +20294,7 @@ function renderControleLaitier() {
       const seuilNum = parseFloat(state.seuil);
       if (!isNaN(seuilNum)) {
         const val = row['c' + state.controle];
-        if (val === null || val === undefined || !(val > 0)) return false; // rien à comparer (pas de lait, 0 mL compris) -> exclue
+        if (!celluleCompteLait(row, state.controle)) return false; // rien à comparer (contrôle non compté : 0 mL, 06, 07, 09, 10, 11) -> exclue
         if (state.operateur === '<' && !(val < seuilNum)) return false;
         if (state.operateur === '>' && !(val > seuilNum)) return false;
       }
@@ -20470,7 +20498,7 @@ function renderControleLaitier() {
     const cell = (k, r) => {
       const v = r['c' + k], an = r['a' + k];
       if (v === null || v === undefined) return '<td></td>';
-      const sous = filtreValeur && v > 0 && state.controle === k && (state.operateur === '<' ? v < seuilNum : v > seuilNum);
+      const sous = filtreValeur && celluleCompteLait(r, k) && state.controle === k && (state.operateur === '<' ? v < seuilNum : v > seuilNum);
       const badge = an ? ` <span style="display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--ch-ambre-pastel);color:var(--ch-ambre-texte);font-size:10px;font-weight:700;vertical-align:1px;" title="${echapperHtml(libelleAnomalieControle(an))}">${codeAnomalieTexte(an)}</span>` : '';
       return `<td>${sous ? `<span class="pc-lo">${fmt(v)}</span>` : fmt(v)}${badge}</td>`;
     };
@@ -20513,7 +20541,7 @@ function renderControleLaitier() {
     const fmt = v => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
     const valeur = (k, r) => {
       const v = r['c' + k], an = r['a' + k];
-      const sous = filtreValeur && v > 0 && state.controle === k && (state.operateur === '<' ? v < seuilNum : v > seuilNum);
+      const sous = filtreValeur && celluleCompteLait(r, k) && state.controle === k && (state.operateur === '<' ? v < seuilNum : v > seuilNum);
       return `<div class="cl-val${sous ? ' cl-val-signale' : ''}"><div class="cl-val-l">C${k}</div><div class="cl-val-v">${v === null || v === undefined ? '—' : fmt(v)}${an ? `<span class="cl-ano" title="${echapperHtml(libelleAnomalieControle(an))}">${codeAnomalieTexte(an)}</span>` : ''}</div></div>`;   // « mL » une seule fois, dans la ligne grise du haut
     };
     document.getElementById('cl-table').innerHTML = selecteurTriCartesHtml('controle-laitier', optsTriCl) + (filtered.length === 0 ? '<div class="empty">Aucune brebis ne correspond aux filtres.</div>' : '') + filtered.map(r => {
@@ -24544,7 +24572,7 @@ function lignesLotsPc(lot) {
     const ia = {}; colsIA.forEach(c => { ia[c] = resultatIAPourCampagne(s, c); });
     return { eid: s.eid, id: s.id, obj: s, numero: numeroVisuel(s.eid), court: s.numeroCourtTravailSieol || s.numeroTravailSieol || '', age: age(s.eid), millesime: anneeNaissance(s.eid), statut: statutReproductionCampagne(s),
       cellules: (e => e ? e.cellules : null)(dernierEchantillonCellules(s, ctrlC)),   // dernier échantillon de cellules de la campagne des contrôles (suivi CLS)
-      lait: ncLot.map(n => ctr(n) && controleAvecLait(ctr(n)) ? ctr(n).quantite : null), anomalie: ncLot.map(n => ctr(n) ? (ctr(n).anomalie || null) : null), ctrlPresent: ncLot.map(n => !!ctr(n)),   // lait : 0 mL = pas de lait (filtres compris) ; le code reste dans anomalie
+      lait: ncLot.map(n => ctr(n) && controleCompteLait(ctr(n)) ? ctr(n).quantite : null), anomalie: ncLot.map(n => ctr(n) ? (ctr(n).anomalie || null) : null), ctrlPresent: ncLot.map(n => !!ctr(n)),   // lait : 0 mL = pas de lait (filtres compris) ; le code reste dans anomalie
       echo: derniereEchoCampagne(s, campEcho), lactN1: cl.lactation, classe: cl.classe, ia, deuxEchecs: deuxEchecsIADeSuite(s), derniereMB: dmb, delaiMB: dateRef ? moisEntre(dmb, dateRef) : null,
       lots: (lots.get(k) || []).map(l => l.nom), dansCeLot: membres.has(k), dansUnAutreLot: (lots.get(k) || []).some(l => l.id !== lot.id) };
   }).sort(comparerAnimauxAgeNumero);
@@ -28312,7 +28340,7 @@ function classerBipTraite(val) {
   const S = situationTraiteCampagne(b);
   if (S.code === 'aRegulariser' || S.code === 'videDefinitive') return { cas: 'sansMiseBas', b, n, msg: 'Aucune mise bas enregistrée cette campagne : rien n\'est enregistré.', ton: 'alerte', fiche: true };
   if (S.code === 'traite') return { cas: 'deja', b, n, msg: 'Déjà à la traite' + (S.date ? ' depuis le ' + formatDateFr(S.date) : '') + ' : rien ne change.', ton: 'neutre' };
-  if (S.code === 'pasTraite' && S.source === 'controleur') return { cas: 'tarie', b, n, msg: 'Cotée « Tarie » par le contrôleur : le contrôle fait foi, rien n\'est enregistré.', ton: 'neutre' };
+  if (S.code === 'pasTraite' && S.source === 'controleur') return { cas: 'tarie', b, n, msg: (S.anomalie === 10 ? 'Code 10 « Vide définitive » au contrôle' : 'Cotée « Tarie » par le contrôleur') + ' : le contrôle fait foi, rien n\'est enregistré.', ton: 'neutre' };
   if (S.code === 'pasTraite' && S.source === 'code') return { cas: 'pasTraite', b, n, msg: 'Cotée « ' + S.motif + ' » : pas traite d\'après le contrôle.', ton: 'alerte', quandMeme: true };
   if (S.code === 'pasTraite') return { cas: 'pasTraite', b, n, msg: 'Marquée « Pas traite cette campagne »' + (S.motif ? ' (' + S.motif + ')' : '') + '.', ton: 'alerte', quandMeme: true };
   if (S.code === 'allaitante') {
@@ -33037,8 +33065,8 @@ function renderImportControleLaitierSieol() {
       </div>
       ` : ''}
 
-      ${(() => { const rj = cahier.flatMap(r => (r.rejets10 || []).filter(x => controlesSelectionnes.has(x.n)).map(x => 'n°' + echapperHtml(r.numeroVisuelSieol) + ' C' + x.n + ' : ' + String(x.quantite).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0') + '\u00a0mL avec le code ' + codeAnomalieTexte(x.code || 10)));
-        return rj.length ? `<div class="msg-charte alerte" id="import-cl-rejets10" style="margin-top:10px;"><b>Du lait avec un code « sans lait » (07 contrôle sauté, 09 tarie, 10 vide définitive) : impossible, ${rj.length > 1 ? 'contrôles laissés' : 'contrôle laissé'} de côté</b><span>${rj.join(' · ')}</span></div>` : ''; })()}
+      ${(() => { const rj = cahier.flatMap(r => (r.rejets10 || []).filter(x => controlesSelectionnes.has(x.n)).map(x => 'n°' + echapperHtml(r.numeroVisuelSieol) + ' C' + x.n + ' : ' + texteCombinaisonImpossible(x.quantite, x.code)));
+        return rj.length ? `<div class="msg-charte alerte" id="import-cl-rejets10" style="margin-top:10px;"><b>${rj.length > 1 ? rj.length + ' combinaisons impossibles' : 'Une combinaison impossible'} (01 à 05 sans lait ; 07, 09 ou 10 avec du lait) : importée${rj.length > 1 ? 's' : ''} telle${rj.length > 1 ? 's' : ''} quelle${rj.length > 1 ? 's' : ''}, à vérifier</b><span>${rj.join(' · ')}</span><span>Rien n'est corrigé : un 07, 09 ou 10 compte comme le code seul, un 01 à 05 sans lait comme un 0 mL.</span></div>` : ''; })()}
       ${carteCode10ImportHtml(code10Sieol(), etatCode10, campagneImport)}
     `;
 
@@ -33174,7 +33202,8 @@ function renderImportControleLaitierSieol() {
           const anoStr = String(get(parts, anoKey) || '').trim();
           const ano = anoStr !== '' && !isNaN(parseInt(anoStr, 10)) ? parseInt(anoStr, 10) : null;
           // un contrôle est gardé dès qu'il porte du lait OU un code (code seul = quantité vide : tarie, vide définitive, mammite…), comme le modèle Excel Ovilog
-          if (ml !== null && ANOMALIE_CONTROLE_SANS_LAIT.has(ano)) { rejets10.push({ n, quantite: Math.round(ml), code: ano }); return; }   // lait ET code 07, 09 ou 10 sur un même contrôle : impossible, laissé de côté (montré dans l'aperçu)
+          // combinaison impossible (lait ET code 07, 09 ou 10 ; code 01 à 05 sans lait) : importée TELLE QUELLE et signalée dans l'aperçu, jamais corrigée (23/12)
+          if ((ml !== null && ANOMALIE_CONTROLE_SANS_LAIT.has(ano)) || (ml === null && ANOMALIE_CONTROLE_JAMAIS_SEUL.has(ano))) rejets10.push({ n, quantite: ml !== null ? Math.round(ml) : null, code: ano });
           if (ml !== null || ano !== null) controles[n] = { quantite: ml !== null ? Math.round(ml) : null, anomalie: ano, resolutionConflit: null };
         });
         return {
@@ -35022,13 +35051,16 @@ function parseCelluleControleLaitierModele(raw) {
   const combo = s.match(/^(\d+)\/(\d+)$/);
   if (combo && /^0+$/.test(combo[1])) {   // « 0/CC » : code sans lait, comme « CC » seul
     const code = parseInt(combo[2], 10);
-    if (combo[2].length !== 2 || code < 1 || code > 11 || ANOMALIE_CONTROLE_JAMAIS_SEUL.has(code)) return { present: true, invalide: true, brut: s };
-    return { present: true, quantite: null, anomalie: code };
+    if (combo[2].length !== 2 || code < 1 || code > 11) return { present: true, invalide: true, brut: s };
+    // 01 à 05 sans lait : combinaison impossible, importée telle quelle et signalée (23/12)
+    return { present: true, quantite: null, anomalie: code, impossible: ANOMALIE_CONTROLE_JAMAIS_SEUL.has(code), brut: s };
   }
   if (combo) {
     const codeStr = combo[2];
     const code = parseInt(codeStr, 10);
-    if (codeStr.length !== 2 || code < 1 || code > 11 || ANOMALIE_CONTROLE_SANS_LAIT.has(code)) return { present: true, invalide: true, brut: s };   // codes 01 à 11 ; jamais du lait avec 07, 09, 10 (contrôle sauté, tarie, vide définitive : « 0/09 »)
+    if (codeStr.length !== 2 || code < 1 || code > 11) return { present: true, invalide: true, brut: s };
+    // du lait avec 07, 09 ou 10 : combinaison impossible, importée telle quelle et signalée (23/12)
+    if (ANOMALIE_CONTROLE_SANS_LAIT.has(code)) return { present: true, quantite: parseInt(combo[1], 10), anomalie: code, impossible: true, brut: s };   // codes 01 à 11 ; jamais du lait avec 07, 09, 10 (contrôle sauté, tarie, vide définitive : « 0/09 »)
     return { present: true, quantite: parseInt(combo[1], 10), anomalie: code };
   }
   // « 10 » et « 11 » seuls : codes sans lait (vide définitive, allaitante et traite), jamais 10 ou 11 mL
@@ -35036,8 +35068,7 @@ function parseCelluleControleLaitierModele(raw) {
 
   if (/^0[1-9]$/.test(s)) {
     const code = parseInt(s, 10);
-    if (ANOMALIE_CONTROLE_JAMAIS_SEUL.has(code)) return { present: true, invalide: true, brut: s };
-    return { present: true, quantite: null, anomalie: code };
+    return { present: true, quantite: null, anomalie: code, impossible: ANOMALIE_CONTROLE_JAMAIS_SEUL.has(code), brut: s };   // 01 à 05 seul : signalé, importé
   }
 
   if (/^\d+$/.test(s)) return { present: true, quantite: parseInt(s, 10), anomalie: null };
@@ -35155,7 +35186,7 @@ function renderImportControleLaitierModele() {
     const ignorees = parsed.lignes.filter(r => r.resolution.type === 'ignoree');
 
     const valeursAmbigues = [];
-    const formatsInvalides = [];
+    const formatsInvalides = [], combinaisonsImpossibles = [];
     const conflitsValeur = [];
     // Conflit "valeur retirée du fichier" : Ovilog a déjà une mesure pour cet
     // animal/ce contrôle, le fichier réimporté n'en propose plus (cellule
@@ -35183,6 +35214,7 @@ function renderImportControleLaitierModele() {
         }
         if (c.ambigue) { valeursAmbigues.push({ ligne, controle: n, brut: c.brut }); return; }
         if (c.invalide) { formatsInvalides.push({ ligne, controle: n, brut: c.brut }); return; }
+        if (c.impossible) combinaisonsImpossibles.push({ ligne, controle: n, c });
         if (idx === -1) { aEcrire[n]++; return; }
         const existant = animalRetenuImport(ligne).controleLaitier[idx];
         if (existant.quantite === c.quantite && (existant.anomalie || null) === (c.anomalie || null)) return; // déjà identique -- ignoré silencieusement
@@ -35292,10 +35324,11 @@ function renderImportControleLaitierModele() {
       </div>
       ` : ''}
 
+      ${combinaisonsImpossibles.length > 0 ? `<div class="msg-charte alerte" id="import-cl-modele-impossibles" style="margin-top:10px;"><b>${combinaisonsImpossibles.length > 1 ? combinaisonsImpossibles.length + ' combinaisons impossibles' : 'Une combinaison impossible'} (01 à 05 sans lait ; 07, 09 ou 10 avec du lait) : importée${combinaisonsImpossibles.length > 1 ? 's' : ''} telle${combinaisonsImpossibles.length > 1 ? 's' : ''} quelle${combinaisonsImpossibles.length > 1 ? 's' : ''}, à vérifier</b><span>${combinaisonsImpossibles.map(({ ligne, controle, c }) => 'Ligne ' + ligne.ligne + ' (' + echapperHtml(ligne.sieolVal || ligne.eidVal || '') + ') C' + controle + ' : ' + texteCombinaisonImpossible(c.quantite, c.anomalie)).join(' · ')}</span><span>Rien n'est corrigé : un 07, 09 ou 10 compte comme le code seul, un 01 à 05 sans lait comme un 0 mL.</span></div>` : ''}
       ${formatsInvalides.length > 0 ? `
       <div class="card" style="margin-top:10px;border-color:var(--amber-fg);">
         <div style="font-size:14px;font-weight:600;margin-bottom:4px;color:var(--amber-fg);">Cases mal écrites (${formatsInvalides.length})</div>
-        <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Un code 01 à 05 sans lait, du lait avec un code 07, 09 ou 10, un code hors 01 à 11, ou « lait/code » mal écrit (ex. un seul chiffre après le « / ») : rien n'est deviné, ces cases ne sont pas importées. Corrigez le fichier.</div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Un code hors 01 à 11, ou « lait/code » mal écrit (ex. un seul chiffre après le « / ») : rien n'est deviné, ces cases ne sont pas importées. Corrigez le fichier.</div>
         ${formatsInvalides.map(({ ligne, controle, brut }) => `<div style="font-size:13px;padding:5px 0;border-top:1px solid var(--border);display:flex;justify-content:space-between;"><span>Ligne ${ligne.ligne} — Contrôle ${controle}</span><span style="color:var(--amber-fg);">"${brut}"</span></div>`).join('')}
       </div>
       ` : ''}
@@ -38391,7 +38424,7 @@ function contenuModeEmploi(cle) {
     { titre: 'À quoi sert ce fichier', textes: ['Les contrôles laitiers de la campagne, brebis par brebis, quand ils ne viennent pas des fichiers SIEOL. Jusqu\'à 8 contrôles (suivi CLS jusqu\'à 4, CLO 6 ou 7). Remplissez seulement les colonnes des contrôles faits. Brebis seulement.'] },
     colonnes([['Ligne 4', 'Date de chaque contrôle, JJ-MM-AAAA (sans date : pas lue)'], ['N° officiel (ou EID)', 'FR + 11 chiffres (« FR » facultatif), facultatif : utilisé d\'abord s\'il est rempli'], ['N° de travail', 'Ou n° de travail complet, ou n° d\'ordre (5 chiffres)'], ['Contrôle 1 à 8', 'mL entiers (1800, jamais 1,8) · 1400/08 · sans lait : 0/09']]),
     { titre: 'Codes d\'anomalie', tableau: { colonnes: [['Code', 70], ['Signification', 263], ['Lait', 190]], lignes: lignesCodesAnomalieModeEmploi() },
-      textes: ['Un code s\'écrit toujours sur 2 chiffres (03, pas 3). Lait et code : 1400/08. Code sans lait : 0/09. Un code qui ne va pas avec du lait (ex. 1400/09) est refusé dans l\'aperçu : rien n\'est deviné. Le sens des codes 01 à 05 se règle dans Paramètres › Règles d\'élevage › Lait.'] },
+      textes: ['Un code s\'écrit toujours sur 2 chiffres (03, pas 3). Lait et code : 1400/08. Code sans lait : 0/09. Une combinaison impossible (01 à 05 sans lait ; 07, 09 ou 10 avec du lait, ex. 1400/09) est importée telle quelle et signalée en ambre dans l\'aperçu : rien n\'est corrigé. Le sens des codes 01 à 05 se règle dans Paramètres › Règles d\'élevage › Lait.'] },
     fin] };
   if (cle === 'lactation-cls' || cle === 'lactation-clo') return { titre: 'Lactation', fichier: MODELES_IMPORT[cle].fichier, sections: [
     { titre: 'À quoi sert ce fichier', textes: ['La lactation de la campagne en cours (bilan brebis de votre technicien), brebis par brebis, au lieu de la saisir à la main. Brebis seulement. Suivi ' + (cle === 'lactation-clo' ? 'CLO' : 'CLS') + '.'] },

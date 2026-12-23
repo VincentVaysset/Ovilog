@@ -1,4 +1,4 @@
-/* « Du lait = quantité supérieure à 0 » et situation de traite d'après les codes du contrôle (22/12, brebis 4220 : C3 à 0 mL code 07).
+/* « Du lait = quantité supérieure à 0 » et situation de traite d'après les codes du contrôle (22/12 : contrôle à 0 mL avec le code 07).
    1. Moyennes et effectifs calculés : un contrôle à 0 mL (avec ou sans code) ou un code seul n'est jamais du lait (moyennes troupeau,
       brebis contrôlées, Lots PC). Le « 0 » et son code restent affichés sur la fiche et dans le tableau, aucune donnée modifiée.
    2. Situation de traite d'une brebis sans aucun contrôle avec du lait dans la campagne : 07 contrôle sauté = traite ; 06 malade, 08 mammite
@@ -31,7 +31,24 @@ const CAS = {
   l08: [[{ controle: 1, quantite: 1400, anomalie: 8 }], 'traite'],
   mt06: [[{ controle: 1, quantite: 0, anomalie: 6 }], 'traite/miseTraite', true],
   mt08: [[{ controle: 1, quantite: null, anomalie: 8 }], 'traite/miseTraite', true],
-  mt09: [[{ controle: 1, quantite: 0, anomalie: 9 }], 'pasTraite/controleur', true]
+  mt09: [[{ controle: 1, quantite: 0, anomalie: 9 }], 'pasTraite/controleur', true],
+  // 23/12 : codes d'anomalie et lait
+  c06L: [[{ controle: 1, quantite: 1500, anomalie: 6 }], 'traite'],                       // 06 avec du lait : traite, mais jamais compté
+  c11L: [[{ controle: 1, quantite: 1500, anomalie: 11 }], 'pasTraite/code'],              // 11 avec du lait : pas traite
+  c11: [[{ controle: 1, quantite: null, anomalie: 11 }], 'pasTraite/code'],
+  c10: [[{ controle: 1, quantite: null, anomalie: 10 }], 'pasTraite/controleur'],
+  c10z: [[{ controle: 1, quantite: 0, anomalie: 10 }], 'pasTraite/controleur'],
+  c10L: [[{ controle: 1, quantite: 1500, anomalie: 10 }], 'pasTraite/controleur'],        // combinaison impossible : comme le code seul
+  c09L: [[{ controle: 1, quantite: 1500, anomalie: 9 }], 'pasTraite/controleur'],
+  c07L: [[{ controle: 1, quantite: 1500, anomalie: 7 }], 'traite/controleSaute'],
+  c07puis09: [[{ controle: 1, quantite: null, anomalie: 7 }, { controle: 2, quantite: null, anomalie: 9 }], 'traite/controleSaute'],
+  c10mb: [[{ controle: 1, quantite: null, anomalie: 10, date: '2026-12-10' }], 'attendue', false, '2027-01-15'],   // mise bas APRÈS le 10 : le 10 ne s'applique plus
+  mt10mb: [[{ controle: 1, quantite: null, anomalie: 10, date: '2026-12-10' }], 'traite/miseTraite', true, '2027-01-15'],
+  c09mb: [[{ controle: 1, quantite: null, anomalie: 9, date: '2026-12-10' }], 'pasTraite/controleur', false, '2027-01-15'],   // 09 : rien ne change
+  mt11: [[{ controle: 1, quantite: 0, anomalie: 11 }], 'traite/miseTraite', true],
+  mt10: [[{ controle: 1, quantite: null, anomalie: 10 }], 'pasTraite/controleur', true],
+  c03s: [[{ controle: 1, quantite: null, anomalie: 3 }], 'attendue'],                      // 01 à 05 sans lait : comme un 0 mL, « à vérifier »
+  c03z: [[{ controle: 1, quantite: 0, anomalie: 3 }], 'attendue']
 };
 const NOMS = Object.keys(CAS);
 
@@ -48,8 +65,8 @@ async function ouvrir(bureau) {
     DB.exploitation = Object.assign(DB.exploitation || {}, { typeSuivi: 'cls', nbControlesSuivi: 4 });
     const fiche = (n, x) => Object.assign({ id: 'b' + n, eid: '250000004569' + String(n).padStart(3, '0'), statut: 'active', createdAt: 1, echographies: [], agnelages: [], sanitaire: [], notes: [], mouvements: [{ type: 'Entrée', cause: 'Achat', date: '2024-01-01' }], controleLaitier: [], modesRepro: [], videesDefinitives: [] }, x || {});
     const mb = [{ date: '2026-10-12', campagne: 2026, codeRepro: 'MN', lambs: [{ sexe: 'Mort-né', adopte: false }] }];
-    DB.brebis = Object.entries(cas).map(([nom, [ctrls, , mise]], i) => Object.assign(fiche(i + 1, {
-      nomTest: nom, agnelages: JSON.parse(JSON.stringify(mb)),
+    DB.brebis = Object.entries(cas).map(([nom, [ctrls, , mise, dateMb]], i) => Object.assign(fiche(i + 1, {
+      nomTest: nom, agnelages: JSON.parse(JSON.stringify(mb)).map(a => dateMb ? Object.assign(a, { date: dateMb }) : a),
       controleLaitier: ctrls.map(c => Object.assign({ campagne: 2026, date: '2027-0' + (c.controle + 1) + '-10' }, c)),
       miseTraite: mise ? [{ campagne: 2026, date: '2026-12-01', saisieLe: '2026-12-01' }] : undefined
     })));
@@ -73,7 +90,8 @@ for (const bureau of [false, true]) {
 
   // ================================================================ 2. règle de situation de traite (tous les cas)
   eq(await sits(p), Object.fromEntries(NOMS.map(k => [k, CAS[k][1]])), nom + ' : situation de traite de chaque cas');
-  eq(await p.evaluate(() => DB.brebis.filter(s => situationTraiteCampagne(s).aVerifier).map(s => s.nomTest)), ['z0'], nom + ' : 0 mL sans code = « à vérifier », seul cas');
+  eq(await p.evaluate(() => DB.brebis.filter(s => situationTraiteCampagne(s).aVerifier).map(s => s.nomTest + ':' + situationTraiteCampagne(s).aVerifier)), ['z0:zero', 'c03s:codeSansLait', 'c03z:codeSansLait'], nom + ' : 0 mL sans code et 01 à 05 sans lait = « à vérifier », seuls cas');
+  eq(await p.evaluate(() => { const s = DB.brebis.find(x => x.nomTest === 'c10mb'); return [s.controleLaitier[0].anomalie, s.controleLaitier[0].date]; }), [10, '2026-12-10'], nom + ' : 10 puis mise bas : la donnée du contrôle n\'est pas modifiée');
   eq(await p.evaluate(() => { const S = situationTraiteCampagne(DB.brebis.find(s => s.nomTest === 'laitAutres')); return S.tarieAu; }), 2, nom + ' : lait au C1 puis tarie au C2 : traite, tarie au 2e contrôle');
   eq(await p.evaluate(noms => noms.map(k => situationTraitePourCampagne(DB.brebis.find(s => s.nomTest === k), 2026).code), NOMS),
     NOMS.map(k => CAS[k][1].split('/')[0]), nom + ' : situationTraitePourCampagne (campagne en cours) = même règle');
@@ -85,8 +103,8 @@ for (const bureau of [false, true]) {
   const G = await p.evaluate(() => { const G = bilanARegulariserData().groupes; return Object.fromEntries(['aRegulariser', 'allaitantes', 'attendues', 'traites', 'pasTraites', 'videsDefinitives'].map(k => [k, G[k].map(nomDe).sort()])); });
   eq(G.traites, traitesAttendues.slice().sort(), nom + ' : Brebis à régulariser › Traites');
   eq(G.pasTraites, pasTraitesAttendues.slice().sort(), nom + ' : Brebis à régulariser › Pas traites');
-  eq(G.attendues, ['z0'], nom + ' : Brebis à régulariser › Attendues (0 mL sans code jamais classée)');
-  eq(await p.evaluate(() => attendueTraiteListe().map(nomDe)), ['z0'], nom + ' : Accueil › Attendues à la traite');
+  eq(G.attendues, ['c03s', 'c03z', 'c10mb', 'z0'], nom + ' : Brebis à régulariser › Attendues (0 mL sans code et 01 à 05 sans lait jamais classées ; 10 suivi d\'une mise bas)');
+  eq(await p.evaluate(() => attendueTraiteListe().map(nomDe).sort()), ['c03s', 'c03z', 'c10mb', 'z0'], nom + ' : Accueil › Attendues à la traite');
   const comptage = await p.evaluate(() => { const c = brebisTraitesComptageCampagne(2026); return { ayant: c.ayant.map(s => s.nomTest).sort(), sansMB: c.sansMB.map(s => s.nomTest).sort() }; });
   eq(comptage, { ayant: traitesAttendues.slice().sort(), sansMB: ['smb07', 'smbLait'] }, nom + ' : comptage des brebis traites (Lactation)');
   const bt = await p.evaluate(() => { const d = bilanTechniqueData(); return JSON.stringify(d); });
@@ -102,6 +120,11 @@ for (const bureau of [false, true]) {
   const m = await p.evaluate(() => moyennesTroupeauControle(2026));
   eq(Object.keys(m), ['1'], nom + ' : une seule colonne avec du lait (C1) : les contrôles sans lait ne créent pas de moyenne');
   eq([m[1].source, m[1].nbBrebis, Math.round(m[1].mlTraite)], ['calcul', 3, 1267], nom + ' : C1 calculé sur 3 brebis (1400, 1400, 1000), 0 mL exclus');
+  // codes jamais comptés : 06, 07, 09, 10, 11 même avec du lait ; 08 et 01 à 05 avec du lait comptés (brebis contrôlées : même lecture)
+  eq(await p.evaluate(() => [[1500, 1], [1500, 3], [1500, 5], [1500, 6], [1500, 7], [1500, 8], [1500, 9], [1500, 10], [1500, 11], [1500, null], [0, 8], [null, 8], [0, null]]
+    .map(([q, a]) => [controleCompteLait({ quantite: q, anomalie: a }), celluleCompteLait({ c1: q, a1: a }, 1), controleLaitTraite({ quantite: q, anomalie: a })])),
+    [[true, true, true], [true, true, true], [true, true, true], [false, false, true], [false, false, false], [true, true, true], [false, false, false], [false, false, false], [false, false, false], [true, true, true], [false, false, false], [false, false, false], [false, false, false]],
+    nom + ' : compté (moyennes, brebis contrôlées, filtres) / du lait qui classe traite, code par code');
   eq(await p.evaluate(() => accueilControleLaitierData ? true : false), true, nom + ' : accueil lit la même fonction');
   // fiche : le 0 et le code restent affichés
   await p.evaluate(() => { const s = DB.brebis.find(x => x.nomTest === 'c07z'); ficheBrebisTabSheepId = s.id; ficheBrebisTab = 'ctrl'; currentSheepId = s.id; render('detail', s.id); });
@@ -132,6 +155,7 @@ for (const bureau of [false, true]) {
   eq(r.c07z, [null, 7], 'Lots PC : 0 mL code 07 = pas de lait, code gardé');
   eq(r.z0, [null, null], 'Lots PC : 0 mL sans code = pas de lait');
   eq(r.l08, [1400, 8], 'Lots PC : 1400/08 = du lait');
+  eq([r.c06L, r.c11L, r.c09L], [[null, 6], [null, 11], [null, 9]], 'Lots PC : 06, 11 et 09 avec du lait hors des valeurs de lait, code gardé');
   await p.context().close();
 }
 await browser.close();
