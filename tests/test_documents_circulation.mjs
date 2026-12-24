@@ -60,7 +60,7 @@ for (const pc of [true, false]) {
   await page.evaluate(() => { parametresTab = 'regles'; parametresRubrique = 'regles'; render('parametres'); });
   eq(await page.evaluate(() => !!document.getElementById('card-mouvements-ede')), false, nom + ' : désactivé, pas de carte « Mouvements » dans Règles d\'élevage');
   eq(await page.evaluate(() => [DB.documentsCirculation === undefined, DB.delaiNotificationEde === undefined]), [true, true], nom + ' : désactivé, rien d\'écrit');
-  if (pc) { await page.evaluate(() => render('import-nouveaux-animaux')); eq(await page.evaluate(() => !!document.getElementById('import-na-nature')), false, nom + ' : désactivé, import sans question'); }
+  if (pc) { await page.evaluate(() => render('import-nouveaux-animaux')); eq(await page.evaluate(() => !document.getElementById('import-na-nature').classList.contains('hidden')), false, nom + ' : désactivé, import sans question'); }
   // création à la main, désactivé : identique à avant (pas d'origine, entrée « Création (ajout manuel) »)
   await page.evaluate(() => render('add-belier'));
   eq(await page.evaluate(() => !!document.getElementById('cr-origine-bloc')), false, nom + ' : désactivé, création de bélier sans origine');

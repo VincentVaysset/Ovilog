@@ -67,7 +67,7 @@ const n = await p.evaluate(() => {
 });
 check(n && !n.dateEntree && n.mvt.dateInconnue === true && n.mvt.date === '2026-11-18', 'création sans date : dateEntree vide, entrée datée du jour de saisie et marquée : ' + JSON.stringify(n));
 const reg = await p.evaluate(() => {
-  const rows = registreMouvementsRows().filter(r => r.type !== 'Naissance');
+  const rows = registreMouvementsRows().filter(r => r.typeBrut === 'Entrée');   // l'entrée elle-même (« Naissance » pour une bête à notre indicatif, origine inconnue)
   const mine = rows.find(r => r.eid === '250000045600999'), old = rows.find(r => r.eid === DB.brebis[0].eid), achat = rows.find(r => r.eid === DB.brebis[11].eid);
   return [dateMouvementRegistreTexte(mine), dateMouvementRegistreTexte(old), dateMouvementRegistreTexte(achat)];
 });

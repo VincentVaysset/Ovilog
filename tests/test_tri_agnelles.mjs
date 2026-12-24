@@ -59,16 +59,16 @@ check(/1 triées sur 4 femelles nées actives/.test(await $t('#ta-compteur')), '
 const tuilesPc = await page.evaluate(() => [...document.querySelectorAll('.tri-pc-tuiles .tuile-pc')].map(t => [t.className.replace(/brd-kpi|tuile-pc/g, '').trim(), t.innerText.replace(/\s+/g, ' ').trim()]));
 check(JSON.stringify(tuilesPc) === JSON.stringify([['ambre', 'À trier 2'], ['vert', 'Gardées 2 dont 1 achetée'], ['neutre', 'Écartées 1']]), 'tuiles PC : ' + JSON.stringify(tuilesPc));
 const th1 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-atrier th')].map(x => x.textContent).join('|'));
-check(th1 === '|Agnelle|Née le|Portée|Repro|Mère|Classe mère|Lact. mère|ISOL père|Proposition|Action', 'colonnes À trier (pré-tri) : ' + th1);
+check(th1 === '|Agnelle|Née le|Portée|Repro|Mère|Père|Classe mère|Lact. mère|ISOL père|Proposition|Action', 'colonnes À trier (pré-tri) : ' + th1);
 const r1 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-atrier tr[data-eid]')].map(r => [...r.children].slice(1, -1).map(c => c.textContent.replace(/\s+/g, ' ').trim()).join('|')));
-check(r1[0] === '60001|14\/01\/2026|Triple|IA|n°80133|1|452,0 L|—|—' && r1[1] === '60004|19\/01\/2026|Simple|MN|n°90059|—|—|—|—', 'lignes À trier (portée, mère, origine = code de la mise bas de la mère, classe et lactation de la mère, « — » sans donnée) : ' + JSON.stringify(r1));
+check(r1[0] === '60001|14\/01\/2026|Triple|IA|n°80133|—|1|452,0 L|—|—' && r1[1] === '60004|19\/01\/2026|Simple|MN|n°90059|—|—|—|—|—', 'lignes À trier (portée, mère, origine = code de la mise bas de la mère, classe et lactation de la mère, « — » sans donnée) : ' + JSON.stringify(r1));
 check(await page.evaluate(() => document.querySelectorAll('#pc-tri-agnelles .pc-t td')[0].getBoundingClientRect().height) >= 47, 'lignes du tableau de 48 px');
 check(/Incohérences à trancher/.test(await $t('#ta-incoherences')) && /n°60007/.test(await $t('#ta-incoherences')) && await page.evaluate(() => document.getElementById('ta-incoherences').classList.contains('alerte')), 'incohérence affichée en ambre, non corrigée');
 // onglets : Gardées (Reconsidérer sauf achetée) et Écartées
 await page.click('.tri-onglet[data-onglet="gardees"]');
 check(await page.evaluate(() => !document.querySelector('.ta-reconsiderer[data-eid="' + E(5, 42) + '"]') && !!document.querySelector('.ta-reconsiderer[data-eid="' + E(6, 2) + '"]') && !!document.getElementById('ta-ajout')), 'Gardées : Reconsidérer pour une née, pas pour une achetée ; « Ajouter une agnelle » conservé');
-const g2 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-gardees tr[data-eid]')].map(r => [...r.children].filter((c, i) => i !== 6).map(c => c.textContent.replace(/\s+/g, ' ').trim()).join('|')));
-check(g2[0] === '60002|14\/01\/2026|Triple|n°80133|IA|Gardée|1|452,0 L|—' && g2[1] === '50042|—|—|—|—|Achetéeentrée le 10\/09\/2026|—|—|—', 'Gardées (née : portée, mère, origine ; achetée : « — » et date d\'entrée) : ' + JSON.stringify(g2));
+const g2 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-gardees tr[data-eid]')].map(r => [...r.children].filter((c, i) => i !== 7).map(c => c.textContent.replace(/\s+/g, ' ').trim()).join('|')));
+check(g2[0] === '60002|14\/01\/2026|Triple|n°80133|—|IA|Gardée|1|452,0 L|—' && g2[1] === '50042|—|—|—|—|—|Achetéeentrée le 10\/09\/2026|—|—|—', 'Gardées (née : portée, mère, origine ; achetée : « — » et date d\'entrée) : ' + JSON.stringify(g2));
 await page.click('.tri-onglet[data-onglet="ecartees"]');
 check(await page.evaluate(() => !!document.querySelector('.ta-reconsiderer[data-eid="' + E(6, 5) + '"]')), 'Écartées : Reconsidérer');
 await page.click('.tri-onglet[data-onglet="aTrier"]');
@@ -147,14 +147,14 @@ check(/n°60001/.test(c1) && /À trier/.test(c1) && /Née le 14\/01\/2026 · Tri
 // toucher une carte : sélection + carte Généalogie (mère, classe, lactation N-1), rien de validé
 await mob.click('#tri-carte-' + await mob.evaluate(() => cleanEid(E(6, 1))) + ' .carte-liste-l1');
 const gen = await $m('#tri-genealogie');
-check(/Généalogie/.test(gen) && /Mère n°80133 · 8 ans/.test(gen) && /Voir la fiche/.test(gen) && /Classe 1 · Lactation 2026 452,0 L/.test(gen) && !/Rang de lactation/.test(gen), 'toucher une carte : Généalogie avec classe et lactation N-1, pas de rang sans cahier SIEOL : ' + gen);
+check(/Généalogie/.test(gen) && /Mère : FR 000121 80133 · 8 ans/.test(gen) && /Voir la fiche/.test(gen) && /Classe 1 · Lactation 2026 452,0 L/.test(gen) && !/Rang de lactation/.test(gen), 'toucher une carte : Généalogie avec classe et lactation N-1, pas de rang sans cahier SIEOL : ' + gen);
 check(await mob.evaluate(() => JSON.stringify(DB) === window.__avant && window.__saves === 0), 'la sélection par toucher ne valide rien');
 await mob.click('#tri-carte-' + await mob.evaluate(() => cleanEid(E(6, 4))) + ' .carte-liste-l1');
 check(/Classe - · Lactation 2026 -/.test(await $m('#tri-genealogie')) && await mob.evaluate(() => document.querySelectorAll('.carte-liste.sel').length) === 1, 'une seule sélection à la fois ; « - » sans donnée');
 // bip / n° tapé : l'agnelle trouvée est SÉLECTIONNÉE (cadre vert, « Trouvée »), jamais validée
 await ouvrirM();
 await scanner(await mob.evaluate(() => E(6, 4)));
-check(await mob.evaluate(() => document.querySelectorAll('.carte-liste').length) === 1 && await mob.evaluate(() => document.querySelector('.carte-liste').classList.contains('sel')) && /n°60004/.test(await $m('.carte-liste')) && /Trouvée/.test(await $m('.carte-liste')) && /Mère n°90059/.test(await $m('#tri-genealogie')), 'le scan sélectionne n°60004 : cadre vert, « Trouvée », Généalogie');
+check(await mob.evaluate(() => document.querySelectorAll('.carte-liste').length) === 1 && await mob.evaluate(() => document.querySelector('.carte-liste').classList.contains('sel')) && /n°60004/.test(await $m('.carte-liste')) && /Trouvée/.test(await $m('.carte-liste')) && /Mère : FR 000121 90059/.test(await $m('#tri-genealogie')), 'le scan sélectionne n°60004 : cadre vert, « Trouvée », Généalogie');
 check(await mob.evaluate(() => JSON.stringify(DB) === window.__avant && window.__saves === 0) && /1 triées sur 4/.test(await $m('#ta-compteur')), 'rien n\'est validé par le scan, compteur inchangé');
 await mob.click('#btn-fermer-scan'); check(await mob.evaluate(() => document.querySelectorAll('.carte-liste').length) === 2, 'Voir toute la liste');
 await scanner(await mob.evaluate(() => E(6, 4)));

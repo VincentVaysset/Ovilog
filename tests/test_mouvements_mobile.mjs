@@ -223,7 +223,7 @@ const nv = await mob.evaluate(() => ({ titre: pageTitle.textContent, cats: [...d
   types: [...document.querySelectorAll('#mn-types .mn-chip')].map(b => b.textContent), date: document.getElementById('mn-date').value, acheteur: !!document.getElementById('mn-acheteur'), cause: !!document.getElementById('mn-cause'),
   valider: document.getElementById('mn-valider').textContent, annuler: document.getElementById('mn-annuler').textContent, compte: document.getElementById('mn-compte').textContent, bip: document.getElementById('mn-bip').checked,
   barre: (() => { const b = document.querySelector('.mn-barre'); return getComputedStyle(b).position; })() }));
-eq(nv.cats, ['Brebis · 7', 'Béliers · 2', 'Agneaux · 2', 'Agnelles · 2'], 'chips catégorie avec l\'effectif ACTIF'); eq(nv.types, ['Mort', 'Vente', 'Vente repro', 'Perte', 'Autoconsommation'], 'chips type (brebis)');
+eq(nv.cats, ['Brebis · 7', 'Béliers · 2', 'Agneaux · 2', 'Agnelles · 2'], 'chips catégorie avec l\'effectif ACTIF'); eq(nv.types, ['Mort', 'Vente', 'Vente reproduction', 'Perte', 'Autoconsommation'], 'chips type (brebis)');
 check(nv.titre === 'Nouveau mouvement' && nv.date === '2026-10-03' && !nv.acheteur && !nv.cause && nv.valider === 'Valider 0 mouvement' && nv.annuler === 'Annuler' && !nv.bip && nv.compte === '0 sélectionnée' && nv.barre === 'sticky', 'état initial (date du jour, aucun champ avant le type, barre fixe) : ' + JSON.stringify(nv));
 const pcEffectifs = await pc.evaluate(() => { mvPcEtat = null; render('inventaire'); return [...document.querySelectorAll('#mv-categories button')].map(b => b.textContent.replace(/\s+/g, ' ')); });
 eq(pcEffectifs, ['Brebis · 7', 'Béliers · 2', 'Agnelles · 2', 'Agneaux · 2'], 'mêmes effectifs actifs que la page PC');
@@ -232,7 +232,7 @@ const champs = async () => mob.evaluate(() => ({ ach: !!document.getElementById(
 for (const [t, attendu] of [['Vente', { ach: true, cau: false }], ['Vente reproduction', { ach: true, cau: false }], ['Mort', { ach: false, cau: true }], ['Perte', { ach: false, cau: true }], ['Autoconsommation', { ach: false, cau: false }]]) {
   await mob.click('#mn-types [data-val="' + t + '"]'); eq(await champs(), attendu, 'champs pour ' + t);
 }
-await mob.click('#mn-categories [data-cat="beliers"]'); eq(await mob.evaluate(() => [...document.querySelectorAll('#mn-types .mn-chip')].map(b => b.textContent)), ['Mort', 'Vente', 'Vente repro', 'Perte', 'Autoconsommation'], 'béliers : « Mort »');
+await mob.click('#mn-categories [data-cat="beliers"]'); eq(await mob.evaluate(() => [...document.querySelectorAll('#mn-types .mn-chip')].map(b => b.textContent)), ['Mort', 'Vente', 'Vente reproduction', 'Perte', 'Autoconsommation'], 'béliers : « Mort »');
 await mob.click('#mn-categories [data-cat="agneaux"]'); eq(await mob.evaluate(() => [...document.querySelectorAll('#mn-types .mn-chip')].map(b => b.textContent)), ['Vente', 'Mort'], 'agneaux : Vente (libellé du registre) / Mort');
 await mob.click('#mn-types [data-val="Vente"]'); eq(await champs(), { ach: true, cau: false }, 'agneaux : vente (« Vente ») = acheteur');
 await mob.click('#mn-categories [data-cat="brebis"]');

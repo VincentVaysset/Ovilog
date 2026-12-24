@@ -52,10 +52,10 @@ const cats = await page.evaluate(() => [...document.querySelectorAll('#mv-catego
 check(cats === 'Brebis · 7 | Béliers · 2 | Agnelles · 1 | Agneaux · 2', 'sélecteur de catégorie avec l\'effectif ACTIF : ' + cats);
 check(!/[Bb]ip/.test(await $t('#pc-mouvements')), 'aucun « Bip en série » sur PC');
 check(await page.evaluate(() => !document.querySelector('.sp-mode-btn') && !document.querySelector('[data-mode="bip"]')), 'aucun sélecteur de mode (clic / bip)');
-check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Mort,Vente,Vente · reproduction,Perte,Autoconsommation', 'types des brebis : libellés du registre, « Mort » sans distinction de sexe');
+check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Mort,Vente,Vente reproduction,Perte,Autoconsommation', 'types des brebis : libellés du registre, « Mort » sans distinction de sexe');
 check(await page.evaluate(() => document.getElementById('mv-date').value) === '2026-10-03', 'date : aujourd\'hui par défaut');
 await page.click('.mv-cat[data-cat="beliers"]');
-check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Mort,Vente,Vente · reproduction,Perte,Autoconsommation', 'béliers : mêmes libellés que les brebis');
+check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Mort,Vente,Vente reproduction,Perte,Autoconsommation', 'béliers : mêmes libellés que les brebis');
 await page.click('.mv-cat[data-cat="agneaux"]');
 check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Vente,Mort', 'agneaux : « Vente » (libellé du registre) et « Mort »');
 console.log('OK 1 structure : catégories avec effectif actif, aucun bip en série, types par catégorie inchangés (agneaux : Vendu / Mort), date du jour.');

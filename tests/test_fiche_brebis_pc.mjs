@@ -286,7 +286,7 @@ await fiche(pc, 'fACH');
 eq(await tuiles(pc), [['mises bas', '0'], ['prolificité moyenne', '—'], ['lactation N-1', '—'], ['moyenne des lactations (SIEOL)', '—'], ['réussite IA / éponge', '—']], 'fACH : tuiles vides');
 check(/Naissance en 2024 Entrée inconnue/.test(await texte(pc, '#fbp-identite')) && /Mère et père non renseignés/.test(await texte(pc, '#carte-genealogie')) && /Aucune note/.test(await texte(pc, '#fbp-notes')), 'fACH : achetée, entrée inconnue, généalogie et notes vides');
 await fiche(pc, 'fIA');
-check(/Naissance 20\/11\/2022, sur l'exploitation/.test(await texte(pc, '#fbp-identite')) && /Mère 5001/i.test(await texte(pc, '#carte-genealogie')), 'fIA : née sur l\'exploitation (mise bas de sa mère), mère');
+check(/Naissance 20\/11\/2022, sur l'exploitation/.test(await texte(pc, '#fbp-identite')) && /Mère : FR 000456 51001 · n° de travail 5001/.test(await texte(pc, '#carte-genealogie')), 'fIA : née sur l\'exploitation (mise bas de sa mère), mère');
 await fiche(pc, 'fIA', 'mouv');
 eq((await lignes(pc, '#fbp-mouvements')).map(r => r.slice(0, 3)), [['01/09/2023', "Passage d'agnelle à brebis", '—'], ['20/11/2022', 'Naissance', '—']], 'fIA : agnelle devenue brebis, mouvements de sa fiche');
 console.log('OK 9 cas : avortée, pseudogestation, vide définitive, adoptions, achetée, agnelle devenue brebis');

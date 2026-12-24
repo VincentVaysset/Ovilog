@@ -16,7 +16,7 @@ Deux onglets : « Lots » et « Tri des agnelles ».
 
 ## Tri des agnelles
 
-- Onglets « À trier », « Gardées », « Écartées ». Colonnes triables : classe de la mère, lactation N-1, ISOL du père…
+- Onglets « À trier », « Gardées », « Écartées ». Colonnes triables : mère, père, classe de la mère, lactation N-1, ISOL du père…
 - « Garder » / « Écarter » sur chaque ligne, bandeau avec « Annuler ».
 - Pré-tri : filtrez avec l'entonnoir, puis « Ajouter ces … à : » « Proposées à garder » ou « Proposées à écarter ». La
   confirmation se fait en bergerie, sur le téléphone.

@@ -1,7 +1,7 @@
 /* Sevrage des agnelles et brebis attendues à la traite (chantier du 20/12). Jeu synthétique (indicatif 000456), saveData gardé (stockage réel).
    1. Règles : D1 (agneau unique donné en adoption : la mère biologique devient attendue), D2 (UNE date de fin d'allaitement, la plus tardive :
       vendu, mort-né, agnelle sevrée, ancienne gardée, gardée puis sortie, adoption), D3/D9/D10 (gardée puis sortie : rien d'écrit sur l'agneau,
-      devenir « Renouvelée · … » lu au registre, comptée « gardée » partout, mêmes chiffres quel que soit le chemin de sortie : vente depuis le tri,
+      devenir « Gardée (renouvellement) · … » lu au registre, comptée « gardée » partout, mêmes chiffres quel que soit le chemin de sortie : vente depuis le tri,
       vente ou mort par la fiche, mouvement collectif ; Déclaration annuelle et Registre PAC identiques avant / après le changement de comptage),
       D4 (pas de mise à la traite sans mise bas), D5 (« Annuler » remet « Pas traite » et son motif), D7 (mise à la traite en masse : chaque brebis à
       sa date), aSevrer posé au « Garder » seul bloque la mère ; adoption d'une gardée : la mère adoptive attend, la biologique est libre ; gardée pas
@@ -143,8 +143,8 @@ const tape = async (p, sel, v) => { await p.fill(sel, v); await p.press(sel, 'En
       registre: ['111', '112', '113', '114', '141', '142', '143', '144'].map(n => (DB.registre.agnelles['250000004561' + n] || { mouvements: [] }).mouvements.filter(m => m.type !== 'Naissance' && m.type !== 'Entrée').length), libPerte: libelleTypeMouvement({ type: TYPE_MVT.PERTE }), libAuto: libelleTypeMouvement({ type: TYPE_MVT.AUTOCONSO }) };
   });
   eq([r2.sitAvant, r2.sitApres, r2.fa], [['allaitante', 'allaitante'], ['attendue', 'attendue'], ['2027-03-02', '2027-03-06']], 'gardées pas sevrées puis sorties (huit chemins) : les deux mères sont libérées, date de la dernière sortie');
-  eq(r2.devenir, ['Renouvelée · Vendu le 01/03/2027', 'Renouvelée · Vendu le 01/03/2027', 'Renouvelée · Mort le 02/03/2027', 'Renouvelée · Mort le 02/03/2027',
-    'Renouvelée · Vendu le 03/03/2027', 'Renouvelée · Vendu le 04/03/2027', 'Renouvelée · ' + r2.libPerte + ' le 05/03/2027', 'Renouvelée · ' + r2.libAuto + ' le 06/03/2027'], 'devenir : même libellé quel que soit le chemin, lu au registre (D3, D9)');
+  eq(r2.devenir, ['Gardée (renouvellement) · Vendu le 01/03/2027', 'Gardée (renouvellement) · Vendu le 01/03/2027', 'Gardée (renouvellement) · Mort le 02/03/2027', 'Gardée (renouvellement) · Mort le 02/03/2027',
+    'Gardée (renouvellement) · Vendu le 03/03/2027', 'Gardée (renouvellement) · Vendu (reproduction) le 04/03/2027', 'Gardée (renouvellement) · Perdu le 05/03/2027', 'Gardée (renouvellement) · Autoconsommé le 06/03/2027'], 'devenir : même libellé quel que soit le chemin, lu au registre (D3, D9)');
  eq(r2.mvtAgneau, [1, 1, 1, 1, 1, 1, 1, 1], 'rien d\'écrit sur l\'agneau (aucun mouvement ajouté)');
  eq(r2.registre, [1, 1, 1, 1, 1, 1, 1, 1], 'une sortie par agnelle au registre des agnelles (aucune comptée deux fois)');
   eq([r2.avant.acc.gardees, r2.apres.acc.gardees, r2.apres.acc.vendus - r2.avant.acc.vendus, r2.apres.acc.morts - r2.avant.acc.morts], [8, 8, 0, 0], 'Accueil : les huit comptées « gardées » avant et après, jamais vendues ni mortes (D10)');

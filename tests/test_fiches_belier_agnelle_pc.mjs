@@ -76,7 +76,7 @@ eq(await tuiles(pc), [['âge', '5 ans'], ['entrée', 'le 15/04/2023'], ['soins s
 const sd = await pc.evaluate(() => { const r = sousDelaiParAnimal('beliers').find(x => x.id === 'rA'); return r ? formatDateFr(addDaysToDateStr(r.fin || r.finDelai || r.finMax, 1)) : null; });
 check(sd === '29/12/2026', 'rA : reprise viande = fin de Sous délai d\'attente (Béliers) + 1 : ' + sd);
 eq(await texte(pc, '#fbp-identite .fbp-kv'), 'N° de travail B12 N° d\'ordre n°15001 N° officiel FR 000456 15001 N° électronique (puce) 250 0 000456 15001 Naissance en 2021 Entrée le 15/04/2023, achat Provenance Élevage D', 'rA : identité (une seule ligne N° de travail)');
-check(/Père : Bélier X Mère : Brebis Y/.test(await texte(pc, '#carte-genealogie')) && /Acheté/.test(await texte(pc, '.fbp-pastilles')), 'rA : généalogie déclarative, pastille « Acheté »');
+check(/Mère : Brebis Y Père : Bélier X/.test(await texte(pc, '#carte-genealogie')) && /Acheté/.test(await texte(pc, '.fbp-pastilles')), 'rA : généalogie déclarative, pastille « Acheté »');
 // égalité avec la fiche mobile : soins, mouvements, notes, n° de travail
 for (const id of ['rA', 'rB', 'rC', 'rD']) {
   const m = {};

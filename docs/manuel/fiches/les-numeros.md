@@ -38,7 +38,7 @@ Couleur : vert
 Couleur : ambre
 - « FR » est facultatif, les espaces aussi : FR 000456 71024 et 00045671024 trouvent la même bête.
 - Le n° de travail se compare tel quel, zéros compris : "0117" et "117" sont deux brebis différentes.
-- Un n° d'ordre partagé par plusieurs bêtes : Ovilog propose la liste.
+- Un n° d'ordre partagé par plusieurs bêtes : Ovilog propose la liste, avec le n° officiel de chacune.
 - 4 chiffres ou moins qui ne valent exactement aucun n° : liste de choix, jamais un choix d'office.
 
 ## À retenir

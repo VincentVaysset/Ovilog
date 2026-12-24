@@ -101,7 +101,7 @@ console.log('OK 1b courbe (12,38,71,84,63,41,26,15,9,4 ; pic S4 en vert plein), 
 // ---- mouvements
 const mvB = await ligneTable(page, 3, 'Entrées');
 check(mvB && mvB.join('|') === '0|75|0|75', 'mouvements brebis : entrées adultes 0, antenaises 75 (les 75 présentes ont été renouvelées le 01/10/2025), agnelles 0 : ' + mvB);
-const renouvB = await ligneTable(page, 3, 'Renouvelées');
+const renouvB = await ligneTable(page, 3, 'Renouvellement');
 check(renouvB && renouvB.join('|') === '0|75|0|75', 'dont renouvelées : ' + renouvB);
 const mvA = await page.evaluate(() => [...document.querySelectorAll('.brd-t')[4].querySelectorAll('tr')].map(r => [...r.cells].map(c => c.textContent.replace(/\s+/g, ' ').trim())));
 const nes = mvA.find(r => r[0] === 'Nés vivants');
