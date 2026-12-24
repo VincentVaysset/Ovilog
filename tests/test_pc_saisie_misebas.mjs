@@ -26,7 +26,7 @@ await page.evaluate(() => {
   window.E = eid;
   DB.campagneDebut = 2026; DB.campagneDateDemarrage = '2026-10-01'; DB.campagneInitialisee = true;
   const b = [];
-  for (let i = 1; i <= 6; i++) b.push(fiche(eid(3, 100 + i)));                                   // 6 brebis à régulariser (3 ans)
+  for (let i = 1; i <= 6; i++) b.push(fiche(eid(3, 100 + i)));                                   // 6 brebis à régulariser (4 ans)
   b.push(fiche(eid(3, 200), { agnelages: [{ date: '2026-11-10', campagne: 2026, lambs: [{ sexe: 'Mâle' }] }] }));
   b.push(fiche(eid(3, 201), { agnelages: [{ date: '2099-12-31', campagne: 2026, lambs: [{ sexe: 'Femelle' }, { sexe: 'Mort-né' }] }] }));   // date future
   b.push(fiche(eid(3, 300), { videesDefinitives: [{ date: '2026-12-05', campagne: 2026 }] }));      // vide définitive
@@ -68,7 +68,7 @@ console.log('OK 1 indicateurs : 2 mises bas, 3 agneaux (prolificité 1,50), rest
 await saisir('00101');
 await page.waitForSelector('#f-date-rapide');
 const bar = await page.evaluate(() => document.getElementById('pc-brebis-trouvee').textContent.replace(/\s+/g, ' '));
-check(/n°00101/.test(bar) && /3 an\(s\)/.test(bar), 'brebis trouvée par son n° : ' + bar);
+check(/n°00101/.test(bar) && /4 an\(s\)/.test(bar), 'brebis trouvée par son n° : ' + bar);
 check(await page.evaluate(() => !document.getElementById('mb-blocage') && document.querySelectorAll('#mb-alertes .mb-msg').length === 0), 'contrôles discrets : aucun message tant qu\'aucune règle ne se déclenche');
 check(await page.evaluate(() => window.__saves) === 0, 'rien n\'est enregistré tant qu\'on ne valide pas');
 const entetes = await page.evaluate(() => [...document.querySelectorAll('#mb-table-agneaux th')].map(t => t.textContent.trim()));

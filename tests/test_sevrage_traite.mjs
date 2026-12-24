@@ -195,7 +195,7 @@ for (const bureau of [false, true]) {
   DB0: {
     const lignes = [
       ['61061', / 61061 Sevrée$/, 'ok'], ['61061', /Déjà sevrée le 19\/03\/2027/, 'neutre'], ['61011', /date de sevrage ajoutée/, 'ok'],
-      ['61041', /Était écartée : gardée et sevrée/, 'alerte'], ['61111', /Vendu le 05\/03\/2027 : pas sevrée/, 'bloc'], ['91001', /Achetée : pas de mère ici/, 'neutre'],
+      ['61041', /Était écartée : gardée et sevrée/, 'alerte'], ['61111', /Vendu le 05\/03\/2027 : pas sevrée/, 'bloc'], ['91001', /Acheté : pas de mère ici/, 'neutre'],
       ['61021', /C'est un mâle/, 'neutre'], ['12345', /Aucune agnelle de ce n°/, 'neutre']];
     for (const [v, re, ton] of lignes) {
       await tape(p, '#scan-sevrage', v);

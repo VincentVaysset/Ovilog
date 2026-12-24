@@ -2,7 +2,8 @@
    bélier : Ident., Sanitaire, Mouv., Notes ; agnelle : Ident., Généalogie, Sanitaire, Mouv., Notes), en suivi CLS et CLO, est comparé octet pour
    octet à tests/ref/fiches_belier_agnelle_mobile.json.gz (JSON compressé), pris AVANT la refonte PC de ces fiches (seule la fiche PC change).
    Horloge figée. Référence régénérée volontairement le 17/12/2026 : seul le commentaire d'un soin (onglet Sanitaire) passe en encadré jaune.
-   Le 24/12/2026 : naissance en date ou « campagne 2021 » au lieu de l'année seule, plus de « MN » par défaut sur une agnelle hors lot.
+   Le 24/12/2026 : naissance en date ou « campagne 2021 » au lieu de l'année seule, plus de « MN » par défaut sur une agnelle hors lot, âge = campagne en cours moins campagne
+   de naissance, origine « Acheté » invariable.
    Régénérer volontairement : OVILOG_MAJ_REF=1 node test_fiches_belier_agnelle_mobile_ref.mjs */
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, existsSync } from 'fs';

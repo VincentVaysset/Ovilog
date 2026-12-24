@@ -4,6 +4,7 @@
    tests/ref/fiche_brebis_mobile.json.gz (JSON compressé), pris AVANT la refonte PC de la fiche (seule la fiche PC change). Horloge figée.
    Référence régénérée volontairement lors du chantier « Vendu / Mort » : seule la ligne « Statut actuel » de la brebis sortie change (« vendue » → « Vendu »).
    Référence régénérée volontairement le 17/12/2026 : seul le commentaire d'un soin (onglet Sanitaire) passe en encadré jaune.
+   Le 24/12/2026 : naissance en date ou « campagne 2021 », n° d'un parent relié en lien, âge = campagne en cours moins campagne de naissance.
    Régénérer volontairement : OVILOG_MAJ_REF=1 node test_fiche_brebis_mobile_ref.mjs */
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, existsSync } from 'fs';

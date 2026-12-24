@@ -27,7 +27,7 @@ Onglets : « Exploitation », « Campagne », « Règles d'élevage », « Liste
 - Chaque carte : « Télécharger le modèle » et « Mode d'emploi » (une feuille PDF).
 - Rien n'est écrit avant la confirmation. Une brebis non reconnue s'associe à la main ; Ovilog s'en souvient à l'import suivant.
 - Un n° officiel dans le fichier désigne une seule bête. Un n° court porté par plusieurs : vous choisissez, avec les n° officiels.
-- « Nouveaux animaux » : la colonne Origine dit "née" ou "achetée" et décide du motif. Si elle est vide, Ovilog demande
+- « Nouveaux animaux » : la colonne Origine dit "née" ou "achetée" (ou "acheté") et décide du motif. Si elle est vide, Ovilog demande
   « Inventaire de départ » ou « Achat ». Un message ambre signale ce qui se contredit (animal né chez vous avec un autre indicatif,
   achat avec le vôtre, réponse contraire au fichier) ; rien n'est corrigé seul.
 - Père et mère : mettez leur n° officiel. Un n° court ne relie personne tout seul : choisissez le bon parent dans l'aperçu.

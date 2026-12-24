@@ -38,14 +38,14 @@ for (const mobile of [true, false]) {
   //    ARRIVÉ pendant la campagne (agneau né, agnelle née, bélier acheté cet automne) ; déjà là avant (brebis de 2017) = dix ans plus tôt
   const E = n => '2500000456' + n;
   eq(await p.evaluate(es => es.map(e => [anneeNaissance(e), age(e)]), [E('71001'), E('71003'), E('79001'), E('79002'), E('79999'), E('61001'), E('81001'), E('01001')]),
-    [[2027, 0], [2027, 0], [2017, 9], [2027, 0], [2017, 9], [2026, 0], [2018, 8], [2020, 6]], T + ' : agneau, agnelle de l\'automne, brebis de 2017, bélier acheté cet automne, inconnu, autres chiffres');
+    [[2027, 0], [2027, 0], [2017, 10], [2027, 0], [2017, 10], [2026, 1], [2018, 9], [2020, 7]], T + ' : agneau, agnelle de l\'automne, brebis de 2017, bélier acheté cet automne, inconnu, autres chiffres');
   eq(await p.evaluate(e => { const c = DB.campagneDebut; DB.campagneDebut = null; const r = anneeNaissance(e); DB.campagneDebut = c; return r; }, E('71001')), 2017, T + ' : sans campagne réglée : règle d\'avant');
   // 2. âge des agneaux : jours avant 2 mois, puis mois
   eq(await p.evaluate(() => [texteAgeAgneau('2026-11-08'), texteAgeAgneau('2026-09-22'), texteAgeAgneau('2026-09-21'), texteAgeAgneau('2026-09-01'), texteAgeAgneau('2025-11-20'), texteAgeAgneau('2026-12-01'), texteAgeAgneau('')]),
     ['12 j', '59 j', '2 mois', '2 mois', '12 mois', null, null], T + ' : jours avant 2 mois, puis mois');
   // 3. Carnet sanitaire : agneaux en jours / mois, agnelle de l'année à 0 an, jamais 9 ans
   const lib = await p.evaluate(() => Object.fromEntries(animauxEligiblesCarnet().map(a => [a.court || a.numero, texteAgeListe(a)])));
-  eq([lib['71001'], lib['61002'], lib['71003'], lib['79001'], lib['79002']], ['12 j', '2 mois', '0 an', '9 ans', '0 an'], T + ' : Carnet : agneaux d\'après leur mise bas, agnelle et bélier de l\'automne 0 an, brebis de 2017 9 ans');
+  eq([lib['71001'], lib['61002'], lib['71003'], lib['79001'], lib['79002']], ['12 j', '2 mois', '0 an', '10 ans', '0 an'], T + ' : Carnet : agneaux d\'après leur mise bas, agnelle et bélier de l\'automne 0 an, brebis de 2017 10 ans');
   check(Object.entries(lib).some(([k, v]) => /sans n°/.test(k) && v === '12 j'), T + ' : agneau sans n° : âge d\'après sa mise bas : ' + JSON.stringify(lib));
   await p.evaluate(() => { carnetSanitaireEtat = null; carnetOnglet = 'nouveau'; render('sanitaire'); });
   await p.selectOption('#cs-produit', 'Produit A'); await p.fill('#cs-dose', '2'); await p.selectOption('#cs-voie', { index: 1 });

@@ -68,7 +68,7 @@ check(/Incohérences à trancher/.test(await $t('#ta-incoherences')) && /n°6000
 await page.click('.tri-onglet[data-onglet="gardees"]');
 check(await page.evaluate(() => !document.querySelector('.ta-reconsiderer[data-eid="' + E(5, 42) + '"]') && !!document.querySelector('.ta-reconsiderer[data-eid="' + E(6, 2) + '"]') && !!document.getElementById('ta-ajout')), 'Gardées : Reconsidérer pour une née, pas pour une achetée ; « Ajouter une agnelle » conservé');
 const g2 = await page.evaluate(() => [...document.querySelectorAll('#ta-table-gardees tr[data-eid]')].map(r => [...r.children].filter((c, i) => i !== 7).map(c => c.textContent.replace(/\s+/g, ' ').trim()).join('|')));
-check(g2[0] === '60002|14\/01\/2026|Triple|n°80133|—|IA|Gardée|1|452,0 L|—' && g2[1] === '50042|—|—|—|—|—|Achetéeentrée le 10\/09\/2026|—|—|—', 'Gardées (née : portée, mère, origine ; achetée : « — » et date d\'entrée) : ' + JSON.stringify(g2));
+check(g2[0] === '60002|14\/01\/2026|Triple|n°80133|—|IA|Gardée|1|452,0 L|—' && g2[1] === '50042|—|—|—|—|—|Achetéentrée le 10\/09\/2026|—|—|—', 'Gardées (née : portée, mère, origine ; achetée : « — » et date d\'entrée) : ' + JSON.stringify(g2));
 await page.click('.tri-onglet[data-onglet="ecartees"]');
 check(await page.evaluate(() => !!document.querySelector('.ta-reconsiderer[data-eid="' + E(6, 5) + '"]')), 'Écartées : Reconsidérer');
 await page.click('.tri-onglet[data-onglet="aTrier"]');
@@ -147,7 +147,7 @@ check(/n°60001/.test(c1) && /À trier/.test(c1) && /Née le 14\/01\/2026 · Tri
 // toucher une carte : sélection + carte Généalogie (mère, classe, lactation N-1), rien de validé
 await mob.click('#tri-carte-' + await mob.evaluate(() => cleanEid(E(6, 1))) + ' .carte-liste-l1');
 const gen = await $m('#tri-genealogie');
-check(/Généalogie/.test(gen) && /Mère : FR 000121 80133 · 8 ans/.test(gen) && /Voir la fiche/.test(gen) && /Classe 1 · Lactation 2026 452,0 L/.test(gen) && !/Rang de lactation/.test(gen), 'toucher une carte : Généalogie avec classe et lactation N-1, pas de rang sans cahier SIEOL : ' + gen);
+check(/Généalogie/.test(gen) && /Mère : FR 000121 80133/.test(gen) && !/\d ans?\b/.test(gen) && /Voir la fiche/.test(gen) && /Classe 1 · Lactation 2026 452,0 L/.test(gen) && !/Rang de lactation/.test(gen), 'toucher une carte : Généalogie avec classe et lactation N-1, pas de rang sans cahier SIEOL : ' + gen);
 check(await mob.evaluate(() => JSON.stringify(DB) === window.__avant && window.__saves === 0), 'la sélection par toucher ne valide rien');
 await mob.click('#tri-carte-' + await mob.evaluate(() => cleanEid(E(6, 4))) + ' .carte-liste-l1');
 check(/Classe - · Lactation 2026 -/.test(await $m('#tri-genealogie')) && await mob.evaluate(() => document.querySelectorAll('.carte-liste.sel').length) === 1, 'une seule sélection à la fois ; « - » sans donnée');
@@ -187,9 +187,9 @@ reponse = true;
 await ouvrirM('ecartees'); await mob.click('.btn-reconsiderer');
 check(await mob.evaluate(() => findLambByEid(E(6, 5)).triStatut) === undefined && /remise à trier/.test(await $m('#tri-toast')), 'Reconsidérer une écartée : remise à trier, bandeau');
 await mob.click('#tri-toast-annuler'); check(await mob.evaluate(() => findLambByEid(E(6, 5)).triStatut) === 'écartée', 'Annuler : l\'écartée l\'est de nouveau');
-// achetée : carte Achetée sans Reconsidérer, ouvre la fiche ; Ajouter une agnelle conservé
+// achetée : carte « Acheté » sans Reconsidérer, ouvre la fiche ; Ajouter une agnelle conservé
 await scanner(await mob.evaluate(() => E(5, 42)));
-check(/Achetée/.test(await $m('.carte-liste')) && /Entrée le 10\/09\/2026/.test(await $m('.carte-liste')) && await mob.evaluate(() => !document.querySelector('.carte-liste .btn-reconsiderer')), 'achetée scannée : carte « Achetée », pas de Reconsidérer');
+check(/Acheté(?!e)/.test(await $m('.carte-liste')) && /Entrée le 10\/09\/2026/.test(await $m('.carte-liste')) && await mob.evaluate(() => !document.querySelector('.carte-liste .btn-reconsiderer')), 'achetée scannée : carte « Achetée », pas de Reconsidérer');
 await ouvrirM('gardees');
 check(!!await mob.evaluate(() => document.getElementById('btn-add-agnelle')) && /Ajouter une agnelle/.test(await $m('#btn-add-agnelle')), '« Ajouter une agnelle » conservé sous la liste des gardées');
 await mob.click('#tri-carte-' + await mob.evaluate(() => cleanEid(E(5, 42))) + ' .carte-liste-l1');

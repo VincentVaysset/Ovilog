@@ -32,7 +32,7 @@ await page.evaluate(() => {
   window.jeu = (avecControle) => {
     DB.campagneDebut = 2026; DB.campagneDateDemarrage = '2026-10-01'; DB.campagneInitialisee = true;
     const b = [];
-    // 20 brebis à régulariser : 12 nées en 2019 (7 ans en 2026, EID chiffre 9 -> 2029-10 = 2019), etc. -> on varie les millésimes
+    // 20 brebis à régulariser : 12 nées en 2019 (8 ans en campagne 2027, EID chiffre 9 -> 2029-10 = 2019), etc. -> on varie les millésimes
     for (let i = 1; i <= 12; i++) b.push(fiche(eid(9, 100 + i)));   // chiffre 9 -> 2019
     for (let i = 1; i <= 6; i++) b.push(fiche(eid(3, 200 + i)));    // chiffre 3 -> 2023
     for (let i = 1; i <= 4; i++) b.push(fiche(eid(5, 300 + i)));    // chiffre 5 -> 2025
@@ -79,7 +79,7 @@ console.log('OK 1 indicateurs (28 présentes, 22 à régulariser, 3 allaitantes,
 
 // liste « à régulariser » : 8 lignes visibles, n° + âge + « Ouvrir la fiche », triée du plus vieux au plus jeune
 const liste = await page.evaluate(() => [...document.querySelectorAll('#pc-reg-liste .pc-li:not(.hidden)')].map(l => [...l.children].map(c => c.textContent.replace(/\s+/g, ' ').trim()).join(' ')));
-check(liste.length === 8 && /^n°00101 .*7 ans Ouvrir la fiche$/.test(liste[0]) && /n°00108/.test(liste[7]), 'liste : 8 premières lignes, n° et âge, plus vieilles d\'abord : ' + JSON.stringify(liste));
+check(liste.length === 8 && /^n°00101 .*8 ans Ouvrir la fiche$/.test(liste[0]) && /n°00108/.test(liste[7]), 'liste : 8 premières lignes, n° et âge, plus vieilles d\'abord : ' + JSON.stringify(liste));
 check((await page.evaluate(() => document.getElementById('pc-reg-plus').textContent)) === 'Voir les 14 autres', '« Voir les 14 autres »');
 await page.click('#pc-reg-plus');
 check(await page.evaluate(() => document.querySelectorAll('#pc-reg-liste .pc-li:not(.hidden)').length) === 22 && await page.evaluate(() => document.getElementById('pc-reg-plus').style.display === 'none'), 'toutes les 22 lignes après « Voir les autres »');
@@ -93,12 +93,12 @@ check(vis.join() === '00301,00302,00303,00304', 'recherche 003 : les 4 brebis 00
 await page.fill('#pc-reg-recherche', '99999');
 check(await page.evaluate(() => document.getElementById('pc-reg-aucune').style.display !== 'none' && document.querySelectorAll('#pc-reg-liste .pc-li:not(.hidden)').length === 0), 'recherche sans résultat : message');
 await page.fill('#pc-reg-recherche', '');
-// filtre par âge (7 ans = chiffre 9 -> 2019 ; en 2026 : 7 ans ; 2023 -> 3 ans ; 2025 -> 1 an)
-await page.selectOption('#pc-reg-age', '7');
+// filtre par âge (campagne 2027 : chiffre 9 = 2019 -> 8 ans ; 2023 -> 4 ans ; 2025 -> 2 ans)
+await page.selectOption('#pc-reg-age', '8');
 vis = await page.evaluate(() => [...document.querySelectorAll('#pc-reg-liste .pc-li:not(.hidden)')].length);
-check(vis === 12, 'filtre 7 ans : 12 brebis : ' + vis);
+check(vis === 12, 'filtre 8 ans : 12 brebis : ' + vis);
 const ageOpts = await page.evaluate(() => [...document.querySelectorAll('#pc-reg-age option')].map(o => o.textContent));
-check(ageOpts.join('|') === 'Tous les âges|7 ans|3 ans|1 an', 'filtre d\'âge : ' + ageOpts);
+check(ageOpts.join('|') === 'Tous les âges|8 ans|4 ans|2 ans', 'filtre d\'âge : ' + ageOpts);
 await page.selectOption('#pc-reg-age', '');
 console.log('OK 2 liste (8 lignes, n° + âge + Ouvrir la fiche), « Voir les 14 autres », recherche par n° saisi, filtre par âge, aucun résultat.');
 

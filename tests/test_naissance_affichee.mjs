@@ -1,5 +1,5 @@
 /* Affichage des fiches (24/12), PC et mobile, aucune donnée réécrite :
-   1. naissance : date connue = « née le 05/11/2026 », sinon « campagne 2027 » (chiffre de la boucle), jamais « née en 2027 » ; âge inchangé ;
+   1. naissance : date connue = « née le 05/11/2026 », sinon « campagne 2027 » (chiffre de la boucle), jamais « née en 2027 » ;
    2. agnelle hors lot : aucune pastille « MN » (valeur par défaut) ; en lot IA, sa pastille reste ; la règle commune (bilans) ne change pas ;
    3. parent : n° vert souligné seulement s'il ouvre une fiche, noir sans lien sinon ;
    4. tri PC, colonne État : de l'espace autour de la pastille et de la date. */
@@ -46,10 +46,10 @@ for (const pc of [true, false]) {
   if (pc) { check(/campagne 2027 · 0 an/.test(a) && /Naissance campagne 2027/.test(a), 'PC : agnelle achetée sans date : ' + a); check(/née le 05\/11\/2026 · 0 an/.test(n) && /Naissance 05\/11\/2026, sur l'exploitation/.test(n), 'PC : agnelle née ici : ' + n); }
   const b = await ouvrir('detail', 'b2', pc ? 'ensemble' : 'ident'), r = await ouvrir('belier-detail', 'r1', pc ? 'ensemble' : 'ident');
   jamais(b, 'brebis'); jamais(r, 'bélier');
-  check(pc ? /campagne 2024 · 2 ans/.test(b) : /2 an\(s\) \(campagne 2024\)/i.test(b), T + ' : brebis sans date : ' + b); check(pc ? /campagne 2024 · 2 ans/.test(r) : /2 an\(s\) \(campagne 2024\)/i.test(r), T + ' : bélier sans date : ' + r);
+  check(pc ? /campagne 2024 · 3 ans/.test(b) : /3 an\(s\) \(campagne 2024\)/i.test(b), T + ' : brebis sans date : ' + b); check(pc ? /campagne 2024 · 3 ans/.test(r) : /3 an\(s\) \(campagne 2024\)/i.test(r), T + ' : bélier sans date : ' + r);
   eq(await page.evaluate(() => [ficheAgnelleDonnees(DB.agnelles[0]), ficheAgnelleDonnees(DB.agnelles[1]), ficheBelierDonnees(DB.beliers[0]), ficheBrebisDonnees(DB.brebis[1])].map(d => d.identite.find(l => l[0] === 'Naissance')[1])),
     ['campagne 2027', '05/11/2026, sur l\'exploitation', 'campagne 2024', 'campagne 2024'], T + ' : mêmes textes dans les PDF des fiches');
-  eq(await page.evaluate(() => [age('250000078971001'), anneeNaissance('250000078971001'), age('250000045641041')]), [0, 2027, 2], T + ' : âge et calculs inchangés');
+  eq(await page.evaluate(() => [age('250000078971001'), anneeNaissance('250000078971001'), age('250000045641041')]), [0, 2027, 3], T + ' : âge en campagnes (test_age_campagne), millésime inchangé');
 
   // 2. MN par défaut
   const tag = () => page.evaluate(() => [...document.querySelectorAll('.compact-tag')].map(x => x.textContent));

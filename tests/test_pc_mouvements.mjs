@@ -78,7 +78,7 @@ console.log('OK 2 champs : acheteur (Vente, Vente reproduction), cause (Morte, P
 // ================================================================ 3. tableau : actifs seulement, tri âge décroissant puis n° croissant, filtre, tout cocher
 await ouvrir();
 const lignes = await page.evaluate(() => [...document.querySelectorAll('#mv-table tr.clic')].map(r => r.children[1].textContent.trim() + '/' + r.children[2].textContent.trim()));
-check(lignes[0] === '00005/9 ans' && lignes[1].endsWith('/8 ans') && lignes[2].endsWith('/8 ans') && lignes.slice(3, 6).join() === '00059/7 ans,00069/7 ans,00152/7 ans' && lignes[6] === '00033/6 ans', 'tri : 9 ans, puis 8 ans (n° croissant), 7 ans (59, 69, 152), 6 ans : ' + lignes.join());
+check(lignes[0] === '00005/10 ans' && lignes[1].endsWith('/9 ans') && lignes[2].endsWith('/9 ans') && lignes.slice(3, 6).join() === '00059/8 ans,00069/8 ans,00152/8 ans' && lignes[6] === '00033/7 ans', 'tri : 10 ans, puis 9 ans (n° croissant), 8 ans (59, 69, 152), 7 ans : ' + lignes.join());
 check(!lignes.some(l => l.startsWith('00077')), 'la brebis vendue n\'est pas proposée (animaux actifs seulement)');
 const entetes = await page.evaluate(() => [...document.querySelectorAll('#mv-table th')].map(x => x.textContent).join('|'));
 check(entetes === '|N°|Âge|Statut de reproduction|Dernier soin|Délai en cours', 'colonnes : ' + entetes);

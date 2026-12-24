@@ -22,3 +22,5 @@ Où : Mobile
 - « Supprimer cette brebis » n'existe que pour une brebis sans soin, sans sortie, sans repro et sans lait. Sinon : enregistrez une
   sortie (vente, mort).
 - Un élément de la fiche (soin, écho, note…) se supprime en un geste, puis un bandeau « Annuler » reste quelques secondes.
+- Âge : la campagne en cours moins la campagne de naissance. Toutes les brebis d'une même année prennent donc un an le même jour, au changement
+  de campagne.

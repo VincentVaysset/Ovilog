@@ -72,7 +72,7 @@ console.log('OK 1 tous les cas, tous les onglets (CLS, CLO), lecture seule');
 // ---------------------------------------------------------------- 2. mêmes valeurs que les règles et les autres écrans
 await jeu(pc); await jeu(mob);
 await belier(pc, 'rA');
-eq(await tuiles(pc), [['âge', '5 ans'], ['entrée', 'le 15/04/2023'], ['soins sur 12 mois', '2'], ['délai d\'attente viande', 'reprise le 29/12/2026']], 'rA : tuiles');
+eq(await tuiles(pc), [['âge', '6 ans'], ['entrée', 'le 15/04/2023'], ['soins sur 12 mois', '2'], ['délai d\'attente viande', 'reprise le 29/12/2026']], 'rA : tuiles');
 const sd = await pc.evaluate(() => { const r = sousDelaiParAnimal('beliers').find(x => x.id === 'rA'); return r ? formatDateFr(addDaysToDateStr(r.fin || r.finDelai || r.finMax, 1)) : null; });
 check(sd === '29/12/2026', 'rA : reprise viande = fin de Sous délai d\'attente (Béliers) + 1 : ' + sd);
 eq(await texte(pc, '#fbp-identite .fbp-kv'), 'N° de travail B12 N° d\'ordre n°15001 N° officiel FR 000456 15001 N° électronique (puce) 250 0 000456 15001 Naissance campagne 2021 Entrée le 15/04/2023, achat Provenance Élevage D', 'rA : identité (une seule ligne N° de travail)');
@@ -103,8 +103,8 @@ check(/Proposition Proposée à garder Décision Gardée le 01\/12\/2026/.test(a
 eq(await lignes(pc, '#fbp-naissance'), [['n°73002', 'Mâle', 'Vendu']], 'gN : frère de la portée et son devenir (devenirAgneauFiche)');
 const genMob = await mob.evaluate(() => { currentAgnelleId = 'gN'; ficheAgnelleTabId = 'gN'; ficheAgnelleTab = 'genealogie'; render('agnelle-detail'); return document.querySelector('#app .card').innerText.replace(/\s+/g, ' ').replace(/^Généalogie /, ''); });
 const genPc = await texte(pc, '#carte-genealogie');
-check(genPc.includes(genMob.replace(/ $/, '')), 'gN : généalogie = fiche mobile (même fonction) : ' + genMob + ' / ' + genPc);
-check(/Mère : 3 ans · 210 j de traite \(2026\)/.test(genPc) && /Lot de reproduction de la mère : IA juin/.test(genPc) && /Grand-mère maternelle 5001/i.test(genPc), 'gN : jours de traite, lot de la mère, grand-mère : ' + genPc);
+check(genPc.replace(/ ?210 j de traite \(2026\)/, '').includes(genMob.replace(/ $/, '')), 'gN : généalogie = fiche mobile (même fonction) : ' + genMob + ' / ' + genPc);
+check(/Mère : FR 000456 \d{5}.*210 j de traite \(2026\)/.test(genPc) && !/\d ans?\b/.test(genPc) && /Lot de reproduction de la mère : IA juin/.test(genPc) && /Grand-mère maternelle 5001/i.test(genPc), 'gN : jours de traite, lot de la mère, grand-mère : ' + genPc);
 check(/Gardée au tri/.test(await texte(pc, '.fbp-pastilles')) && /Né IA/.test(await texte(pc, '.fbp-pastilles')) && !/Née IA/.test(await texte(pc, '.fbp-pastilles')) && /Portée double/.test(await texte(pc, '.fbp-pastilles')), 'gN : pastilles (« Né IA », invariable)');
 // libellé du mode repro : « Né IA » pour une pastille seule (écran et sous-titre du PDF) ; code seul dans la ligne titrée « Mode repro »
 check(/Mode repro IA(?! \()/.test(await texte(pc, '#fbp-naissance')) && !/Insémination/.test(await texte(pc, '#fbp-naissance')), 'gN : ligne « Mode repro » = code seul : ' + await texte(pc, '#fbp-naissance'));
@@ -205,7 +205,7 @@ await belier(pc, 'rC');
 check(/Vendu/.test(await texte(pc, '.fbp-pastilles')), 'rC : pastille « Vendu »');
 await agnelle(pc, 'gA');
 eq(await tuiles(pc), [['âge', await pc.evaluate(() => texteAgeAnimal(DB.agnelles.find(a => a.id === 'gA').eid))], ['classe mère', '—'], ['lactation mère N-1', '—'], ['ISOL père', '—']], 'gA : tuiles vides');
-check(/Mère : FR 000777 05678/.test(await texte(pc, '#carte-genealogie')) && !(await pc.$('#fbp-naissance')) && /Achetée, entrée le 10\/10\/2026 \(hors tri\)/.test(await texte(pc, '#fbp-tri')) && /Achetée/.test(await texte(pc, '.fbp-pastilles')), 'gA : généalogie déclarative, pas de portée, hors tri');
+check(/Mère : FR 000777 05678/.test(await texte(pc, '#carte-genealogie')) && !(await pc.$('#fbp-naissance')) && /Acheté, entrée le 10\/10\/2026 \(hors tri\)/.test(await texte(pc, '#fbp-tri')) && /Acheté(?!e)/.test(await texte(pc, '.fbp-pastilles')), 'gA : généalogie déclarative, pas de portée, hors tri');
 await agnelle(pc, 'gS');
 check((await tuiles(pc))[1][1] === '—' && !(await pc.$('#fbp-grand-mere')), 'gS : mère sortie sans bilan, pas de grand-mère');
 console.log('OK 6 cas vides');

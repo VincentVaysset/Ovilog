@@ -3793,15 +3793,23 @@ function dateArriveeAnimal(eid) {
   }
   return indexArriveeCache.get(cleanEid(eid || '').slice(-11)) || null;
 }
-// Affichage UI uniquement (badges "X an(s)" sur fiches/listes).
-// Glisse au 1er janvier, jamais recalé sur la campagne agricole.
-// Ne jamais utiliser pour un calcul statistique : le classement
-// antenaises/brebis du Bilan de reproduction repose sur le millésime le plus
-// jeune de la campagne (voir classementAntenaisesCampagne), pas sur l'âge.
+/* Âge AFFICHÉ, UNE règle partout (propriétaire, 24/12, remplace « l'âge avance au 1er janvier » du 12/11) : campagne en cours moins campagne de
+   naissance (millésime de la boucle, anneeNaissance) ; boucle de 2023 en campagne 2027 = 4 ans, pour toutes, dès le changement de campagne ; boucle de la
+   campagne en cours = 0 an ; jamais d'après la date de naissance ni l'anniversaire. Agneaux : jours puis mois (texteAgeAgneau). Affichage seul :
+   antenaises et bilans lisent le millésime, jamais l'âge. Sans campagne réglée : année civile. Contrôle : test_age_campagne. */
+function anneeReferenceAge() { return typeof DB !== 'undefined' && DB && Number.isInteger(DB.campagneDebut) ? DB.campagneDebut + 1 : new Date().getFullYear(); }
 function age(eid) {
   const y = anneeNaissance(eid);
-  if (y === null) return null;
-  return Math.max(0, new Date().getFullYear() - y);   // né pendant la campagne en cours (année de fin à venir) : 0 an
+  return y === null ? null : Math.max(0, anneeReferenceAge() - y);
+}
+// Rang d'un âge dans l'ordre habituel des listes (comparerAnimauxAgeNumero) : celui d'avant la règle ci-dessus (année civile), pour que l'ordre ne change jamais
+function rangAge(a) { return a === null || a === undefined ? -1 : Math.max(0, a - (anneeReferenceAge() - new Date().getFullYear())); }
+/* « Âge estimé » d'un n° tapé avant d'être enregistré (création, correction du n°) : boucle au chiffre de la campagne en cours = animal de cette campagne,
+   0 an (jamais dix ans plus tôt), sauf si l'animal corrigé était déjà là avant. */
+function ageEstime(eid, animal) {
+  const y = anneeNaissance(eid), arrivee = animal ? dateArriveeAnimal(animal.eid) : null;
+  if (y !== null && y === anneeReferenceAge() - 10 && !dateArriveeAnimal(eid) && !(arrivee && Number.isInteger(DB.campagneDebut) && arrivee < campagneDatesIso(DB.campagneDebut).debut)) return 0;
+  return age(eid);
 }
 /* Âge affiché d'un agneau, d'après la date de sa mise bas : en jours avant 2 mois (« 12 j »), puis en mois (« 3 mois ») ; null sans date valable */
 function texteAgeAgneau(dateISO) {
@@ -4508,7 +4516,7 @@ function openCorrigerEidSheet(animal, onSaved) {
   };
   const dessiner = () => {
     const r = verifier();
-    preview.textContent = r.eid ? `Ancien : ${numeroOfficielTexte(animal.eid) || '—'} → Nouveau : ${numeroOfficielTexte(r.eid)}${texteAnomalieNumeroOfficiel(r.eid) ? ' (' + texteAnomalieNumeroOfficiel(r.eid) + ')' : ''} — Âge estimé : ${age(r.eid)} an(s)` : '';
+    preview.textContent = r.eid ? `Ancien : ${numeroOfficielTexte(animal.eid) || '—'} → Nouveau : ${numeroOfficielTexte(r.eid)}${texteAnomalieNumeroOfficiel(r.eid) ? ' (' + texteAnomalieNumeroOfficiel(r.eid) + ')' : ''} — Âge estimé : ${ageEstime(r.eid, animal)} an(s)` : '';
     err.textContent = r.erreur || ''; err.classList.toggle('hidden', !r.erreur);
     const res = resumeLiensEid(liens);
     zoneLiens.innerHTML = !r.eid ? '' : `<div class="msg-charte" id="ce-liens-liste"><b>${res.length ? 'Seront aussi mis à jour' : 'Aucun autre endroit ne cite ce n°'}</b>${res.map(x => `<span>${echapperHtml(x.libelle)} : ${x.n}</span>`).join('')}<span>« Annuler » pendant quelques secondes après l'enregistrement remet tout comme avant.</span></div>`;
@@ -6932,13 +6940,13 @@ function texteLactationMere(mereEid, campagneNaissance) {
   return [cl.classe !== null ? 'Classe ' + cl.classe : null, cl.lactation !== null ? 'Lactation ' + libCampagneAffichee(cl.campagne) + ' : ' + texteLactation(cl.lactation) : null].filter(Boolean).join(' · ');
 }
 // Mère puis Père, dessous, dans le même style (ligneParentHtml) ; mère connue par sa mise bas (mereEid) ou déclarée (achat, IA)
-function genealogieNaissanceHtml(porteur, mereEid, campagneNaissance, idBtnMere) {
+function genealogieNaissanceHtml(porteur, mereEid, campagneNaissance, idBtnMere, detailMere) {
   const p = porteur || {}, info = mereEid ? texteLactationMere(mereEid, campagneNaissance) : '';
-  const mere = mereEid ? ligneParentHtml('Mère', mereEid, 'mere', { idBtn: idBtnMere, sansBouton: true }) + (info ? `<div class="genealogie-mere-lait">${info}</div>` : '') : ligneParentHtml('Mère', p.mere, 'mere');
+  const mere = mereEid ? ligneParentHtml('Mère', mereEid, 'mere', { idBtn: idBtnMere, sansBouton: true }) + (detailMere ? `<div class="genealogie-mere-lait" id="fbp-mere-detail">${echapperHtml(detailMere)}</div>` : '') + (info ? `<div class="genealogie-mere-lait">${info}</div>` : '') : ligneParentHtml('Mère', p.mere, 'mere');
   const pere = paterniteIaConnue(p.pereIa) ? ligneParentHtml('Père (IA)', paterniteIaPereTexte(p.pereIa), 'pere', { suite: paterniteIaIndexTexte(p.pereIa) || '' }) : ligneParentHtml('Père', p.pere, 'pere');
   return mere + pere;
 }
-// Les mêmes lignes en texte (PDF des fiches) : [['Mère', …], ['', classe et lactation], ['Père', …]] ; detailMere : âge et jours de traite de la mère
+// Les mêmes lignes en texte (PDF des fiches) : [['Mère', …], ['', classe et lactation], ['Père', …]] ; detailMere : jours de traite de la mère
 function parentsTexte(porteur, mereEid, campagneNaissance, detailMere) {
   const l = [], p = porteur || {};
   if (mereEid || p.mere) l.push(['Mère', texteParent(mereEid || p.mere, 'mere')]);
@@ -14362,7 +14370,7 @@ function renderMajInventaireValidation() {
 function blocOrigineCreationHtml(male) {
   if (!chantierEdeActif()) return '';
   return `<div id="cr-origine-bloc"><label>Origine</label>
-    <div class="pc-seg2" style="margin-bottom:12px;"><button type="button" class="opt-btn cr-origine" data-val="née">${male ? 'Né ici' : 'Née ici'}</button><button type="button" class="opt-btn cr-origine" data-val="achetée">${male ? 'Acheté' : 'Achetée'}</button></div>
+    <div class="pc-seg2" style="margin-bottom:12px;"><button type="button" class="opt-btn cr-origine" data-val="née">${male ? 'Né ici' : 'Née ici'}</button><button type="button" class="opt-btn cr-origine" data-val="achetée">Acheté</button></div>
     <div id="cr-achat" class="hidden"><label for="cr-provenance">Provenance (vendeur)</label><select id="cr-provenance"></select></div></div>`;
 }
 function brancherOrigineCreation() {
@@ -14413,7 +14421,7 @@ function renderAddSheep() {
   inputEid.addEventListener('input', () => {
     const v = inputEid.value;
     if (cleanEid(v).length >= 11) {
-      preview.textContent = `N° d'ordre : n°${numeroVisuel(v)} — Âge estimé : ${age(v)} an(s)`;
+      preview.textContent = `N° d'ordre : n°${numeroVisuel(v)} — Âge estimé : ${ageEstime(v)} an(s)`;
     } else {
       preview.textContent = '';
     }
@@ -15737,8 +15745,8 @@ function origineEntreeAnimal(a) {
   return motif === 'Achat' ? 'achat' : motif === 'Naissance' ? 'ici' : null;
 }
 /* Origine AFFICHÉE d'une agnelle : 'née' | 'achetée' | '' (inconnue). Champ de la fiche ; classée ou reconnue « Achat » (motifEntree) = achetée ;
-   origine jamais renseignée (import sans origine, n° d'un autre élevage) = dite inconnue, jamais « Achetée ». */
-const LIBELLE_ORIGINE_AGNELLE = { 'née': 'Née sur l\'exploitation', 'achetée': 'Achetée', '': 'Origine inconnue' };
+   origine jamais renseignée (import sans origine, n° d'un autre élevage) = dite inconnue, jamais « Acheté ». */
+const LIBELLE_ORIGINE_AGNELLE = { 'née': 'Née sur l\'exploitation', 'achetée': 'Acheté', '': 'Origine inconnue' };   // « Acheté » : invariable, mâles et femelles (la donnée reste « achetée »)
 function origineAgnelle(ag) {
   const e = (ag.mouvements || []).find(m => m && m.type === TYPE_MVT.ENTREE), motif = e ? motifEntree(e, ag) : null;
   return motif === 'Achat' ? 'achetée' : ag.origine || (motif === 'Naissance' ? 'née' : '');
@@ -15781,7 +15789,7 @@ function ficheAgnelleDonnees(ag) {
   const grandMere = mother && mother.mereEid ? { eid: mother.mereEid, info: texteLactationMere(mother.mereEid, campagneNaissanceDepuisMere(mother.mereEid, mother.eid)), fiche: DB.brebis.find(s => cleanEid(s.eid) === cleanEid(mother.mereEid)) || null } : null;
   return {
     orig, mother, lamb, agMere, dateNaiss, codeNaiss, fratrie, prop, grandMere, lotMere,
-    mereDetail: mother ? [age(mother.eid) !== null ? texteAgeAnimal(mother.eid) : '', bilanMere && Number.isFinite(bilanMere.dureeTraite) ? bilanMere.dureeTraite + ' j de traite (' + campagneLabel(info.lactCampagne) + ')' : ''].filter(Boolean).join(' · ') : '',
+    mereDetail: mother && bilanMere && Number.isFinite(bilanMere.dureeTraite) ? bilanMere.dureeTraite + ' j de traite (' + campagneLabel(info.lactCampagne) + ')' : '',   // jours de traite, sous la mère ; jamais son âge
     portee: info.naissance,
     decision: orig === 'née' ? 'Gardée le ' + formatDateFr((entreeTri && entreeTri.date) || ag.dateEntree) : LIBELLE_ORIGINE_AGNELLE[orig] + ', entrée le ' + formatDateFr(ag.dateEntree) + ' (hors tri)',
     proposition: prop === 'garder' ? SENS_PRETRI.garder.replace('Proposées', 'Proposée') : prop === 'ecarter' ? SENS_PRETRI.ecarter.replace('Proposées', 'Proposée') : null,
@@ -21052,14 +21060,14 @@ function origineNaissancePastilleHtml(code) {
 }
 // Info « mère » d'une agnelle née sur l'exploitation (lamb = l'agneau dans sheep.agnelages[].lambs ; motherEid = la brebis qui l'a mise bas)
 function infoMereAgnelle(motherEid, lamb, dateNaissance) {
-  if (!motherEid) return { mereEid: null, mereNumero: null, mereAge: null, naissance: null, porteeNb: null, mereCourt: null, mereOfficiel: null, classeMere: null, lactMere: null, lactCampagne: DB.campagneDebut - 1, origineNaissance: null, rangLactation: null };
+  if (!motherEid) return { mereEid: null, mereNumero: null, naissance: null, porteeNb: null, mereCourt: null, mereOfficiel: null, classeMere: null, lactMere: null, lactCampagne: DB.campagneDebut - 1, origineNaissance: null, rangLactation: null };
   const mere = DB.brebis.find(s => cleanEid(s.eid) === cleanEid(motherEid)) || null;
   let nb = null;
   if (mere && lamb) { const ag = (mere.agnelages || []).find(a => a && a.lambs && a.lambs.includes(lamb)); if (ag) nb = ag.lambs.length; }
   else if (mere && dateNaissance) { const ag = (mere.agnelages || []).find(a => a && a.date === dateNaissance); if (ag) nb = ag.lambs.length; }
   const cl = lactationPrecedenteBrebis(motherEid);
   // Rang de lactation : plus montré au tri des agnelles (demande de l'éleveur : information non utilisée) ; il reste gardé par l'import SIEOL
-  return { mereEid: motherEid, mereNumero: numeroVisuel(motherEid), mereAge: mere ? age(motherEid) : null, naissance: nb === null ? null : libelleNaissance(nb), porteeNb: nb,
+  return { mereEid: motherEid, mereNumero: numeroVisuel(motherEid), naissance: nb === null ? null : libelleNaissance(nb), porteeNb: nb,
     mereCourt: numeroCourtSieol(mere), mereOfficiel: numeroOfficielTexte(motherEid), classeMere: cl.classe, lactMere: cl.lactation, lactCampagne: cl.campagne, origineNaissance: origineNaissanceAgnelle(motherEid, lamb, dateNaissance), rangLactation: null };
 }
 function triAgnellesDonnees() {
@@ -21469,7 +21477,7 @@ function renderTriAgnellesPc() {
   if (iSel >= LIM) E.voirTout[onglet] = true;                  // la ligne sélectionnée doit être visible
   const dash = '<span style="color:var(--ch-texte2);">—</span>';
   const mere = x => x.mereEid ? `<a href="#" class="ta-mere" data-eid="${x.mereEid}">${echapperHtml(x.mereCourt || 'n°' + x.mereNumero)}</a>` : x.mereOfficiel ? parentCaseHtml(x.mereOfficiel) : dash;   // achetée : 11 chiffres de sa mère ; sinon n° de travail de la mère, comme « À trier »
-  const etat = x => onglet === 'aTrier' ? pcPill('warn', 'À trier') : onglet === 'ecartees' ? pcPill('neutral', 'Écartée') : x.origine === 'Née' ? pcPill('ok', 'Gardée') : `<span class="tri-etat">${pcPill('info', 'Achetée')}<small>entrée le ${formatDateFr(x.date)}</small></span>`;
+  const etat = x => onglet === 'aTrier' ? pcPill('warn', 'À trier') : onglet === 'ecartees' ? pcPill('neutral', 'Écartée') : x.origine === 'Née' ? pcPill('ok', 'Gardée') : `<span class="tri-etat">${pcPill('info', 'Acheté')}<small>entrée le ${formatDateFr(x.date)}</small></span>`;
   const actions = x => onglet === 'aTrier' ? `<button type="button" class="tri-pb g ta-garder" data-eid="${x.eid}">Garder</button> <button type="button" class="tri-pb ta-ecarter" data-eid="${x.eid}">Écarter</button>`
     : onglet === 'ecartees' ? `<button type="button" class="tri-pb o ta-reconsiderer" data-eid="${x.eid}">Reconsidérer</button>`
     : `<button type="button" class="tri-pb ta-fiche" data-id="${x.ag.id}">Fiche</button>${x.origine === 'Née' ? ` <button type="button" class="tri-pb o ta-reconsiderer" data-eid="${x.eid}">Reconsidérer</button>` : ''}`;
@@ -21566,7 +21574,7 @@ function renderAgnelles() {
   if (!S) triMobileScan = null; else triMobileOnglet = S.bloc;
   const onglet = triMobileOnglet;
 
-  const pastilleEtat = (b, x) => b === 'aTrier' ? cartePastille('À trier', 'ambre') : b === 'ecartees' ? cartePastille('Écartée') : x.origine === 'Née' ? cartePastille('Gardée', 'vert') : cartePastille('Achetée', 'bleu');
+  const pastilleEtat = (b, x) => b === 'aTrier' ? cartePastille('À trier', 'ambre') : b === 'ecartees' ? cartePastille('Écartée') : x.origine === 'Née' ? cartePastille('Gardée', 'vert') : cartePastille('Acheté', 'bleu');
   // Ligne grise : « Née le … · Simple/Double/… · mère n°… » + code d'origine (2 lettres, pastille neutre) ; achetée : date d'entrée
   const ligne2 = (b, x) => {
     if (b === 'gardees' && x.origine !== 'Née') return 'Entrée le ' + formatDateFr(x.date);
@@ -21584,7 +21592,7 @@ function renderAgnelles() {
   // Carte « Généalogie » sous l'agnelle sélectionnée : mère, classe, lactation N-1 (et rang si le cahier SIEOL est importé), mère adoptive
   const genealogie = (b, x) => {
     const lamb = x.lamb || findLambByEid(x.eid);
-    const mere = x.mereEid ? `<div class="tri-gen-l">${ligneParentHtml('Mère', x.mereEid, 'mere', { sansBouton: true, suite: x.mereAge !== null ? x.mereAge + ' ans' : '' })}<button type="button" class="tri-lien btn-voir-mere" data-eid="${x.mereEid}">Voir la fiche ›</button></div>` : '';
+    const mere = x.mereEid ? `<div class="tri-gen-l">${ligneParentHtml('Mère', x.mereEid, 'mere', { sansBouton: true })}<button type="button" class="tri-lien btn-voir-mere" data-eid="${x.mereEid}">Voir la fiche ›</button></div>` : '';
     const parents = x.mereEid ? genealogieNaissanceHtml(Object.assign({}, x.ag || lamb, { mere: '' }), null, null, null) : genealogieNaissanceHtml(x.ag, null, null, null);   // père (et mère d'une achetée), dessous
     const info = x.mereEid ? `<div class="tri-gen-i">Classe ${x.classeMere === null ? '-' : x.classeMere} · Lactation ${libCampagneAffichee(x.lactCampagne)} ${x.lactMere === null ? '-' : texteLactation(x.lactMere)}${x.rangLactation ? ' · Rang de lactation ' + x.rangLactation : ''}${x.isolPere !== null && x.isolPere !== undefined ? ' · ISOL père ' + fmtIsol(x.isolPere) : ''}</div>` : '';
     if (!mere && !parents) return '';
@@ -21813,7 +21821,7 @@ function classerBipSevrage(val, date) {
   if (r.statut !== 'trouve') return { cas: 'inconnu', msg: 'Aucune agnelle de ce n° dans le tri. Rien n\'est enregistré.', ton: 'neutre' };
   const w = r.item, n = w.x ? numTri(w.x) : numeroVisuel(w.eid);
   if (w.k === 'male') return { cas: 'male', w, n, msg: 'C\'est un mâle : rien n\'est enregistré.', ton: 'neutre' };
-  if (w.k === 'achetee') return { cas: 'achetee', w, n, msg: 'Achetée : pas de mère ici. Rien n\'est enregistré.', ton: 'neutre' };
+  if (w.k === 'achetee') return { cas: 'achetee', w, n, msg: 'Acheté : pas de mère ici. Rien n\'est enregistré.', ton: 'neutre' };
   if (w.k === 'sortie') return { cas: 'sortie', w, n, msg: libelleSortieBip(sortieAgnelleBipee(w.l)) + ' : pas sevrée. Rien n\'est enregistré.', ton: 'bloc' };
   const nee = w.k === 'gardee' ? (naissanceFicheAgnelle(w.x.ag) || w.x.date) : w.x.date;
   if (nee && date && nee > date) return { cas: 'neeApres', w, n, msg: 'Née le ' + formatDateFr(nee) + ', après la date de sevrage choisie : rien n\'est enregistré.', ton: 'alerte' };
@@ -21895,7 +21903,7 @@ function renderSevrageAgnelles() {
   const scan = document.getElementById('scan-sevrage'), err = document.getElementById('sv-err');
   setActiveScanTarget(scan);
   const noter = (c, val, annuler) => {
-    const tag = { sevrer: 'Sevrée', ajouterDate: 'Sevrée', garderSevrer: 'Gardée, sevrée', garderSevrerEcartee: 'Gardée, sevrée', dejaSevree: 'Déjà sevrée', sortie: 'Pas sevrée', achetee: 'Achetée', male: 'Mâle', neeApres: 'Rien d\'écrit', inconnu: 'Inconnu' }[c.cas];
+    const tag = { sevrer: 'Sevrée', ajouterDate: 'Sevrée', garderSevrer: 'Gardée, sevrée', garderSevrerEcartee: 'Gardée, sevrée', dejaSevree: 'Déjà sevrée', sortie: 'Pas sevrée', achetee: 'Acheté', male: 'Mâle', neeApres: 'Rien d\'écrit', inconnu: 'Inconnu' }[c.cas];
     const S2 = serieSevrage();
     S2.bipees.push({ n: c.n || String(val), msg: c.msg, ton: c.ton, tag, t: Date.now() });
     if (annuler !== undefined) S2.annuler = annuler;
@@ -21942,11 +21950,11 @@ function renderAddAgnelle() {
   const origineFixe = existing ? existing.origine : null;
 
   const origineBlock = editing
-    ? `<div style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Origine : <strong>${origineFixe === 'née' ? 'Née sur l\'exploitation' : 'Achetée'}</strong> (non modifiable)</div>`
+    ? `<div style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Origine : <strong>${origineFixe === 'née' ? 'Née sur l\'exploitation' : 'Acheté'}</strong> (non modifiable)</div>`
     : `<label>Origine</label>
        <div class="grid2" style="margin-bottom:10px;">
          <button type="button" class="opt-btn origine-opt warn" data-val="née">Née sur l'exploitation</button>
-         <button type="button" class="opt-btn origine-opt warn" data-val="achetée">Achetée</button>
+         <button type="button" class="opt-btn origine-opt warn" data-val="achetée">Acheté</button>
        </div>`;
 
   // En modification, l'EID n'est jamais modifiable ici : seule « Corriger l'EID » (fiche, agnelle achetée sans historique) le change, avec tous ses liens
@@ -22310,8 +22318,7 @@ function renderAgnelleDetail(id) {
       ${incoherenceAnneeSieolCourt(ag.numeroCourtTravailSieol, anneeNaissance(ag.eid)) ? `<div class="fbp-alerte">⚠ Le chiffre d'année du n° de travail ne correspond pas à la campagne de naissance de cette agnelle (${anneeNaissance(ag.eid)}).</div>` : ''}`, ' id="fbp-identite"');
     const libGen = t => `<div class="fbp-gen-l">${t}</div>`;
     const genCorps = D.mother
-      ? genealogieNaissanceHtml(ag, D.mother.eid, campagneNaissanceDepuisMere(D.mother.eid, ag.eid), 'btn-voir-mere-agnelle-fiche')
-        + (D.mereDetail ? `<div class="fbp-petit" id="fbp-mere-detail">Mère : ${esc(D.mereDetail)}</div>` : '')
+      ? genealogieNaissanceHtml(ag, D.mother.eid, campagneNaissanceDepuisMere(D.mother.eid, ag.eid), 'btn-voir-mere-agnelle-fiche', D.mereDetail)
         + (D.lotMere ? `<div class="fbp-petit" id="fbp-lot-mere">Lot de reproduction de la mère : ${esc(D.lotMere.nom || libelleModeRepro(D.lotMere.mode))} (${esc(libelleModeRepro(D.lotMere.mode))})</div>` : '')
         + (D.grandMere ? `${libGen('Grand-mère maternelle')}<div id="fbp-grand-mere">${D.grandMere.fiche ? `<button type="button" class="btn-lien" id="btn-voir-grand-mere-ag">${esc(numeroAnimal(D.grandMere.eid))}</button>` : `<strong>${esc(numeroAnimal(D.grandMere.eid))}</strong>`}${D.grandMere.info ? `<div class="fbp-petit">${esc(D.grandMere.info)}</div>` : ''}</div>` : '')
       : (ag.pere || ag.mere) ? genealogieNaissanceHtml(ag, null, null, null) : videFichePc('Mère et père non renseignés.');
@@ -22932,7 +22939,7 @@ function renderAddBelier() {
   const preview = document.getElementById('preview');
   inputEid.addEventListener('input', () => {
     const v = inputEid.value;
-    preview.textContent = cleanEid(v).length >= 11 ? `N° d'ordre : n°${numeroVisuel(v)} — Âge estimé : ${age(v)} an(s)` : '';
+    preview.textContent = cleanEid(v).length >= 11 ? `N° d'ordre : n°${numeroVisuel(v)} — Âge estimé : ${ageEstime(v)} an(s)` : '';
   });
   inputEid.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('btn-save-belier').click(); });
   document.getElementById('btn-save-belier').onclick = () => {
@@ -24665,7 +24672,7 @@ function colonnesLotsPc(lot, toutes) {
   C.push({ cle: 'numero', libelle: 'N°', fixe: true, tri: r => r.court || r.numero, cell: r => `<td class="l num-fixe"><b>${r.court || r.numero}</b>${lotsPcEtat.precis ? numeroPrecisHtml(lotsPcEtat.precis, r.eid) : ''}</td>` });
   C.push({ cle: 'age', libelle: 'Millésime · âge', type: 'liste', options: millesimes.concat([['', 'Inconnu']]), valeur: r => r.millesime === null ? '' : String(r.millesime), tri: r => r.age, cell: r => `<td>${dash(libAge(r))}</td>` });
   if (agn) {
-    C.push({ cle: 'origine', libelle: 'Origine', type: 'liste', options: [['Née', 'Née'], ['Achetée', 'Achetée']], valeur: r => r.origine, tri: r => r.origine, cell: r => `<td class="l">${r.origine}</td>` });
+    C.push({ cle: 'origine', libelle: 'Origine', type: 'liste', options: [['Née', 'Née'], ['Achetée', 'Acheté']], valeur: r => r.origine, tri: r => r.origine, cell: r => `<td class="l">${r.origine === 'Née' ? 'Née' : 'Acheté'}</td>` });
     C.push({ cle: 'classeMere', libelle: 'Classe mère', type: 'classe', valeur: r => r.classeMere, tri: r => r.classeMere, cell: r => `<td>${dash(r.classeMere)}</td>` });
     C.push({ cle: 'lactMere', libelle: 'Lactation mère N-1', type: 'nombre', unite: 'L', valeur: r => r.lactMere, tri: r => r.lactMere, cell: r => `<td>${dash(r.lactMere === null ? null : texteLactation(r.lactMere))}</td>` });
   } else {
@@ -27738,7 +27745,7 @@ function niveauTraitements(n, seuil) {
 }
 // Règle habituelle des tableaux d'animaux : âge décroissant, puis n° croissant à âge égal (a, b : { age, court, numero })
 function comparerAnimauxAgeNumero(a, b) {
-  const ageA = a.age === null || a.age === undefined ? -1 : a.age, ageB = b.age === null || b.age === undefined ? -1 : b.age;
+  const ageA = rangAge(a.age), ageB = rangAge(b.age);
   if (ageA !== ageB) return ageB - ageA;
   return comparerNumerosTri(a.court, a.numero, b.court, b.numero);   // même règle que sortByAge : n° court d'abord, puis n° d'ordre
 }
@@ -34044,7 +34051,7 @@ function classerLigneNouvelAnimal(row, categorie) {
   const get = (i) => i === undefined ? '' : String(row[i] === undefined || row[i] === null ? '' : row[i]).trim();
   const champs = {
     categorie,
-    origine: get(cols.origine), eidVal: get(cols.eid), dateVal: get(cols.date),
+    origine: get(cols.origine).replace(/^acheté$/i, 'achetée'), eidVal: get(cols.eid), dateVal: get(cols.date),
     statutVal: get(cols.statut), pereVal: get(cols.pere), mereVal: get(cols.mere),
     longVal: get(cols.long), courtVal: get(cols.court), numeroLibreVal: get(cols.numeroLibre), provenanceVal: get(cols.provenance)   // dernière colonne, facultative (un ancien fichier sans elle se lit comme avant)
   };
