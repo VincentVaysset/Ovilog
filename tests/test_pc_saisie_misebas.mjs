@@ -1,7 +1,7 @@
 /* Page PC « Saisie de mises bas » (maquette « Grands écrans de saisie ») : 6 tuiles (Mises bas, Agneaux nés, Mâles, Femelles, Morts-nés, Restantes), « Terminer la session » en haut à droite, carte « Nouvelle mise bas » (n° ou EID
    TAPÉ, jamais de scan ; date ; Repro déduite et modifiable ; TABLEAU des agneaux : EID, Mâle / Femelle, case mort-né, adoption) puis, EN DESSOUS et pleine largeur, « Dernières mises bas » (10 dernières, « Voir toutes »,
    totaux, avancement, portées), contrôles discrets (blocage : déjà mis bas, brebis inconnue ; alertes : date future à confirmer, vide définitive signalée jamais corrigée), « restantes » = (actives − vides définitives) − mises bas,
-   annulation en un geste (sans confirmation, bandeau « Mise bas annulée »), aucun tableau coupé ni défilant à 1200 et 1400 px. Jeu synthétique, aucune donnée réelle. */
+   annulation juste après la saisie en un geste (bandeau « Mise bas annulée »), d'une ligne de la liste après confirmation de la charte (test_blocages_suppression), aucun tableau coupé ni défilant à 1200 et 1400 px. Jeu synthétique, aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 
@@ -156,11 +156,13 @@ check(await page.evaluate(() => !document.getElementById('f-date-rapide')) && aw
 reponseConfirm = true; confirms.length = 0;
 const nAvant = await page.evaluate(() => misebasCampagneRows().length);
 await page.click('.btn-annuler-mb-campagne >> nth=0');
+check(/Supprimer la mise bas de la brebis/.test(await page.evaluate(() => document.getElementById('sup-confirm').textContent)), 'ligne de la liste : confirmation de la charte (mère, date, agneaux)');
+await page.click('#sup-ok');
 await page.waitForFunction((n) => misebasCampagneRows().length === n - 1, nAvant);
-check(confirms.length === 0, 'annuler une mise bas : AUCUNE confirmation (un geste) : ' + JSON.stringify(confirms));
-check(await page.evaluate(() => /Mise bas annulée/.test(document.getElementById('mb-annulee').textContent)), 'bandeau « Mise bas annulée »');
+check(confirms.length === 0, 'annuler une mise bas : aucune boîte native : ' + JSON.stringify(confirms));
+check(await page.evaluate(() => /Mise bas du .* supprimée/.test(document.querySelector('.sup-snack').textContent)), 'bandeau « Mise bas du … supprimée · Annuler »');
 check(await page.evaluate(n => misebasCampagneRows().length === n - 1 && window.__saves >= 1, nAvant), 'annuler une mise bas : la mise bas est bien retirée et enregistrée');
-console.log('OK 6 annulation : saisie en cours abandonnée sans rien écrire ; annuler une mise bas enregistrée se fait en un geste, sans confirmation.');
+console.log('OK 6 annulation : saisie en cours abandonnée sans rien écrire ; annuler une ligne de la liste demande une confirmation de la charte.');
 
 const En = (an, n) => '250000012' + '9' + an + String(n).padStart(5, '0');
 // ================================================================ 7. enregistrement complet au clavier : EID tapé, mort-né sans boucle (sexe facultatif), adoption vers une brebis ACTIVE seulement

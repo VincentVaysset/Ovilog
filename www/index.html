@@ -4390,7 +4390,7 @@ function infosBloquantSuppression(a) {
   const e = cleanEid(a.eid || ''), l = [];
   // registre sanitaire et mouvements : un animal traité ou sorti ne disparaît jamais du registre (contrôle)
   if ((a.sanitaire || []).length) l.push('soins');
-  if ((a.mouvements || []).some(m => m && /vend|vente|mort|sorti|inventaire|autocons|réforme/i.test(String(m.type || '') + ' ' + String(m.cause || '')))) l.push('mouvements de sortie');
+  if ((a.mouvements || []).some(m => m && (typeMvt(m.type) === TYPE_MVT.PERTE || /vend|vente|mort|sorti|inventaire|autocons|réforme/i.test(String(m.type || '') + ' ' + String(m.cause || ''))))) l.push('mouvements de sortie');
   if ((a.agnelages || []).length) l.push('mises bas');
   if ((a.echographies || []).length) l.push('échographies');
   if ((a.modesRepro || []).length) l.push('IA / éponge');
@@ -4398,7 +4398,8 @@ function infosBloquantSuppression(a) {
   if ((a.controleLaitier || []).length) l.push('contrôles laitiers');
   if ((a.cellules || []).length) l.push('cellules');
   if ((a.nonTraite || []).length || (a.miseTraite || []).length) l.push('situation de traite');
-  if (e && (DB.bilanLactation || []).some(x => x && cleanEid(x.eid || '') === e)) l.push('lactation');
+  // lait importé : Bilan de lactation SIEOL et import « Lactation »
+  if (e && [DB.bilanLactation, DB.lactationModele].some(liste => (liste || []).some(x => x && cleanEid(x.eid || '') === e))) l.push('lactation');
   return l;
 }
 function suppressionImpossibleHtml(a, qui) {
@@ -4410,7 +4411,7 @@ function suppressionImpossibleHtml(a, qui) {
 function raisonsMiseBasNonSupprimable(ag) {
   if (!ag) return null;
   const lambs = (ag.lambs || []).filter(l => l && l.sexe !== 'Mort-né');
-  const boucles = lambs.filter(l => l.eid), saisis = lambs.filter(l => (l.sanitaire || []).length || (l.mouvements || []).some(m => m && !/naissance/i.test(String(m.cause || '') + String(m.type || ''))) || (l.notes || []).length);
+  const boucles = lambs.filter(l => l.eid), saisis = lambs.filter(l => agneauSorti(l) || (l.sanitaire || []).length || (l.mouvements || []).some(m => m && !/naissance/i.test(String(m.cause || '') + String(m.type || ''))) || (l.notes || []).length);
   if (!boucles.length && !saisis.length) return null;
   const parts = [];
   if (boucles.length) parts.push(boucles.length + ' agneau' + (boucles.length > 1 ? 'x' : '') + ' bouclé' + (boucles.length > 1 ? 's' : '') + ' (' + boucles.map(l => numeroAgneauTexte(l)).join(', ') + ')');
@@ -4433,14 +4434,14 @@ function messageCharte(titre, texte) {
   ov.addEventListener('click', e => { if (e.target === ov) fermer(); });
 }
 // Message de la charte avant de supprimer un animal entier (jamais confirm())
-function demanderSuppressionCharte(titre, texte, onOk) {
+function demanderSuppressionCharte(titre, texte, onOk, libOk) {   // libOk : libellé du bouton, « Supprimer » d'office
   document.getElementById('sup-confirm')?.remove();
   const ov = document.createElement('div');
   ov.className = 'sheet-overlay'; ov.id = 'sup-confirm';
   ov.innerHTML = `<div class="sheet-card" role="dialog" aria-labelledby="sup-titre">
       <div id="sup-titre" style="font-weight:700;font-size:16px;margin-bottom:6px;">${echapperHtml(titre)}</div>
       <div style="font-size:14px;color:var(--ch-texte2);margin-bottom:14px;">${echapperHtml(texte)}</div>
-      <button type="button" class="btn btn-secondary btn-supprimer" id="sup-ok">Supprimer</button>
+      <button type="button" class="btn btn-secondary btn-supprimer" id="sup-ok">${echapperHtml(libOk || 'Supprimer')}</button>
       <button type="button" class="btn btn-secondary" id="sup-annuler" style="margin-top:8px;">Annuler</button>
     </div>`;
   document.body.appendChild(ov);
@@ -17157,6 +17158,7 @@ function renderAddAgnelage(sheepId) {
   // sexe du mort-né…) et seuls les champs du formulaire changent (voir fusionAgneauModifie). Effacer des saisies = message + « Enregistrer quand même ».
   const origines = {};
   let pertesConfirmees = null;
+  const bouclesRetires = {};   // agneaux bouclés sans autre saisie, retirés après confirmation : id de la carte -> n°
   // Code Repro (module Reproduction) : déduit à l'ouverture depuis la date
   // affichée, modifiable avant validation (voir deduireCodeRepro) — en
   // édition, on reprend le code déjà choisi/corrigé plutôt que de le
@@ -17291,8 +17293,12 @@ function renderAddAgnelage(sheepId) {
       lambs[id].adopte = check.checked;
     };
     document.querySelector(`.remove-lamb[data-id="${id}"]`).onclick = () => {
-      delete lambs[id];
-      document.querySelector(`.remove-lamb[data-id="${id}"]`).closest('.card').remove();
+      const retirer = () => { delete lambs[id]; document.querySelector(`.remove-lamb[data-id="${id}"]`).closest('.card').remove(); };
+      // agneau enregistré et bouclé, sans autre saisie : confirmation avec son n° (avec des saisies : message à l'enregistrement, voir « pertes »)
+      const o = origines[id];
+      if (!o || !o.eid || saisiesAgneau(o).length) { retirer(); return; }
+      const n = numeroAgneauTexte(o);
+      demanderSuppressionCharte('Retirer l\'agneau ' + n + ' ?', 'Cet agneau est bouclé : il sera effacé de la mise bas à l\'enregistrement. « Annuler » pendant 6 secondes, après l\'enregistrement, remet tout comme avant.', () => { bouclesRetires[id] = n; retirer(); }, 'Retirer');
     };
     const eidInput = document.querySelector(`.eid-input[data-id="${id}"]`);
     const eidPreview = document.querySelector(`.eid-preview[data-id="${id}"]`);
@@ -17520,12 +17526,15 @@ function renderAddAgnelage(sheepId) {
     appliquerSoinsBouclage(agnelage.lambs.filter((l, i) => { const o = origines[ids[i]]; return !(o && o.eid); }), agnelage.date);
     reporterPereIaSurAgneaux(sheep, agnelage);
     sheep.agnelages = sheep.agnelages || [];
+    const retires = Object.values(bouclesRetires), avant = retires.length ? copieProfonde(sheep) : null, place = (DB.brebis || []).findIndex(s => s && s.id === sheep.id);
     if (editing) sheep.agnelages[editContext.idx] = agnelage;
     else sheep.agnelages.push(agnelage);
     const origine = editContext && editContext.origine;
     editContext = null;
     saveData(DB);
-    render(origine === 'misebas-rapide' ? 'misebas-rapide' : 'detail', sheep.id);   // ouvert depuis l'écran Mises bas : retour sur cet écran
+    const revenir = () => render(origine === 'misebas-rapide' ? 'misebas-rapide' : 'detail', sheep.id);   // ouvert depuis l'écran Mises bas : retour sur cet écran
+    revenir();
+    if (avant) afficherSnackAnnuler((retires.length > 1 ? 'Agneaux ' : 'Agneau ') + retires.join(', ') + ' retiré' + (retires.length > 1 ? 's' : ''), () => { remettreFiche('brebis', avant, place); saveData(DB); revenir(); });
   };
 }
 
@@ -19012,11 +19021,32 @@ function annulerMiseBas(sheepId, agnelageIdx) {
   const sheep = findSheep(sheepId);
   if (!sheep || !sheep.agnelages || !sheep.agnelages[agnelageIdx]) return false;
   const ag = sheep.agnelages[agnelageIdx];
-  // avortement « pas traite » annulé : la marque Avortement qu'il a posée part avec lui (une marque à un autre motif reste)
-  if (ag.avortement && ag.avortementTraite === false && ag.campagne === DB.campagneDebut) { const m = marqueNonTraite(sheep); if (m && m.motif === MOTIF_AVORTEMENT) retirerNonTraite(sheep); }
+  retirerMarqueAvortement(sheep, ag);
   sheep.agnelages.splice(agnelageIdx, 1);
   saveData(DB);
   return true;
+}
+// avortement « pas traite » annulé : la marque Avortement qu'il a posée part avec lui (une marque à un autre motif reste)
+function retirerMarqueAvortement(sheep, ag) {
+  if (ag && ag.avortement && ag.avortementTraite === false && ag.campagne === DB.campagneDebut) { const m = marqueNonTraite(sheep); if (m && m.motif === MOTIF_AVORTEMENT) retirerNonTraite(sheep); }
+}
+/* PC, « Annuler » sur une ligne de la liste des mises bas (toutes celles de la campagne, pas seulement la dernière saisie) : même règle que la
+   fiche de la mère (raisonsMiseBasNonSupprimable : agneau bouclé, soigné ou sorti = refus), puis confirmation de la charte (mère, date, agneaux ;
+   exception du propriétaire, 24/12/2026, à « un geste »), mise bas relue par son id au moment de la réponse, bandeau Annuler 6 s = fiche exacte. */
+function supprimerMiseBasLigne(sheepId, agnelageIdx, redessiner, ensuite) {
+  const sheep = findSheep(sheepId), ag = sheep && (sheep.agnelages || [])[agnelageIdx];
+  if (!ag) return;
+  const refusee = a => { const raisons = raisonsMiseBasNonSupprimable(a); if (raisons) messageCharte('Suppression impossible', raisons + ' Corrigez-la par « Modifier l\'agnelage » (sexe, n°, mort-né).'); return !!raisons; };
+  if (refusee(ag)) return;
+  const quoi = ag.avortement ? 'l\'avortement' : 'la mise bas';
+  demanderSuppressionCharte('Supprimer ' + quoi + ' de la brebis ' + numeroAnimal(sheep.eid) + ' ?',
+    (ag.avortement ? '' : 'Mise bas · ') + (resumeAgnelage(ag) || 'aucun agneau noté') + ' · ' + formatDateFr(ag.date) + '. « Annuler » pendant 6 secondes remet tout comme avant.', () => {
+      const f = ficheVivante('brebis', sheep), idx = (f.agnelages || []).findIndex(a => a === ag || (a && ag.id && a.id === ag.id));
+      if (idx < 0 || !(DB.brebis || []).includes(f)) { messageCharte('Suppression impossible', 'Cette mise bas n\'est plus sur la fiche (modifiée ou supprimée sur un autre appareil).'); return; }
+      if (refusee(f.agnelages[idx])) return;   // un n° ou un soin est arrivé entre-temps
+      supprimerElementFiche('brebis', f, 'agnelages', idx, retirerMarqueAvortement, redessiner);
+      if (ensuite) ensuite(f, ag);
+    });
 }
 // « 1 mâle, 1 femelle mort-née » : résumé d'une mise bas (les morts-nés avec leur sexe quand il est connu)
 function resumeAgnelage(agnelage) {
@@ -19591,9 +19621,9 @@ function renderMiseBasRapide() {
     if (voirToutes) voirToutes.onclick = () => { toutesVisibles = !toutesVisibles; draw(); };
     document.querySelectorAll('.btn-annuler-mb-campagne').forEach(btn => {
       btn.onclick = () => {
-        annulerMiseBas(btn.dataset.sheepId, parseInt(btn.dataset.agnelageIdx, 10));   // un geste, sans confirmation
-        derniere = null; annulee = 'Mise bas annulée';
-        draw();
+        // liste de TOUTES les mises bas de la campagne : refus ou confirmation (supprimerMiseBasLigne) ; « Annuler cette saisie », juste après l'enregistrement, reste un geste
+        supprimerMiseBasLigne(btn.dataset.sheepId, parseInt(btn.dataset.agnelageIdx, 10), () => { if (currentView !== 'misebas-rapide') { render('misebas-rapide'); return; } derniere = null; annulee = null; draw(); },
+          (f, ag) => noterJournalSeance(misebasSeance, { action: 'annule', eid: f.eid, ficheId: f.id, elementId: ag.id }));
       };
     });
     document.querySelectorAll('.mb-der').forEach(el => {

@@ -6,3 +6,7 @@ Où : PC
   reproduction (posé d'office ou question), une carte par agneau, « Mort-né ».
 - La liste montre les 10 dernières mises bas de la campagne, puis « Voir toutes ».
 - Après l'enregistrement : « Mise bas enregistrée » avec « Annuler cette saisie ».
+- « Annuler » sur une ligne de la liste supprime la mise bas, après une confirmation (mère, agneaux, date). Le bandeau « Annuler » reste
+  quelques secondes pour revenir en arrière. Si un agneau est bouclé, soigné ou sorti : « Suppression impossible ».
+- « Modifier l'agnelage », puis « Retirer » un agneau bouclé : une confirmation donne son n°. Il n'est effacé qu'à l'enregistrement, et
+  « Annuler » reste possible quelques secondes.

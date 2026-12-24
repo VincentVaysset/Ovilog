@@ -27,4 +27,6 @@ Où : Mobile
 - La liste des mises bas de la campagne est classée de la dernière saisie à la plus ancienne.
 - Aucun soin n'est ajouté d'office. Un soin donné à chaque agneau au bouclage se règle sur la fiche du produit.
 - Si le réseau ou le téléphone refuse l'enregistrement : message rouge « … NON enregistrée » avec « Réessayer ».
+- « Modifier l'agnelage », puis « Retirer » un agneau bouclé : une confirmation donne son n°. Il n'est effacé qu'à l'enregistrement, et
+  « Annuler » reste possible quelques secondes.
 - « Terminer la session » vérifie que chaque mise bas est bien enregistrée ; « Exporter le journal de la séance ».

@@ -20,7 +20,7 @@ Où : Mobile
 - Statut de reproduction : « Mise bas », « Vide définitive », « Avortée », « Pseudogestation », « Gestante (en cours) », « Vide »,
   « Aucune info repro ». « Marquer vide définitive » (et « Annuler ») est demandé avec une confirmation.
 - « Supprimer cette brebis » n'existe que pour une brebis sans soin, sans sortie, sans repro et sans lait. Sinon : enregistrez une
-  sortie (vente, mort).
+  sortie (vente, mort). Une brebis notée « Perte » ou qui a une lactation importée ne se supprime pas non plus.
 - Un élément de la fiche (soin, écho, note…) se supprime en un geste, puis un bandeau « Annuler » reste quelques secondes.
 - Âge : la campagne en cours moins la campagne de naissance. Toutes les brebis d'une même année prennent donc un an le même jour, au changement
   de campagne.
