@@ -1,7 +1,7 @@
 /* Règles COMMUNES de la saisie des mises bas (mobile ET PC : une seule fonction métier) : controlesMiseBas (bloquer : déjà mis bas ; alerter : date future, vide définitive ; rien d'autre),
    chercherBrebisMiseBas (trouvée, ambiguë, inconnue, EID pris ailleurs), construireAgnelageMiseBas (au moins un agneau, sexe obligatoire, doublon d'EID, EID déjà utilisé, mort-né sans EID mais avec
    sexe facultatif sexeMortNe, adoption vers une brebis ACTIVE seulement, aucun soin ajouté d'office, ni sur un agneau vivant ni sur un mort-né), annulation en un geste, résumé « 1 mâle, 1 femelle mort-née »,
-   statistiques des tuiles (Mâles + Femelles vivants + Morts-nés = Agneaux nés ; attendues = présentes − vides définitives présentes). Jeu synthétique. */
+   statistiques des tuiles (Mâles + Femelles vivants + Mort-nés = Agneaux nés ; attendues = présentes − vides définitives présentes). Jeu synthétique. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -79,8 +79,8 @@ eq([e.ok, e.n, e.saves, e.bloqueApres, e.absent], [true, 0, 2, 0, false], 'annul
 
 // ---- statistiques des tuiles : actives = 3 à régulariser + 1 mise bas + 1 vide définitive = 5 (la vendue ne compte pas) ; à mettre bas = 5 − 1 = 4 ; restantes = 4 − 1 = 3
 const st = await ev(() => { const rows = misebasCampagneRows(); const x = miseBasRapideStats(rows); return { misesBas: x.misesBas, nes: x.nes, m: x.males, f: x.femelles, mn: x.mortNes, rest: x.cb.misesBasRestantes, att: x.cb.troupeauAMettreBas, coh: campagneBilanChiffres(DB.brebis.filter(s => (s.statut || 'active') === 'active')).misesBasRestantes }; });
-eq([st.misesBas, st.nes, st.m, st.f, st.mn], [1, 2, 1, 1, 0], 'tuiles : mises bas, agneaux nés, mâles, femelles, morts-nés');
-check(st.m + st.f + st.mn === st.nes, 'Mâles + Femelles (vivants) + Morts-nés = Agneaux nés');
+eq([st.misesBas, st.nes, st.m, st.f, st.mn], [1, 2, 1, 1, 0], 'tuiles : mises bas, agneaux nés, mâles, femelles, mort-nés');
+check(st.m + st.f + st.mn === st.nes, 'Mâles + Femelles (vivants) + Mort-nés = Agneaux nés');
 eq([st.att, st.rest, st.coh], [4, 3, 3], 'attendues = présentes − vides définitives présentes (même calcul que l\'Accueil PC et le Bilan)');
 console.log('OK : règles communes de la saisie des mises bas (contrôles, constructeur, mort-né, adoption, aucun soin d\'office, annulation en un geste, tuiles).');
 await browser.close();

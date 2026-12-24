@@ -1,4 +1,4 @@
-/* Page PC « Saisie de mises bas » (maquette « Grands écrans de saisie ») : 6 tuiles (Mises bas, Agneaux nés, Mâles, Femelles, Morts-nés, Restantes), « Terminer la session » en haut à droite, carte « Nouvelle mise bas » (n° ou EID
+/* Page PC « Saisie de mises bas » (maquette « Grands écrans de saisie ») : 6 tuiles (Mises bas, Agneaux nés, Mâles, Femelles, Mort-nés, Restantes), « Terminer la session » en haut à droite, carte « Nouvelle mise bas » (n° ou EID
    TAPÉ, jamais de scan ; date ; Repro déduite et modifiable ; TABLEAU des agneaux : EID, Mâle / Femelle, case mort-né, adoption) puis, EN DESSOUS et pleine largeur, « Dernières mises bas » (10 dernières, « Voir toutes »,
    totaux, avancement, portées), contrôles discrets (blocage : déjà mis bas, brebis inconnue ; alertes : date future à confirmer, vide définitive signalée jamais corrigée), « restantes » = (actives − vides définitives) − mises bas,
    annulation juste après la saisie en un geste (bandeau « Mise bas annulée »), d'une ligne de la liste après confirmation de la charte (test_blocages_suppression), aucun tableau coupé ni défilant à 1200 et 1400 px. Jeu synthétique, aucune donnée réelle. */
@@ -44,15 +44,15 @@ let k = await kpis();
 // actives : 6 + 2 (mises bas) + 1 (vide) = 9 ; à mettre bas = 9 − 1 vide = 8 ; restantes = 8 − 2 = 6
 check(k['Mises bas'][0] === '2' && /sur 8 attendues/.test(k['Mises bas'][1]), 'mises bas 2 sur 8 attendues : ' + JSON.stringify(k['Mises bas']));
 check(k['Agneaux nés'][0] === '3' && /prolificité 1,50/.test(k['Agneaux nés'][1]), 'agneaux nés 3, prolificité 1,50 : ' + JSON.stringify(k['Agneaux nés']));
-check(k['Mâles'][0] === '1' && k['Femelles'][0] === '1' && k['Morts-nés'][0] === '1', 'mâles / femelles / morts-nés 1 / 1 / 1');
+check(k['Mâles'][0] === '1' && k['Femelles'][0] === '1' && k['Mort-nés'][0] === '1', 'mâles / femelles / mort-nés 1 / 1 / 1');
 check(k['Restantes'][0] === '6' && /25,0 % réalisé/.test(k['Restantes'][1]), 'restantes 6 (9 actives − 1 vide − 2 mises bas), 25,0 % réalisé : ' + JSON.stringify(k['Restantes']));
-check(Object.keys(k).join() === 'Mises bas,Agneaux nés,Mâles,Femelles,Morts-nés,Restantes', '6 tuiles de la charte : ' + Object.keys(k).join());
+check(Object.keys(k).join() === 'Mises bas,Agneaux nés,Mâles,Femelles,Mort-nés,Restantes', '6 tuiles de la charte : ' + Object.keys(k).join());
 const cohe = await page.evaluate(() => { const c = campagneBilanChiffres(DB.brebis.filter(s => (s.statut || 'active') === 'active')); return [c.misesBasRestantes, c.troupeauAMettreBas]; });
 check(JSON.stringify(cohe) === '[6,8]', 'même calcul que le bilan de campagne : ' + cohe);
 const texte = await page.evaluate(() => document.getElementById('pc-saisie-misebas').textContent);
 check(!/bip|Scanner|scanner/i.test(texte), 'aucune mention de bip ni de scan sur PC : on saisit un numéro');
 check(/Saisir le n° de la brebis \(n° de travail, d'ordre ou officiel\)/.test(texte), 'consigne : saisir le n°');
-check(await page.evaluate(() => !document.getElementById('lamb-list-rapide') && !!document.querySelector('.btn-annuler-mb-campagne') && /Total \(2 mises bas\)/.test(document.getElementById('mb-totaux').textContent)), 'tableau des mises bas de la campagne et ligne de totaux');
+check(await page.evaluate(() => !document.getElementById('lamb-list-rapide') && !!document.querySelector('.btn-supprimer-mb-campagne') && /Total \(2 mises bas\)/.test(document.getElementById('mb-totaux').textContent)), 'tableau des mises bas de la campagne et ligne de totaux');
 const rowsTxt = await page.evaluate(() => [...document.querySelectorAll('#pc-saisie-misebas table.brd-t tr')].slice(1, 3).map(r => r.textContent.replace(/\s+/g, ' ').trim()));
 check(rowsTxt.some(t => /31\/12\/2099 date à vérifier/.test(t)), 'mise bas à date future : « date à vérifier » sans correction : ' + JSON.stringify(rowsTxt));
 // plus de carte « Contrôles automatiques » (les contrôles restent actifs : messages seulement quand ils se déclenchent) ; « Terminer la session » : pilule visible de 44 px, contour et texte verts, en haut à droite
@@ -155,7 +155,7 @@ await page.click('#btn-annuler-saisie-pc');
 check(await page.evaluate(() => !document.getElementById('f-date-rapide')) && await page.evaluate(() => window.__saves) === avantAnnul && await page.evaluate(() => DB.brebis.find(b => b.eid === E(3, 102)).agnelages.length) === 0, 'Annuler : saisie abandonnée, rien enregistré');
 reponseConfirm = true; confirms.length = 0;
 const nAvant = await page.evaluate(() => misebasCampagneRows().length);
-await page.click('.btn-annuler-mb-campagne >> nth=0');
+await page.click('.btn-supprimer-mb-campagne >> nth=0');
 check(/Supprimer la mise bas de la brebis/.test(await page.evaluate(() => document.getElementById('sup-confirm').textContent)), 'ligne de la liste : confirmation de la charte (mère, date, agneaux)');
 await page.click('#sup-ok');
 await page.waitForFunction((n) => misebasCampagneRows().length === n - 1, nAvant);

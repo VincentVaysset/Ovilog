@@ -39,7 +39,7 @@ await page.waitForSelector('table');
 const lu = await page.evaluate(() => {
   const txt = td => { const t = td.textContent.trim(); return t === '–' ? 0 : parseInt(t, 10); };
   const rows = [...document.querySelectorAll('table tr')].slice(1);
-  const lignes = rows.filter(tr => tr.id !== 'mb-totaux').map(tr => { const td = tr.querySelectorAll('td'); return { court: td[0].textContent.trim(), cells: [txt(td[2]), txt(td[3]), txt(td[4]), txt(td[5])], brut: [td[2], td[3], td[4]].map(x => x.textContent.trim()), annuler: !!tr.querySelector('.btn-annuler-mb-campagne') }; });
+  const lignes = rows.filter(tr => tr.id !== 'mb-totaux').map(tr => { const td = tr.querySelectorAll('td'); return { court: td[0].textContent.trim(), cells: [txt(td[2]), txt(td[3]), txt(td[4]), txt(td[5])], brut: [td[2], td[3], td[4]].map(x => x.textContent.trim()), annuler: !!tr.querySelector('.btn-supprimer-mb-campagne') }; });
   const tot = document.getElementById('mb-totaux');
   const tt = tot.querySelectorAll('td');
   return {
@@ -54,7 +54,7 @@ for (const [court, , , attendu] of cas) {
   const l = lu.lignes.find(x => x.court === court);
   check(l && JSON.stringify(l.cells) === JSON.stringify(attendu), 'ligne ' + court + ' : attendu ' + JSON.stringify(attendu) + ', obtenu ' + JSON.stringify(l && l.cells));
   check(l.cells[0] + l.cells[1] + l.cells[2] === l.cells[3], 'ligne ' + court + ' : mâles + femelles + mort-nés = total');
-  check(l.annuler, 'ligne ' + court + ' : bouton Annuler conservé');
+  check(l.annuler, 'ligne ' + court + ' : bouton Supprimer');
 }
 console.log('OK lignes : simple (1/–/–/1), double M+F (1/1/–/2), double F+F (–/2/–/2), mort-né seul (–/–/1/1), triple avec mort-né (1/1/1/3), quadruple (2/2/–/4) ; total = M+F+MN sur chaque ligne.');
 const l1 = lu.lignes.find(x => x.court === '101');

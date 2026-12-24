@@ -178,7 +178,7 @@ console.log('G OK');
   await ecran(mob, "render('lots')"); pasRouge(await couleur(mob, '#btn-new-lot-reforme'), '« + Nouveau lot de réforme »');
   await ecran(mob, "render('sous-delai')"); pasRouge(await couleur(mob, '#btn-controle-lot-delai'), '« Contrôle de lot (scan) »');
   await ecran(mob, "render('inventaire-actifs')"); pasRouge(await couleur(mob, '#btn-maj-inventaire'), '« Mise à jour inventaire »');
-  await ecran(pc, "render('misebas-rapide')"); pasRouge(await couleur(pc, '.btn-annuler-mb-campagne'), 'Mises bas (PC) « Annuler »');
+  await ecran(pc, "render('misebas-rapide')"); check((await couleur(pc, '.btn-supprimer-mb-campagne'))[0].includes(ROUGE), 'Mises bas (PC) « Supprimer » d\'une ligne : rouge (secondaire)');
   await ecran(pc, "mvPcEtat = null; render('inventaire')"); pasRouge(await couleur(pc, '.mv-annuler, .mv-annuler-lot'), 'Mouvements passés (PC) « Annuler »');
   for (const page of [mob, pc]) {
     await ecran(page, "parametresTab = 'campagne'; parametresRubrique = 'campagne'; render('parametres')");

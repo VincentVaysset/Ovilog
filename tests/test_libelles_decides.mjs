@@ -3,7 +3,7 @@
    on ne change une ligne d'ici qu'avec son accord.
    1. fonctions d'affichage : mouvements, motifs d'entrée, statuts, devenir d'un agneau, mode repro de naissance ;
    2. à l'écran et en PDF, mâle et femelle : fiche agneau (PC, mobile), fiche agnelle, registre, boutons de choix ;
-   3. code : aucune forme abandonnée (« Née IA », « Renouvelée », « Vendue », « Morte », « Perdue »…) dans un texte. Jeu synthétique. */
+   3. code : aucune forme abandonnée (« Née IA », « Renouvelée », « Vendue », « Morte », « Perdue », « Morts-nés »…) dans un texte. Jeu synthétique. */
 import { chromium } from 'playwright';
 import { readFileSync } from 'fs';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
@@ -14,7 +14,7 @@ const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + '
 const blanc = c => c.replace(/[^\n]/g, ' ');
 const html = process.env.OVILOG_SOURCE ? readFileSync(process.env.OVILOG_SOURCE, 'utf8') : readFileSync(new URL('../www/index.html', import.meta.url), 'utf8');
 const src = html.replace(/\/\*[\s\S]*?\*\//g, blanc).replace(/<!--[\s\S]*?-->/g, blanc).split('\n').map(l => l.replace(/^\s*\/\/.*$/, '').replace(/\s\/\/ .*$/, ''));
-const ABANDONNES = /Née (IA|EP|RE|MN)\b|Née (par |en )?(insém|retour|monte|épong)|\bRenouvelée?s?\b|\bMortes?\b(?<!Mort)|\bVendue?s?\b(?<!Vendu|Vendus)|\bPerdue?s?\b(?<!Perdu)|\bAutoconsommée?s?\b(?<!Autoconsommé)|\bDécédée?s?\b/i;
+const ABANDONNES = /Née (IA|EP|RE|MN)\b|Née (par |en )?(insém|retour|monte|épong)|\bRenouvelée?s?\b|\bMortes?\b(?<!Mort)|\bVendue?s?\b(?<!Vendu|Vendus)|\bPerdue?s?\b(?<!Perdu)|\bAutoconsommée?s?\b(?<!Autoconsommé)|\bDécédée?s?\b|\b[Mm]ort(s|es)-n[ée]|\b[Mm]ort\(s\)-n[ée]|\b[Mm]ort' \+ \([^)]*\) \+ '-n[ée]/i;   // « Morts-nés », écrit d'un bloc ou en morceaux
 const TABLE = l => /^const CONVERSION_TYPES_MOUVEMENT = /.test(l.trim());
 const fautes = src.map((l, i) => [i + 1, (l.match(new RegExp(ABANDONNES.source, 'g')) || [])]).filter(([n, m]) => m.length && !TABLE(src[n - 1])).map(([n, m]) => n + ' : ' + m.join(', '));
 eq(fautes, [], 'forme abandonnée écrite dans le code');
@@ -50,7 +50,8 @@ for (const pc of [true, false]) {
       entrees: [e('Achat'), e('Import Nouveaux animaux (achetée)'), e('Naissance'), libelleTypeMouvement({ type: 'Naissance' }), e('Tri (renouvellement)'), e('Renouvellement (agnelle devenue brebis)'), e('Création (ajout manuel)')],
       statuts: [['vendue', 'vendu'], ['morte', 'mort'], ['vendue reproduction', 'vendu reproduction'], ['perdue', 'perdu'], ['autoconsommée', 'autoconsommé'], ['sortie inventaire', 'sorti inventaire']].map(l => l.map(s => libelleStatutBrebis({ statut: s }))),
       devenir: ['IA', 'vendu', 'mort', 'inventaire'].map(dev), gardee: devenirAgneauFiche(lamb(agneaux['gardee/Femelle']), DB.brebis[4]),
-      mortNes: [devenirAgneauFiche({ sexe: 'Mort-né' }), devenirAgneauFiche({ sexe: 'Mort-né', avorton: true })], repro: ['IA', 'EP', 'RE', 'MN'].map(libelleNeRepro) };
+      mortNes: [devenirAgneauFiche({ sexe: 'Mort-né' }), devenirAgneauFiche({ sexe: 'Mort-né', avorton: true })], repro: ['IA', 'EP', 'RE', 'MN'].map(libelleNeRepro),
+      portees: [[1, 'Mâle'], [2, 'Mâle'], [1, 'Femelle'], [2, 'Femelle'], [1], [2]].map(([n, s]) => resumeAgnelage({ lambs: Array.from({ length: n }, () => ({ sexe: 'Mort-né', sexeMortNe: s })) })) };
   });
   eq(F.sorties, ['Vente', 'Vente reproduction', 'Mort', 'Perte', 'Autoconsommation', 'Mise à jour inventaire'], T + ' : mouvements de sortie');
   eq(F.choix, ['Vente', 'Vente reproduction', 'Mort', 'Perte', 'Autoconsommation'], T + ' : boutons de sortie');
@@ -59,6 +60,8 @@ for (const pc of [true, false]) {
   eq(F.statuts, [['Vendu', 'Vendu'], ['Mort', 'Mort'], ['Vendu (reproduction)', 'Vendu (reproduction)'], ['Perdu', 'Perdu'], ['Autoconsommé', 'Autoconsommé'], ['Mise à jour inventaire', 'Mise à jour inventaire']], T + ' : statuts, femelle et mâle identiques');
   eq(F.devenir, [['Sous la mère', 'Sous la mère'], ['Vendu', 'Vendu'], ['Mort', 'Mort'], ['Mise à jour inventaire', 'Mise à jour inventaire']], T + ' : devenir d\'un agneau, mâle et femelle identiques');
   eq([F.gardee, F.mortNes], ['Gardée (renouvellement)', ['Mort-né', 'Avorton']], T + ' : devenir : gardée, mort-né, avorton');
+  eq(F.portees, ['1 mâle mort-né', '2 mâles mort-nés', '1 femelle mort-née', '2 femelles mort-nées', '1 mort-né', '2 mort-nés'], T + ' : résumé d\'une mise bas : « mort » invariable');
+  for (const v of pc ? ['misebas-rapide', 'registre'] : ['registre']) check(await page.evaluate(x => { registreView = 'agnelage'; render(x); const t = document.getElementById('app').innerText; return /Mort-nés/i.test(t) && !/Morts-nés/i.test(t); }, v), T + ' : écran ' + v + ' : « Mort-nés »');
   eq(F.repro, ['Né IA', 'Né EP', 'Né RE', 'Né MN'], T + ' : mode repro de naissance');
 
   // 2. à l'écran : fiche agneau, mâle et femelle

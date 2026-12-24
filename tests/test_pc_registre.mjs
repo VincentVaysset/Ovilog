@@ -83,7 +83,7 @@ check(await page.evaluate(() => [...document.querySelectorAll('#registre-body th
 check(await page.evaluate(() => [...document.querySelectorAll('#pc-registre-selects label')].map(x => x.textContent).join('|')) === 'Catégorie|Type|Campagne', 'filtres des mouvements');
 await ouvrirOnglet('agnelage');
 k = await kpis();
-check(k['Agneaux enregistrés'][0] === '3' && k['Mâles'][0] === '1' && k['Femelles'][0] === '1' && k['Morts-nés'][0] === '1' && k['Animaux au registre'][0] === '7', 'agnelage : 3 agneaux (1 mâle, 1 femelle, 1 mort-né) : ' + JSON.stringify(k));
+check(k['Agneaux enregistrés'][0] === '3' && k['Mâles'][0] === '1' && k['Femelles'][0] === '1' && k['Mort-nés'][0] === '1' && k['Animaux au registre'][0] === '7', 'agnelage : 3 agneaux (1 mâle, 1 femelle, 1 mort-né) : ' + JSON.stringify(k));
 check(await page.evaluate(() => [...document.querySelectorAll('#registre-body th')].map(x => x.textContent).join('|')) === 'N° mère|N° agneau|Sexe|Date de naissance|Campagne' && await page.evaluate(() => [...document.querySelectorAll('#pc-registre-selects label')].map(x => x.textContent).join('|')) === 'Sexe|Campagne', 'colonnes et filtres de l\'agnelage');
 check(await page.evaluate(() => /Mort-né/.test(document.getElementById('registre-body').textContent)), 'mort-né affiché');
 console.log('OK 3 onglets Mouvements (11 = 8 entrées + 2 ventes + 1 mort) et Agnelage (3 agneaux) : mêmes mise en page, colonnes et filtres propres.');

@@ -17,7 +17,7 @@ const COMMUNS = ['OVILOG', 'Ovilog', 'Édité', 'le', '·', '—', /^\d\d\/\d\d\
 const NUMERO_OFFICIEL_ANCIENS = [/^n°\d{11}$/, /l'EID/];
 const NUMERO_OFFICIEL_NOUVEAUX = ['FR', 'du', 'n°', 'officiel', 'officiel)', 'officiel).', 'le'];
 const MIGRES = {
-  registre_agnelage: { paysage: true, ajouts: ['Registre', "d'élevage", 'Agnelage', 'Agneaux', 'enregistrés', 'Mâles', 'Femelles', 'Morts-nés'] },
+  registre_agnelage: { paysage: true, ajouts: ['Registre', "d'élevage", 'Agnelage', 'Agneaux', 'enregistrés', 'Mâles', 'Femelles', 'Mort-nés'] },
   registre_mouvements: { paysage: true, ajouts: ['Registre', "d'élevage", 'Mouvements', 'Animaux', 'au', 'registre', 'Actifs', 'Entrées', 'Sorties', 'Achat', 'Autre', 'entrée', 'Naissance', '·', 'mâle', 'femelle'], ignorer: ['Entrée', 'Morte', 'Vendu', 'Naissance', 'Achat'] },   // un seul nom par événement (Achat, Naissance · mâle…) : affichage voulu
   registre_sanitaire: { paysage: true, ajouts: ['Registre', "d'élevage", 'Sanitaire', 'Soins', 'enregistrés', 'Traitements', 'Vaccins', 'Autres'] },
   traitements12: { paysage: true, ajouts: ['Animaux', 'actifs', 'brebis,', 'antenaises,', 'béliers', 'Aucun', 'traitement', 'compté', 'et', 'plus', 'seuil', 'dépassé', '%', 'Traitements', 'sur', '12', 'mois', 'suivi', 'bio', 'Ovilog', '6'], tolerer: { 5: 2 } },   // âge (24/12) : campagne en cours moins campagne de naissance, « 5 ans » devient « 6 ans »

@@ -1,5 +1,5 @@
 /* Aucune suppression ne fait disparaître un agneau bouclé, soigné ou sorti, ni un animal sorti ou qui a du lait (24/12/2026), sur MOBILE et sur PC :
-   1. PC, écran Mises bas, « Annuler » d'une ligne : refus si un agneau est bouclé, soigné ou sorti (même message que la fiche de la mère) ; sinon
+   1. PC, écran Mises bas, « Supprimer » d'une ligne : refus si un agneau est bouclé, soigné ou sorti (même message que la fiche de la mère) ; sinon
       confirmation (mère, date, agneaux), « Annuler » de la confirmation = rien, puis bandeau Annuler = base exacte ; avortement « pas traite » compris ;
       « Annuler cette saisie », juste après l'enregistrement, reste un geste (mobile et PC) ; le mobile n'a pas de bouton sur les lignes.
    2. « Modifier l'agnelage » › Retirer un agneau bouclé sans autre saisie : confirmation avec son n°, puis bandeau Annuler = base exacte ; agneau avec
@@ -31,16 +31,21 @@ for (const pc of [false, true]) {
   const nbMb = () => p.evaluate(() => [DB, JSON.parse(localStorage.getItem(DB_KEY))].map(b => b.brebis[0].agnelages.length));
   const soin = { id: 's1', date: '2027-01-05', produit: 'Produit A', type: 'Traitement' };
 
-  // ================ 1. « Annuler » d'une ligne
-  const LIGNE = '.btn-annuler-mb-campagne';
+  // ================ 1. « Supprimer » d'une ligne
+  const LIGNE = '.btn-supprimer-mb-campagne';
   const ouvrir = lambs => p.evaluate(l => { poser({ brebis: [fiche('61001', { numeroCourtTravailSieol: '543', agnelages: portee(l.map((x, i) => agneau('l' + i, x))) })] }); render('misebas-rapide'); }, lambs);
   const REFUS = { 'bouclé': [{ eid: '250000045671001' }, {}], 'soigné sans n°': [{}, { sexe: 'Mâle', sanitaire: [soin] }], 'vendu': [{ eid: '250000045671001', statutFinal: 'vendu', mouvements: [{ id: 'v', type: 'Vente', date: '2027-01-02' }] }],
     'mort sans n°': [{ statutFinal: 'mort', mouvements: [{ id: 'v', type: 'Mort', date: '2026-11-20' }] }], 'sorti sans n° (ancienne donnée sans mouvement)': [{ statutFinal: 'mort' }] };
+  REFUS['deux agneaux'] = [{ eid: '250000045671001' }, { sexe: 'Mâle', eid: '250000045671002', sanitaire: [soin] }];
+  const ACCORD = { 'bouclé': '1 agneau bouclé (n°71001) : son n° doit', 'soigné sans n°': '1 agneau avec des soins ou des mouvements : ses saisies doivent', 'vendu': '1 agneau bouclé (n°71001) avec des soins ou des mouvements : son n° et ses saisies doivent',
+    'mort sans n°': '1 agneau avec des soins ou des mouvements : ses saisies doivent', 'sorti sans n° (ancienne donnée sans mouvement)': '1 agneau avec des soins ou des mouvements : ses saisies doivent', 'deux agneaux': '2 agneaux bouclés (n°71001, n°71002) et 1 agneau avec des soins ou des mouvements : leurs n° et leurs saisies doivent' };
   for (const [cas, lambs] of Object.entries(REFUS)) {
     await ouvrir(lambs);
-    if (!pc) { eq(await p.locator(LIGNE).count(), 0, 'mobile : pas de bouton Annuler sur une ligne'); continue; }
+    if (!pc) { eq(await p.locator(LIGNE).count(), 0, 'mobile : pas de bouton sur une ligne'); continue; }
+    eq(await texte(LIGNE), 'Supprimer', 'bouton de la ligne');
     await p.click(LIGNE);
     check(/Suppression impossible/.test(await texte('#message-charte') || '') && !(await p.$('#sup-confirm')), 'PC, agneau ' + cas + ' : refus, aucune confirmation');
+    check((await texte('#message-charte')).includes('Cette mise bas a ' + ACCORD[cas] + ' rester au registre.'), 'accord, ' + cas + ' : ' + await texte('#message-charte'));
     eq([await nbMb(), await exacte()], [[1, 1], true], 'PC, agneau ' + cas + ' : rien n\'est changé');
     const ligne = await texte('#message-charte'); await p.click('#mc-ok');
     await p.evaluate(() => { currentSheepId = 'f61001'; render('detail', 'f61001'); deleteItem('agnelages', 0); });
