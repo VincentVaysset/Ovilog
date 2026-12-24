@@ -1,6 +1,6 @@
 /* Liste annexe au document de circulation (étape 2, point 1 ; maquette validée le 24/11) : feuille A4 NOIR ET BLANC, PC seulement, documents de sortie.
    Contenu : départ (N° EDE, détenteur, adresse), arrivée (catégorie en mots, nom, n°, date et heure de chargement), animaux listés (n° national, n° de travail,
-   catégorie, année de naissance), agneaux de boucherie par indicatif, totaux, signatures vides, « à joindre au document de circulation n° ____ » (aucun n°,
+   catégorie, naissance : date connue, sinon campagne), agneaux de boucherie par indicatif, totaux, signatures vides, « à joindre au document de circulation n° ____ » (aucun n°,
    aucun identifiant, aucun code officiel), pied « Ovilog — Liste annexe » + « Page X/Y », plusieurs pages pour une longue liste. Bloquée (message qui nomme
    l'animal) tant qu'un animal est « À vérifier » ; autorisée « À compléter » (cases vides). Rappel ambre quand la case ICA « risque » est cochée. Jeu fictif. */
 import { chromium } from 'playwright';
@@ -49,7 +49,7 @@ await page.evaluate(() => {
 const d = await page.evaluate(() => donneesListeAnnexe(documentsCirculationCalcules({}).docs[0]));
 eq(d.depart, { ede: 'FR 12 345 678', nom: 'Exploitation B', adresse: '1 chemin du Test, 12000 Commune-Test' }, 'départ : N° EDE, détenteur, adresse en 3 champs');
 eq(d.arrivee, { categorie: 'Coopérative ou négociant', nom: 'Coop Exemple', numero: 'FR 12 345 999', chargement: '10/11/2026' }, 'arrivée : catégorie en mots, nom, n°, date de chargement (heure vide)');
-eq(d.listes.map(r => [r.national, r.travail, r.categorie, r.annee]), [['FR 000045 61001', '601', 'Brebis · réforme', '2026'], ['FR 000045 61002', '–', 'Brebis · réforme', '2026']], 'listés : n° national, n° de travail (– sinon), catégorie, année');
+eq(d.listes.map(r => [r.national, r.travail, r.categorie, r.naissance]), [['FR 000045 61001', '601', 'Brebis · réforme', 'campagne 2026'], ['FR 000045 61002', '–', 'Brebis · réforme', 'campagne 2026']], 'listés : n° national, n° de travail (– sinon), catégorie, naissance (date connue, sinon campagne)');
 eq([d.agneaux, d.totaux], [[{ indicatif: 'FR 000045', n: 3 }], { total: 5, listes: 2, agneaux: 3 }], 'agneaux par indicatif, totaux justes');
 // 2. bouton dans la fiche (sortie, PC), PDF noir et blanc
 await page.evaluate(() => { dcEtat.id = documentsCirculationCalcules({}).docs[0].doc.id; render('documents-circulation'); });
@@ -60,7 +60,7 @@ await page.click('#qc-oui'); await page.waitForTimeout(150);
 const f1 = await page.evaluate(() => window.__f[0]);
 check(/^liste-annexe_2026-11-10_.+\.pdf$/.test(f1.n), 'nom de fichier : ' + f1.n);
 const p1 = lirePdfMots(f1.b), t1 = p1.mots.join(' ');
-for (const m of ['Liste annexe au document de circulation', 'à joindre au document de circulation n°', 'FR 12 345 678', 'Exploitation B', 'Coop Exemple', '10/11/2026', 'FR 000045 61001', '601', 'Brebis · réforme', 'Né(e) en', 'FR 000045 3', 'Total ovins : 5', 'Détenteur de départ', "Détenteur d'arrivée", 'Ovilog — Liste annexe', 'Page 1/1'])
+for (const m of ['Liste annexe au document de circulation', 'à joindre au document de circulation n°', 'FR 12 345 678', 'Exploitation B', 'Coop Exemple', '10/11/2026', 'FR 000045 61001', '601', 'Brebis · réforme', 'Naissance', 'campagne 2026', 'FR 000045 3', 'Total ovins : 5', 'Détenteur de départ', "Détenteur d'arrivée", 'Ovilog — Liste annexe', 'Page 1/1'])
   check(t1.includes(m), 'PDF : « ' + m + ' » présent');
 check(!/\b(E|V) FR\d|\b0000000\d+\b|Modèle à faire valider|catégorie \d\d/.test(t1), 'PDF : ni identifiant, ni code officiel, ni mention « Modèle à faire valider »');
 eq([p1.pages, p1.vert, p1.tailles[0]], [1, 0, [595, 842]], 'une page A4 portrait, noir et blanc (aucun pixel vert)');

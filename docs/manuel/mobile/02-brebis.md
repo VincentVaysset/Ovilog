@@ -15,7 +15,7 @@ Où : Mobile
 
 - Onglets : « Ident. », « Repro & Écho », « Sanitaire », « Contrôles », « Mouv. », « Carrière », « Index », « Notes ».
 - Boutons : « + Échographie », « + Agnelage », « + Carnet sanitaire », « + Mouvement », « + Note ».
-- Identité : n° officiel, n° électronique (puce), n° d'ordre, n° de travail. « Corriger le n° officiel » n'existe que pour une brebis
+- Identité : âge et naissance (la date si elle est connue, sinon « campagne … »), n° officiel, n° électronique (puce), n° d'ordre, n° de travail. « Corriger le n° officiel » n'existe que pour une brebis
   sans historique.
 - Statut de reproduction : « Mise bas », « Vide définitive », « Avortée », « Pseudogestation », « Gestante (en cours) », « Vide »,
   « Aucune info repro ». « Marquer vide définitive » (et « Annuler ») est demandé avec une confirmation.

@@ -9,7 +9,7 @@ Où : PC
 ## La fiche
 
 - Ouverte depuis la liste : le lien ← Brebis et les flèches ‹ › pour passer à la brebis suivante, dans l'ordre de la liste.
-- Bandeau : n° officiel, naissance, âge, pastilles (statut, reproduction, traite). Boutons « Soin », « Mouvement », « Note »,
+- Bandeau : n° officiel, naissance (la date si elle est connue, sinon « campagne … »), âge, pastilles (statut, reproduction, traite). Boutons « Soin », « Mouvement », « Note »,
   « PDF fiche » ; le menu ⋯ donne le n° de travail, « Corriger le n° officiel », « Supprimer ».
 - Cinq tuiles : mises bas, prolificité moyenne, lactation N-1, moyenne des lactations, réussite IA / éponge.
 - Onglets « Vue d'ensemble », « Repro & écho », « Contrôles », « Sanitaire », « Mouvements », « Carrière ».

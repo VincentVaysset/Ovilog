@@ -284,7 +284,7 @@ await fiche(pc, 'fAD'); check((await lignes(pc, '#fbp-campagne')).some(r => /n°
 await fiche(pc, 'fMN'); check((await lignes(pc, '#fbp-campagne')).some(r => r[0] === 'n°73005' && r[3] === 'Adopté par 0007'), 'fMN : agneau donné à l\'adoption');
 await fiche(pc, 'fACH');
 eq(await tuiles(pc), [['mises bas', '0'], ['prolificité moyenne', '—'], ['lactation N-1', '—'], ['moyenne des lactations (SIEOL)', '—'], ['réussite IA / éponge', '—']], 'fACH : tuiles vides');
-check(/Naissance en 2024 Entrée inconnue/.test(await texte(pc, '#fbp-identite')) && /Mère et père non renseignés/.test(await texte(pc, '#carte-genealogie')) && /Aucune note/.test(await texte(pc, '#fbp-notes')), 'fACH : achetée, entrée inconnue, généalogie et notes vides');
+check(/Naissance campagne 2024 Entrée inconnue/.test(await texte(pc, '#fbp-identite')) && /Mère et père non renseignés/.test(await texte(pc, '#carte-genealogie')) && /Aucune note/.test(await texte(pc, '#fbp-notes')), 'fACH : achetée, entrée inconnue, généalogie et notes vides');
 await fiche(pc, 'fIA');
 check(/Naissance 20\/11\/2022, sur l'exploitation/.test(await texte(pc, '#fbp-identite')) && /Mère : FR 000456 51001 · n° de travail 5001/.test(await texte(pc, '#carte-genealogie')), 'fIA : née sur l\'exploitation (mise bas de sa mère), mère');
 await fiche(pc, 'fIA', 'mouv');
