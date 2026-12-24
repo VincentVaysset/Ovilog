@@ -206,10 +206,10 @@ await m.evaluate(jeu, ''); await m.evaluate(() => {
 const cl = await m.evaluate(() => ({ titre: document.querySelector('#ac-controle-laitier .ac-titre').textContent, lignes: [...document.querySelectorAll('#ac-controle-laitier .ac-cl2-l')].map(d => [d.querySelector('.ac-cl2-t').textContent, d.querySelector('.ac-cl-n').textContent.replace(/\u00a0/g, ' '), d.querySelector('.ac-cl-n1').textContent]), texte: document.getElementById('app').textContent }));
 eq(cl.titre, 'Contrôle laitier · lait par brebis', 'titre');
 eq(cl.lignes, [['1er contrôle', '2 100 mL à la traite · calculé sur 2 brebis', '—'], ['2e contrôle', '1 800 mL à la traite · calculé sur 2 brebis', '—']], 'sans résumé SIEOL : moyenne à la traite calculée sur les brebis contrôlées, jamais en L/jour ; campagne précédente sans contrôle : —');
-await m.evaluate(() => { DB.resumeControleLaitier = [{ campagne: 2026, controle: 1, nbBrebis: 241, laitControle: 332.04, laitTroupeau: 2205 }, { campagne: 2025, controle: 2, nbBrebis: 323, laitControle: 411.68 }]; render('home'); });
+await m.evaluate(() => { DB.resumeControleLaitier = [{ campagne: 2026, controle: 1, nbBrebis: 300, laitControle: 390, laitTroupeau: 2405 }, { campagne: 2025, controle: 2, nbBrebis: 290, laitControle: 348 }]; render('home'); });
 eq(await m.evaluate(() => [...document.querySelectorAll('#ac-controle-laitier .ac-cl2-l')].map(d => [d.querySelector('.ac-cl-n').textContent.replace(/\u00a0/g, ' '), d.querySelector('.ac-cl-n1').textContent.replace(/\u00a0/g, ' ')])),
-  [['241 brebis · 2,21 L/jour', '—'], ['1 800 mL à la traite · calculé sur 2 brebis', '323 brebis · 1 275 mL à la traite (SIEOL)']],
-  'résumé SIEOL : nb_brebis et L/jour du résumé (2 205 mL = 2,21) ; résumé sans valeur journalière : moyenne à la traite du résumé, sans conversion');
+  [['300 brebis · 2,41 L/jour', '—'], ['1 800 mL à la traite · calculé sur 2 brebis', '290 brebis · 1 200 mL à la traite (SIEOL)']],
+  'résumé SIEOL : nb_brebis et L/jour du résumé (2 405 mL = 2,41) ; résumé sans valeur journalière : moyenne à la traite du résumé, sans conversion');
 check(!/relevé\(s\) enregistré\(s\)/.test(cl.texte), 'plus de « relevés enregistrés au total »');
 check(await m.evaluate(() => !/Répartition par stade/.test(document.getElementById('app').textContent)), 'plus d\'ancienne carte « Répartition par stade »');
 console.log('OK 6 Contrôle laitier : moyenne et brebis par contrôle.');

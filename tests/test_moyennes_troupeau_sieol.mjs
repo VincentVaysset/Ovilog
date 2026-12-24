@@ -2,13 +2,13 @@
    (mobile et PC) et ses exports.
    1. Résumé SIEOL présent = chiffres officiels (nb_brebis, mL à la traite, L/jour = moy_jour_troupeau_ml tel quel, anomalies) ; sans résumé = calcul sur TOUTES
       les brebis contrôlées (sorties et registre compris), jamais converti en L/jour.
-   2. Accueil : mêmes lignes et même texte sur mobile et PC ; « 241 brebis · 2,21 L/jour » ; graphique PC des seuls L/jour.
+   2. Accueil : mêmes lignes et même texte sur mobile et PC ; « 300 brebis · 1,80 L/jour » ; graphique PC des seuls L/jour.
    3. Écran Contrôle laitier : « SIEOL · N brebis » / « calculé sur N brebis », anomalies du troupeau dans le récapitulatif.
    4. Import du résumé à 60 colonnes : un champ absent du résumé enregistré est AJOUTÉ sans conflit (montré dans l'aperçu, écrit à la confirmation),
       une valeur présente et différente reste un conflit Garder / Remplacer ; « Garder » ajoute quand même les champs absents.
    5. Après un changement de campagne, puis des sorties de brebis : les chiffres troupeau N-1 restent IDENTIQUES.
    6. Sur place seulement (jamais dans le dépôt) : vraie sauvegarde + vrai résumé (OVILOG_CL_SAUVEGARDE, OVILOG_CL_RESUME, chiffres attendus dans
-      OVILOG_CL_ATTENDU = « 241:2,21:1378;323:2,17:1275;340:1,71:1067 ») ; sinon « SKIP … SAUTÉ ».
+      OVILOG_CL_ATTENDU = « brebis:L/jour:mL à la traite;… », un contrôle par morceau, ex. 300:1,80:1200) ; sinon « SKIP … SAUTÉ ».
    Jeu FICTIF (indicatif 000456), aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { readFileSync, existsSync } from 'fs';
@@ -58,7 +58,7 @@ const RESUME_2025 = [
   await p.evaluate(r => { DB.resumeControleLaitier = r; }, RESUME_2025);
   const sieol = await p.evaluate(() => Object.values(moyennesTroupeauControle(2025)).map(m => [m.controle, m.source, m.nbBrebis, Math.round(m.mlTraite), m.mlJour]));
   eq(sieol, [[1, 'sieol', 12, 1550, 2505], [2, 'sieol', 12, 1400, null], [3, 'calcul', 5, 1000, null]], 'résumé SIEOL : nb_brebis, moy_traite (sinon éprouvettes ÷ brebis), moy_jour tel quel ; contrôle sans résumé : calcul');
-  eq(await p.evaluate(() => [texteLJourTroupeau(2205), texteLJourTroupeau(2168), texteLJourTroupeau(1707), texteLJourTroupeau(2505)].map(t => t.replace(/\u00a0/g, ' '))), ['2,21 L/jour', '2,17 L/jour', '1,71 L/jour', '2,51 L/jour'], 'L/jour arrondi depuis les mL entiers (2 205 mL = 2,21, jamais 2,20)');
+  eq(await p.evaluate(() => [texteLJourTroupeau(2405), texteLJourTroupeau(2368), texteLJourTroupeau(1907), texteLJourTroupeau(2505)].map(t => t.replace(/\u00a0/g, ' '))), ['2,41 L/jour', '2,37 L/jour', '1,91 L/jour', '2,51 L/jour'], 'L/jour arrondi depuis les mL entiers (2 405 mL = 2,41, jamais 2,40)');
   eq(await p.evaluate(() => window.__saves), 0, 'lecture seule : rien d\'enregistré');
   await p.close();
   console.log('OK 1 moyennesTroupeauControle : résumé SIEOL officiel, sinon calcul sur toutes les brebis contrôlées (sorties et registre compris).');
