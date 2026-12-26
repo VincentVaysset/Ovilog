@@ -13630,10 +13630,11 @@ function annulerLotMv(lot) {
    d'attente viande, campagne terminée. SUIT la nouvelle date, montré avant de valider : la mise à la traite calculée sur la sortie du dernier agneau
    (marque encore égale à dateFinAllaitement, plus aucun agneau sous la mère), les marques « vide » / « statut inconnu » datées de la sortie, le document de
    circulation ouvert (documentsCirculationCalcules, à la lecture). Validé ou envoyé : il reste figé et le dit. Contrôle : test_modifier_lot. */
+// `id` : l'identifiant d'un lot, ou { cat, eid, mvt } = UN mouvement d'un seul animal (« Modifier », même règle que le lot)
 function mouvementsDuLotMv(id, base) {
-  const B = base || DB, out = [];
+  const B = base || DB, out = [], seul = id && typeof id === 'object' ? id : null;
   const prendre = (src, cat, eid, fiche, extra) => (fiche.mouvements || []).forEach((m, i) => {
-    if (m && m.collectifId === id) out.push(Object.assign({ cle: [src, cat, eid, m.id || i].join('|'), cat, eid, fiche, m }, extra));
+    if (m && (seul ? m.id === seul.mvt && cat === seul.cat && cleanEid(String(eid)) === cleanEid(String(seul.eid)) : m.collectifId === id)) out.push(Object.assign({ cle: [src, cat, eid, m.id || i].join('|'), cat, eid, fiche, m }, extra));
   });
   const agneaux = (src, eidMere, f) => (f.agnelages || []).forEach(ag => ((ag && ag.lambs) || []).forEach((l, i) => { if (l) prendre(src + ':' + eidMere, 'agneaux', l.eid || l.id || i, l, { mereEid: eidMere, naissance: ag.date || null }); }));
   ['brebis', 'beliers', 'agnelles'].forEach(cat => {
@@ -13659,23 +13660,32 @@ function traiteSuivieMv(s) {
   return marque && fa && !fa.sousMere && fa.date && marque.date === fa.date ? marque : null;
 }
 /* Écrit la nouvelle date et l'acheteur en mémoire et rend de quoi remettre l'état exact d'avant. Synchrone, n'enregistre rien : sert à l'aperçu (écrit puis
-   remis dans la même tâche) comme à la validation : ce qui est montré est ce qui sera fait. */
+   remis dans la même tâche) comme à la validation : ce qui est montré est ce qui sera fait. lot.champs (un seul mouvement) : type, cause et acheteur du formulaire,
+   statut recalculé comme avant (une date de saisie ne compte pas) ; les autres champs du mouvement (lot, destination, provenance…) restent. */
+const cleModifMv = lot => lot.seul || lot.id;
 function appliquerModifLotMv(lot, date, acheteur) {
-  const membres = mouvementsDuLotMv(lot.id), suivies = meresDuLotMv(membres).map(s => [s, traiteSuivieMv(s)]).filter(x => x[1]);
-  const poser = (o, k, v, avant) => { if (o[k] === v) return; avant.push([o, k, o[k], k in o]); o[k] = v; };
-  const g = { mvts: [], traites: [], marques: [], lot: [] };
+  const membres = mouvementsDuLotMv(cleModifMv(lot)), suivies = meresDuLotMv(membres).map(s => [s, traiteSuivieMv(s)]).filter(x => x[1]);
+  const rien = v => v === null || v === undefined || v === '';
+  const poser = (o, k, v, avant) => { if (o[k] === v || (rien(o[k]) && rien(v))) return; avant.push([o, k, o[k], k in o]); o[k] = v; };
+  const g = { mvts: [], traites: [], marques: [], lot: [], statuts: [] };
   membres.forEach(x => {
     const ancienne = x.m.date;
     const l = [];
     poser(x.m, 'date', date, l);
-    if (acheteur && estVenteMv(x.m)) poser(x.m, 'acheteur', acheteur, l);
+    if (lot.champs) {
+      if (typeMvt(x.m.type) !== typeMvt(lot.champs.type)) { poser(x.m, 'type', lot.champs.type, l); poser(x.m, 'destination', undefined, l); poser(x.m, 'abattoir', undefined, l); }
+      poser(x.m, 'cause', lot.champs.cause, l); poser(x.m, 'acheteur', lot.champs.acheteur, l);
+      const k = x.cat === 'agneaux' ? 'statutFinal' : 'statut', c = { mouvements: (x.fiche.mouvements || []).filter(m => m && !(m.type === TYPE_MVT.ENTREE && m.dateInconnue === true)) }, st = [];
+      if (x.cat !== 'agnelles') { recalculerApresAnnulationMv(x.cat, c); poser(x.fiche, k, c[k], st); }
+      if (st.length) g.statuts.push({ cle: x.cle, champs: st });
+    } else if (acheteur && estVenteMv(x.m)) poser(x.m, 'acheteur', acheteur, l);
     if (l.length) g.mvts.push({ cle: x.cle, champs: l });
     if (x.cat === 'brebis' && ancienne !== date) [['videesDefinitives'], ['reproInconnue']].forEach(([k]) => (Array.isArray(x.fiche[k]) ? x.fiche[k] : []).forEach(v => {
       if (v && v.apresSortie === true && v.date === String(ancienne || '').slice(0, 10)) { const c = []; poser(v, 'date', date, c); if (c.length) g.marques.push({ cle: x.cle, liste: k, campagne: v.campagne, champs: c }); }
     }));
   });
-  poser(lot, 'date', date, g.lot);
-  if (acheteur && estVenteMv(lot)) poser(lot, 'acheteur', acheteur, g.lot);
+  if (!lot.seul) poser(lot, 'date', date, g.lot);
+  if (!lot.seul && acheteur && estVenteMv(lot)) poser(lot, 'acheteur', acheteur, g.lot);
   suivies.forEach(([s, marque]) => {
     const fa = dateFinAllaitement(s), c = [];
     if (fa && fa.date && !fa.sousMere) poser(marque, 'date', fa.date, c);
@@ -13683,11 +13693,12 @@ function appliquerModifLotMv(lot, date, acheteur) {
   });
   return g;
 }
-const remettreChampsMv = (o, champs) => champs.forEach(([, k, v, existait]) => { if (existait) o[k] = v; else delete o[k]; });
+const remettreChampsMv = (o, champs) => champs.slice().reverse().forEach(([, k, v, existait]) => { if (existait) o[k] = v; else delete o[k]; });
 // État exact d'avant : objets relus dans la base (une synchro a pu les remplacer) ; seulement ce que la modification avait écrit
 function remettreModifLotMv(lotId, g) {
   const parCle = new Map(mouvementsDuLotMv(lotId).map(x => [x.cle, x]));
   g.mvts.forEach(a => { const x = parCle.get(a.cle); if (x) remettreChampsMv(x.m, a.champs); });
+  g.statuts.forEach(a => { const x = parCle.get(a.cle); if (x) remettreChampsMv(x.fiche, a.champs); });
   g.marques.forEach(a => { const x = parCle.get(a.cle), v = x && (x.fiche[a.liste] || []).find(e => e && e.campagne === a.campagne && e.apresSortie === true); if (v) remettreChampsMv(v, a.champs); });
   g.traites.forEach(a => { const s = findSheep(a.id), v = s && marqueMiseTraite(s, a.campagne); if (v) remettreChampsMv(v, a.champs); });
   const lot = (DB.mouvementsCollectifs || []).find(x => x && x.id === lotId);
@@ -13696,7 +13707,7 @@ function remettreModifLotMv(lotId, g) {
 const numeroMembreLotMv = x => x.cat === 'agneaux' ? numeroAgneauTexte(x.fiche) : x.cat === 'agnelles' ? 'n°' + numeroVisuel(x.eid) : numeroAnimal(Object.assign({}, x.fiche, { eid: x.eid }));
 /* Tout ce que l'éleveur doit voir avant de valider : { n, refus, suit, avertit, rouge, change }. Lecture seule (l'essai est remis aussitôt). */
 function apercuModifLotMv(lot, date, acheteur) {
-  const tous = mouvementsDuLotMv(lot.id), vus = new Set();
+  const tous = mouvementsDuLotMv(cleModifMv(lot)), vus = new Set();
   const membres = tous.filter(x => { const k = x.cat + '|' + cleanEid(String(x.eid)) + (x.fiche.eid || x.cat !== 'agneaux' ? '' : '|' + x.cle); if (vus.has(k)) return false; vus.add(k); return true; });   // un animal présent dans la fiche ET dans l'archive : une fois
   const pl = n => n > 1 ? 's' : '', cat = lot.categorie || 'brebis', d = formatDateFr;
   const R = { n: membres.length, refus: [], suit: [], avertit: [], rouge: [], erreur: '', change: false };
@@ -13720,7 +13731,7 @@ function apercuModifLotMv(lot, date, acheteur) {
   if (saisies.length) R.avertit.push({ titre: 'Autres saisies après le ' + d(date), lignes: saisies });
   const type = lot.type, delai = alertesVenteDelai(membres.map(x => ({ label: numeroMembreLotMv(x), obj: x.fiche })), type, date);
   if (delai.lignes.length) R.rouge.push({ titre: delai.lignes.length + ' ' + (delai.lignes.length > 1 ? 'animaux' : 'animal') + ' sous délai d\'attente viande le ' + d(date), lignes: delai.lignes.map(l => l.label + ' : ' + l.soins.map(s => s.produit).join(', ') + ', départ possible dès le ' + d(l.venteDes)) });
-  const autres = membres.filter(x => x.m.date !== lot.date || (estVenteMv(x.m) && (x.m.acheteur || '') !== (lot.acheteur || '')));
+  const autres = lot.seul ? [] : membres.filter(x => x.m.date !== lot.date || (estVenteMv(x.m) && (x.m.acheteur || '') !== (lot.acheteur || '')));
   if (autres.length) R.avertit.push({ titre: libAnimauxCat(autres.length, cat) + ' déjà corrigé' + (cat === 'brebis' || cat === 'agnelles' ? 'e' : '') + pl(autres.length) + ' à part : la nouvelle valeur ' + (autres.length > 1 ? 'les' : 'le') + ' remplace', lignes: autres.map(x => numeroMembreLotMv(x) + ' : ' + d(x.m.date) + (x.m.acheteur ? ' · ' + x.m.acheteur : '')) });
   const manquent = (lot.membres || []).length - membres.length;
   if (manquent > 0) R.avertit.push({ titre: libAnimauxCat(manquent, cat) + ' ne porte' + (manquent > 1 ? 'nt' : '') + ' plus ce mouvement', lignes: ['Mouvement retiré ou animal supprimé depuis : rien n\'est changé pour ' + (manquent > 1 ? 'eux.' : 'lui.')] });
@@ -13733,23 +13744,80 @@ function apercuModifLotMv(lot, date, acheteur) {
   R.change = !!changeMv;
   if (g.traites.length) R.suit.push({ titre: g.traites.length + ' mise' + pl(g.traites.length) + ' à la traite', lignes: (P => { g.traites.forEach(t => { const s = findSheep(t.id), k = d(t.champs[0][2]) + ' → ' + d(marqueMiseTraite(s, t.campagne).date); P.set(k, (P.get(k) || []).concat([numeroAnimal(s)])); }); return [...P].map(([k, l]) => k + ' : ' + l.join(', ')); })(new Map()) });
   if (g.marques.length) R.suit.push({ titre: g.marques.length + ' marque' + pl(g.marques.length) + ' « vide » ou « statut inconnu » datée' + pl(g.marques.length) + ' de la sortie', lignes: [] });
-  remettreModifLotMv(lot.id, g);
+  if (g.statuts.length) { const s = g.statuts[0], x = tous.find(y => y.cle === s.cle), lib = v => LIBELLE_STATUT_SORTIE[v] || (v === 'inventaire' ? SORTIE_INVENTAIRE : 'Présent'); R.statut = lib(s.champs[0][2]) + ' → ' + lib(x.fiche[s.champs[0][1]]); }
+  remettreModifLotMv(cleModifMv(lot), g);
   if (changeMv) docs.forEach(x => {
     const nom = 'Document de circulation du ' + d(x.doc.date) + (x.partenaire ? ' · ' + x.partenaire : '');
     if (x.doc.envoyeLe || x.doc.valideLe) R.avertit.push({ titre: nom + (x.doc.envoyeLe ? ' : déjà envoyé à l\'EDE' : ' : déjà validé'), lignes: [(x.doc.envoyeLe ? 'Il ne change pas tout seul : signalez la correction à l\'EDE.' : 'Il ne change pas tout seul : rouvrez-le, relisez-le et réimprimez-le.') + ' Il porte « Modifié depuis la validation ».'] });
-    else if (horsPerimetreEde(date)) R.avertit.push({ titre: nom, lignes: ['La nouvelle date est avant « Notifier à partir du » : ces animaux quittent les documents de circulation.'] });
+    else if (horsPerimetreEde(date)) R.avertit.push({ titre: nom, lignes: ['La nouvelle date est avant « Notifier à partir du » : ' + (lot.seul ? 'cet animal quitte' : 'ces animaux quittent') + ' les documents de circulation.'] });
     else if (x.items.every(it => tous.some(y => y.m === it.m))) R.suit.push({ titre: nom, lignes: ['Il suit la correction. S\'il est déjà imprimé, réimprimez-le.'] });
-    else R.suit.push({ titre: nom, lignes: ['Il contient aussi d\'autres animaux : ceux du lot le quittent pour un document à part, à compléter.'] });
+    else R.suit.push({ titre: nom, lignes: ['Il contient aussi d\'autres animaux : ' + (lot.seul ? 'celui-ci le quitte' : 'ceux du lot le quittent') + ' pour un document à part, à compléter.'] });
   });
   return R;
 }
-function modifierLotMv(lotId, date, acheteur, ensuite) {
-  const lot = (DB.mouvementsCollectifs || []).find(x => x && x.id === lotId);   // relu au moment du geste
+// ensuite(lot, annuler) après l'écriture vérifiée. seul : { seul, champs } = un seul mouvement ; redessiner : l'écran à refaire après « Annuler »
+function modifierLotMv(lotId, date, acheteur, ensuite, seul, redessiner) {
+  const lot = seul || (DB.mouvementsCollectifs || []).find(x => x && x.id === lotId);   // relu au moment du geste
   if (!lot) return false;
-  const g = appliquerModifLotMv(lot, date, acheteur), etat = base => JSON.stringify([mouvementsDuLotMv(lotId, base).map(x => [x.cat, x.eid, x.m.date, x.m.acheteur || '']), (base.mouvementsCollectifs || []).filter(x => x && x.id === lotId).map(x => [x.date, x.acheteur || ''])]);
+  if (seul) lotId = seul.seul;
+  const g = appliquerModifLotMv(lot, date, acheteur), etat = base => JSON.stringify([mouvementsDuLotMv(lotId, base).map(x => [x.cat, x.eid, x.m.type, x.m.date, x.m.acheteur || '', x.m.cause || '', x.fiche.statut || '', x.fiche.statutFinal || '']), (base.mouvementsCollectifs || []).filter(x => x && x.id === lotId).map(x => [x.date, x.acheteur || ''])]);
   const idsTraite = g.traites.map(t => t.id), traites = base => JSON.stringify(idsTraite.map(id => { const s = (base.brebis || []).find(x => x && x.id === id); return s ? s.miseTraite : null; }));
   const verifier = relue => etat(relue) === etat(DB) && traites(relue) === traites(DB);
-  return enregistrerVerifie(() => ensuite(lot, () => { remettreModifLotMv(lotId, g); enregistrerVerifie(() => { if (currentView === 'inventaire') renderInventaire(); }, 'Annulation', verifier); }), 'Modification du lot', verifier);
+  return enregistrerVerifie(() => ensuite(lot, () => { remettreModifLotMv(lotId, g); enregistrerVerifie(() => { if (redessiner) redessiner(); else if (currentView === 'inventaire') renderInventaire(); }, 'Annulation', verifier); }), seul ? 'Modification du mouvement' : 'Modification du lot', verifier);
+}
+const blocApercuMvHtml = (ton, x) => `<div class="msg-charte ${ton}"><b>${echapperHtml(x.titre)}</b>${x.lignes.length ? `<span>${x.lignes.map(echapperHtml).join('<br>')}</span>` : ''}</div>`;
+// Tout ce que la correction entraîne (rouge, avertissements, ce qui suit) : même présentation pour un lot et pour un seul animal
+const effetsModifMvHtml = A => `<div id="ml-rouge">${A.rouge.map(x => blocApercuMvHtml('bloc', x)).join('')}</div>
+      <div id="ml-avertit">${A.avertit.map(x => blocApercuMvHtml('alerte', x)).join('')}</div>
+      <div id="ml-suit">${A.suit.length ? `<div style="font-weight:700;font-size:14px;margin-bottom:6px;">Suit aussi :</div>${A.suit.map(x => blocApercuMvHtml('ok', x)).join('')}` : ''}</div>`;
+// Champs d'un mouvement corrigé que le formulaire ne connaît pas (lot, destination, provenance, marqueurs d'entrée…) : gardés ; une date d'entrée tapée n'est plus inconnue
+function garderChampsMouvement(mouvement, ancien) {
+  if (!ancien) return mouvement;
+  Object.keys(ancien).forEach(k => { if (!(k in mouvement) && !(k === 'dateInconnue' && mouvement.date !== ancien.date)) mouvement[k] = ancien[k]; });
+  return mouvement;
+}
+/* « Modifier » la SORTIE d'un seul animal (fiche, Mouvements) : même règle que « Modifier le lot » (refus, avertissements, mise à la traite calculée, marques, document
+   de circulation, Annuler exact). Rien à montrer = enregistré tout de suite ; sinon confirmation. Rend false si ce n'est pas une sortie (chemin d'avant).
+   o = { cat, eid, animal (libellé), ancien, mouvement, retour } ; avant l'écriture, `oublier` referme la saisie en cours. */
+function modifierSortieSeuleMv(o) {
+  if (!o.ancien || !o.ancien.id || !TYPES_SORTIE_MV.includes(o.ancien.type)) return false;
+  const cible = { seul: { cat: o.cat, eid: o.eid, mvt: o.ancien.id }, champs: o.mouvement, type: o.mouvement.type, date: o.ancien.date, acheteur: o.ancien.acheteur, categorie: o.cat };
+  const relu = mouvementsDuLotMv(cible.seul)[0];
+  if (!relu) { elementIntrouvableFiche('Mouvement'); return true; }
+  const date = o.mouvement.date, err = document.getElementById('err'), dire = t => { if (err) { err.textContent = t; err.classList.remove('hidden'); } };
+  const A = apercuModifLotMv(cible, date, o.mouvement.acheteur);
+  if (A.erreur) { dire(A.erreur); return true; }
+  if (A.refus.length) { dire('Date impossible : ' + A.refus[0] + '.'); return true; }
+  const ecrire = () => {
+    if (o.oublier) o.oublier();
+    modifierLotMv(null, date, o.mouvement.acheteur, (l, annuler) => { o.retour(); if (A.change) afficherSnackAnnuler('Mouvement modifié : ' + o.animal, annuler); }, cible, o.redessiner);
+  };
+  if (!A.rouge.length && !A.avertit.length && !A.suit.length && !A.statut) { ecrire(); return true; }
+  const t = [], nom = m => libelleTypeMouvement(m, relu.fiche);
+  if (nom(relu.m) !== nom(o.mouvement)) t.push(nom(relu.m) + ' → ' + nom(o.mouvement));
+  if (relu.m.date !== date) t.push(formatDateFr(relu.m.date) + ' → ' + formatDateFr(date));
+  if (estVenteMv(o.mouvement) && (relu.m.acheteur || '') !== (o.mouvement.acheteur || '')) t.push('Acheteur : ' + (relu.m.acheteur || '—') + ' → ' + o.mouvement.acheteur);
+  if (A.statut && nom(relu.m) === nom(o.mouvement)) t.push('Statut : ' + A.statut);
+  document.getElementById('modifier-mouvement')?.remove();
+  const ov = document.createElement('div');
+  ov.className = 'sheet-overlay'; ov.id = 'modifier-mouvement';
+  ov.innerHTML = `<div class="sheet-card" role="dialog" aria-labelledby="ml-titre">
+      <div id="ml-titre" style="font-weight:700;font-size:16px;margin-bottom:4px;">Modifier ce mouvement ?</div>
+      <div id="ml-recap" style="font-size:15px;font-weight:700;color:var(--ch-vert-fonce);margin-bottom:12px;">${echapperHtml(o.animal)}${t.length ? ' : ' + t.map(echapperHtml).join('<br>') : ''}</div>
+      ${effetsModifMvHtml(A)}
+      ${infoLigneHtml('« Annuler » reste possible juste après.')}
+      <button type="button" class="btn btn-primary" id="ml-valider" style="margin-top:12px;">Modifier le mouvement</button>
+      <button type="button" class="btn btn-secondary" id="ml-revenir" style="margin-top:8px;">Revenir</button></div>`;
+  document.body.appendChild(ov);
+  const fermer = () => ov.remove();
+  ov.querySelector('#ml-revenir').onclick = fermer;
+  ov.addEventListener('click', ev => { if (ev.target === ov) fermer(); });
+  ov.querySelector('#ml-valider').onclick = () => {
+    fermer();
+    if (JSON.stringify(apercuModifLotMv(cible, date, o.mouvement.acheteur)) !== JSON.stringify(A)) { dire('Cet animal vient de changer sur un autre appareil : relisez avant de valider.'); return; }
+    ecrire();
+  };
+  return true;
 }
 function ouvrirModifierLotMv(lotId) {
   const lot0 = (DB.mouvementsCollectifs || []).find(x => x && x.id === lotId);
@@ -13760,14 +13828,13 @@ function ouvrirModifierLotMv(lotId) {
   ov.className = 'sheet-overlay'; ov.id = 'modifier-lot';
   document.body.appendChild(ov);
   const fermer = () => ov.remove(), $ = id => ov.querySelector('#' + id);
-  const blocHtml = (ton, x) => `<div class="msg-charte ${ton}"><b>${esc(x.titre)}</b>${x.lignes.length ? `<span>${x.lignes.map(esc).join('<br>')}</span>` : ''}</div>`;
   const cadre = corps => { ov.innerHTML = `<div class="sheet-card" role="dialog" aria-labelledby="ml-titre">${corps}</div>`; };
   const saisie = R => {
     const acheteurs = [...new Set((DB.acheteurs || []).concat(E.acheteur ? [E.acheteur] : []))];
     cadre(`<div id="ml-titre" style="font-weight:700;font-size:16px;margin-bottom:4px;">Modifier le lot</div>
       ${infoLigneHtml(esc(libelleTypeMouvement(lot0) + ' · ' + libelleLotMv(lot0)) + '. La correction vaut pour tous les animaux du lot.')}
       ${R && R.erreur ? `<div class="msg-charte bloc" id="ml-erreur"><b>${esc(R.erreur)}</b></div>` : ''}
-      ${R && R.refus.length ? `<div id="ml-refus">${blocHtml('bloc', { titre: 'Date impossible pour ' + R.refus.length + (R.refus.length > 1 ? ' animaux' : ' animal') + ' : rien n\'est modifié', lignes: R.refus })}</div>` : ''}
+      ${R && R.refus.length ? `<div id="ml-refus">${blocApercuMvHtml('bloc', { titre: 'Date impossible pour ' + R.refus.length + (R.refus.length > 1 ? ' animaux' : ' animal') + ' : rien n\'est modifié', lignes: R.refus })}</div>` : ''}
       <label for="ml-date">Date</label><input type="date" id="ml-date" value="${esc(E.date)}" max="${jourAujourdhuiISO()}">
       ${vente ? `<label for="ml-acheteur">Acheteur</label><select id="ml-acheteur"><option value="">—</option>${acheteurs.map(a => `<option value="${esc(a)}"${E.acheteur === a ? ' selected' : ''}>${esc(a)}</option>`).join('')}<option value="${OPTION_AJOUTER}">Ajouter…</option></select>` : ''}
       <button type="button" class="btn btn-primary" id="ml-continuer" style="margin-top:12px;">Continuer</button>
@@ -13795,9 +13862,7 @@ function ouvrirModifierLotMv(lotId) {
     const avant = [lot.date, lot.acheteur || ''].join('|');
     cadre(`<div id="ml-titre" style="font-weight:700;font-size:16px;margin-bottom:4px;">Modifier ce lot ?</div>
       <div id="ml-recap" style="font-size:15px;font-weight:700;color:var(--ch-vert-fonce);margin-bottom:12px;">${t.map(esc).join('<br>')}</div>
-      <div id="ml-rouge">${A.rouge.map(x => blocHtml('bloc', x)).join('')}</div>
-      <div id="ml-avertit">${A.avertit.map(x => blocHtml('alerte', x)).join('')}</div>
-      <div id="ml-suit">${A.suit.length ? `<div style="font-weight:700;font-size:14px;margin-bottom:6px;">Suit aussi :</div>${A.suit.map(x => blocHtml('ok', x)).join('')}` : ''}</div>
+      ${effetsModifMvHtml(A)}
       ${infoLigneHtml('Le registre, les fiches, les bilans et les exports suivent. « Annuler » reste possible juste après.')}
       <button type="button" class="btn btn-primary" id="ml-valider" style="margin-top:12px;">Modifier le lot</button>
       <button type="button" class="btn btn-secondary" id="ml-revenir" style="margin-top:8px;">Revenir</button>`);
@@ -21036,18 +21101,14 @@ function renderAddMouvement(sheepId) {
     dateEntreeRef: premierMouvementDate(editing ? sheep.mouvements.filter((m, i) => i !== editContext.idx) : sheep.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvement, dateEntreeSheep) => "La date de sortie (" + formatDateFr(dateMouvement) + ") ne peut pas être antérieure à la date d'entrée de la brebis (" + formatDateFr(dateEntreeSheep) + ").",
     onSave: (mouvement) => {
+      const refaire = () => { if (currentView === 'detail' && currentSheepId === sheep.id) render('detail', sheep.id); };
+      if (editing && modifierSortieSeuleMv({ cat: 'brebis', eid: sheep.eid, animal: 'Brebis ' + numeroAnimal(sheep.eid), ancien: existing, mouvement, oublier: () => { editContext = null; }, retour: () => render('detail', sheep.id), redessiner: refaire })) return;
+      garderChampsMouvement(mouvement, existing);
       const fv = ficheVivante('brebis', sheep);   // fiche relue dans la base au moment du geste
       fv.mouvements = fv.mouvements || [];
       const statutAvant = fv.statut || 'active';
       const avant = fv.mouvements.slice();
       const ancienMouvement = editing ? existing : null;
-      // Un mouvement issu d'une sortie groupée (Mouvement collectif, ou "Mise à
-      // jour inventaire") porte un collectifId qui le rattache à
-      // DB.mouvementsCollectifs -- sans le reporter ici, corriger juste la
-      // cause ou la date d'UNE brebis du lot la faisait disparaître de ce
-      // lot (retrouvable/annulable en masse) sans que rien ne le signale,
-      // cassant sa traçabilité par rapport aux autres membres du même lot.
-      if (ancienMouvement && ancienMouvement.collectifId) mouvement.collectifId = ancienMouvement.collectifId;
       if (!placerElementFiche(fv, 'mouvements', mouvement, ancienMouvement, editing ? editContext.idx : undefined)) { elementIntrouvableFiche('Mouvement'); return; }
       recalculerStatutBrebis(fv);
       // Confirm() ciblé : uniquement si MODIFIER un mouvement existant change
@@ -22685,6 +22746,7 @@ function renderAddMouvementAgnelle() {
           && !!(b.registre && b.registre.agnelles && b.registre.agnelles[fv.eid] && (b.registre.agnelles[fv.eid].mouvements || []).some(m => m && m.type === mouvement.type && m.date === mouvement.date)));
         return;
       }
+      garderChampsMouvement(mouvement, existing);
       if (!placerElementFiche(fv, 'mouvements', mouvement, existing, editAgnelleContext.idx)) { elementIntrouvableFiche('Mouvement'); return; }
       editAgnelleContext = null;
       enregistrerVerifie(() => render('agnelle-detail'), 'Mouvement', [[mouvement.id, 1]]);
@@ -23025,6 +23087,9 @@ function renderAddMouvementAgneau() {
     dateEntreeRef: premierMouvementDate(editing ? lamb.mouvements.filter((m, i) => i !== editAgneauContext.idx) : lamb.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvement, dateEntree) => "La date de sortie (" + formatDateFr(dateMouvement) + ") ne peut pas être antérieure à la date d'entrée de l'agneau (" + formatDateFr(dateEntree) + ").",
     onSave: (mouvement) => {
+      const refaire = () => { if (currentView === 'agneau-detail' && currentAgneauEid === lamb.eid) render('agneau-detail'); };
+      if (editing && modifierSortieSeuleMv({ cat: 'agneaux', eid: lamb.eid, animal: 'Agneau n°' + numeroVisuel(lamb.eid), ancien: existing, mouvement, oublier: () => { editAgneauContext = null; }, retour: () => render('agneau-detail'), redessiner: refaire })) return;
+      garderChampsMouvement(mouvement, existing);
       // Confirm() ciblé : même principe que showLambSortieModal (garde le
       // même "filet" avant un ajout, jamais sur une simple édition -- voir
       // renderAddMouvement/Belier/Agnelle pour la logique équivalente).
@@ -23416,6 +23481,9 @@ function renderAddMouvementBelier() {
     dateEntreeRef: premierMouvementDate(editing ? belier.mouvements.filter((m, i) => i !== editBelierContext.idx) : belier.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvementBelier, dateEntreeBelier) => "La date de sortie (" + formatDateFr(dateMouvementBelier) + ") ne peut pas être antérieure à la date d'entrée du bélier (" + formatDateFr(dateEntreeBelier) + ").",
     onSave: (mouvement) => {
+      const refaire = () => { if (currentView === 'belier-detail' && currentBelierId === belier.id) render('belier-detail'); };
+      if (editing && modifierSortieSeuleMv({ cat: 'beliers', eid: belier.eid, animal: 'Bélier ' + numeroAnimal(belier.eid), ancien: existing, mouvement, oublier: () => { editBelierContext = null; }, retour: () => render('belier-detail'), redessiner: refaire })) return;
+      garderChampsMouvement(mouvement, existing);
       const fv = ficheVivante('beliers', belier);   // fiche relue dans la base au moment du geste
       fv.mouvements = fv.mouvements || [];
       const statutAvant = fv.statut || 'actif';
@@ -26525,7 +26593,7 @@ function wireMouvementForm(opts) {
     if (!type) { err.textContent = "Choisissez un type de mouvement."; err.classList.remove('hidden'); return; }
     if (motifsVente.includes(type) && !acheteur) { err.textContent = "Sélectionnez ou ajoutez un acheteur."; err.classList.remove('hidden'); return; }
     const dateMouvement = document.getElementById('f-date').value;
-    if (dateEntreeRef && dateMouvement < dateEntreeRef) {
+    if (dateEntreeRef && dateMouvement < dateEntreeRef && !(existing && existing.id && TYPES_SORTIE_MV.includes(existing.type))) {   // sortie corrigée : même contrôle que « Modifier le lot » (modifierSortieSeuleMv)
       err.textContent = erreurDateAnterieure(dateMouvement, dateEntreeRef);
       err.classList.remove('hidden');
       return;
