@@ -179,8 +179,8 @@ check(part.J === 'active' && part.lot === 1 && /1 déjà archivée non restaurab
 // agnelles : lot non annulable
 await mob.click('#mm-cats [data-cat="agnelles"]');
 const ag = await mob.evaluate(() => ({ boutons: document.querySelectorAll('#mm-liste .mm-modifier, #mm-liste .mm-annuler, #mm-liste .mm-annuler-lot').length, mention: [...document.querySelectorAll('#mm-liste .mm-mention')].map(m => m.textContent) }));
-check(ag.boutons === 0 && /agnelles? archivées? : ni modification ni annulation/.test(ag.mention.join()), 'agnelle archivée : ni Modifier ni Annuler, avec la mention : ' + JSON.stringify(ag));
-console.log('OK 5 annulation d\'un groupé : confirmation = page PC, refus sans effet, accord : 3 brebis restaurées + lot supprimé ; lot partiellement archivé (1/2) : 1 restaurée, lot conservé pour l\'archivée, plus de bouton ; agnelles : aucune action.');
+check(ag.boutons === 0 && /agnelles archivées : non annulable/.test(ag.mention.join()), 'agnelle archivée : ni Annuler ni modification seule, avec la mention : ' + JSON.stringify(ag));
+console.log('OK 5 annulation d\'un groupé : confirmation = page PC, refus sans effet, accord : 3 brebis restaurées + lot supprimé ; lot partiellement archivé (1/2) : 1 restaurée, lot conservé pour l\'archivée, plus de bouton ; agnelles : non annulables.');
 
 // ================================================================ 6. « Voir les plus anciens » (20 cartes à la fois, puis les campagnes précédentes)
 await mob.evaluate(jeu);

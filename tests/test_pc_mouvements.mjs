@@ -261,7 +261,7 @@ await page.click('.mv-cat[data-cat="agneaux"]'); await page.click('.mv-type[data
 await page.click('#mv-tout'); await page.click('#mv-valider'); await page.waitForTimeout(100);
 const rowsAg = await page.evaluate(() => [...document.querySelectorAll('#mvp-table tr[data-eid]')].map(r => r.children[2].textContent + '|' + r.children[6].textContent.replace(/\s+/g, ' ').trim()));
 const ag1 = rowsAg.find(r => r.startsWith('Agnelle'));
-check(ag1 && !/Modifier|Annuler/.test(ag1) && /agnelle archivée/.test(ag1), 'agnelle : aucun bouton, mention « archivée » : ' + ag1);
+check(ag1 && !/Annuler/.test(ag1) && !/Modifier(?! le lot)/.test(ag1) && /Modifier le lot/.test(ag1) && /agnelle archivée : non annulable/.test(ag1), 'agnelle archivée d\'un lot : « Modifier le lot » seulement, mention « archivée » : ' + ag1);
 check(rowsAg.filter(r => r.startsWith('Agneau')).length === 3 && rowsAg.filter(r => r.startsWith('Agneau')).every(r => /Annuler le lot/.test(r)) === false, 'agneaux : 2 du lot annulable + l\'agneau vendu avant (sans lot) : ' + JSON.stringify(rowsAg));
 const lotAgn = await page.evaluate(() => DB.mouvementsCollectifs.find(l => l.categorie === 'agneaux').id);
 reponse = true; confirms.length = 0;
@@ -280,7 +280,7 @@ check(/Annuler cette « Mise à jour inventaire » \?/.test(confirms[0]) && /3 b
 reponse = true;
 await page.click('.mv-annuler-lot[data-id="MC-SYS"] >> nth=0');
 check(await page.evaluate(() => DB.brebis.filter(x => [E(9, 59), E(9, 69), E(0, 33)].includes(x.eid)).every(x => x.statut === 'active' && !x.mouvements.some(m => m.collectifId)) && !DB.mouvementsCollectifs.some(l => l.id === 'MC-SYS')), 'lot système annulé : 3 brebis « active », lot supprimé');
-console.log('OK 13 agnelles (archivées, aucun bouton), agneaux (lot annulable, nombre restauré), lot système (confirmation avec le nombre restauré).');
+console.log('OK 13 agnelles (archivées, « Modifier le lot » seul), agneaux (lot annulable, nombre restauré), lot système (confirmation avec le nombre restauré).');
 
 // ================================================================ 14. archivés au registre : ni bouton, ni lot partiellement annulé en silence
 await jeu();

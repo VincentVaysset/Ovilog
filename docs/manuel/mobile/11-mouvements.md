@@ -8,4 +8,9 @@ Où : Mobile
 - La naissance n'est pas à saisir : elle s'inscrit seule après la mise bas.
 - Liste des mouvements : « Campagne en cours » ou « Toutes les campagnes », « Tous types », « Export Excel ».
 - « Annuler » défait un mouvement (avec confirmation), « Modifier » corrige la date, l'acheteur ou la cause.
+- « Modifier le lot » (sur un mouvement groupé) : corrige la date, et l'acheteur d'une vente, pour tous les animaux d'un coup, agnelles
+  comprises. « Continuer » montre ce qui va changer, « Modifier le lot » confirme, puis « Annuler » remet tout comme avant.
+  - Refusé, avec la liste : date future, ou avant la naissance ou l'entrée d'un animal.
+  - Signalé seulement : un soin enregistré après la nouvelle date, un délai d'attente viande.
+  - La mise à la traite des mères suit si elle venait de cette sortie. Une date de traite choisie à la main ne bouge pas.
 - Sortie d'une brebis allaitante ou attendue à la traite : simple message ambre.
