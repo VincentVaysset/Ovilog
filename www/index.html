@@ -29808,20 +29808,18 @@ function effectifADate(typeAnimal, dateCible) {
   return count;
 }
 
-/* Année civile la plus ancienne pour laquelle l'appli a une quelconque
-   donnée d'entrée (brebis, béliers ou agnelles, actifs ou archivés) — sert
-   à la fois de borne de départ du sélecteur d'année de la Déclaration
-   annuelle et de seuil "données insuffisantes" pour le ratio PAC. Repli sur
-   l'année en cours si la base est entièrement vide (nouvelle install). */
-function premiereAnneeDonnees() {
-  let dateMin = null;
+/* DÉMARRAGE D'OVILOG chez cet éleveur (« AAAA-MM-JJ », null si aucune fiche) = jour de création de la première fiche, encore présente ou
+   archivée au registre : jamais une date d'entrée tapée (un bélier entré il y a des années ne fait pas remonter les données de l'appli).
+   Principe du propriétaire (27/12/2026) : Ovilog commence quand l'éleveur a l'application ; tout ce qui est avant = « Données insuffisantes ».
+   Sert à la Déclaration annuelle (écran, PDF, carte Réglementaire). Repli, si AUCUNE fiche ne porte sa date de création : la plus ancienne entrée. */
+function demarrageOvilog() {
+  let min = null, repli = null;
   ['brebis', 'beliers', 'agnelles'].forEach(cat => {
-    effectifEntriesFor(cat).forEach(entry => {
-      const d = animalDateEntree(entry);
-      if (d && (!dateMin || d < dateMin)) dateMin = d;
-    });
+    const archive = Object.values((DB.registre && DB.registre[cat]) || {});
+    archive.concat(DB[cat] || []).forEach(a => { const d = a && a.createdAt ? toDateOuNull(a.createdAt) : null; if (d && (!min || d < min)) min = d; });
+    if (!min) effectifEntriesFor(cat).forEach(e => { const d = animalDateEntree(e); if (d && (!repli || d < repli)) repli = d; });
   });
-  return dateMin ? dateMin.getFullYear() : new Date().getFullYear();
+  return min || repli ? formatISOLocal(min || repli) : null;
 }
 
 /* Agneaux nés / vendus sur une ANNÉE CIVILE donnée (pas la campagne) —
@@ -30260,7 +30258,7 @@ function groupesAClasser(liste) {
 function photoChiffresEntrees() {
   const premiere = new Date().getFullYear() + 1, B = baseSortiesBrebisCampagne(), M = mortaliteBrebisCampagne(null, B), N = DB.campagneDebut, configuree = N !== null && N !== undefined;
   const br = configuree ? bilanReproductionCampagne(N) : null, mv = br && br.mouvements, tot = br && br.groupes.total, renouv = mv ? mv.brebis.total.entrees.renouvellement : 0, decl = {}, lait = configuree ? bilanLactationIndicateurs(N, optsLactationEcran()) : null;
-  for (let y = premiere; y >= premiere - 2; y--) { const c = declarationAnnuelleChiffres(y).recensement; decl[y] = c.brebis + ' brebis, ' + c.beliers + ' béliers, ' + c.agnelles + ' agnelles'; }
+  for (let y = premiere; y >= premiere - 2; y--) { const c = declarationAnnuelleChiffres(y).recensement; decl[y] = c.brebis === null ? 'données insuffisantes' : c.brebis + ' brebis, ' + c.beliers + ' béliers, ' + c.agnelles + ' agnelles'; }
   const out = [
     ['Brebis au début de la campagne' + (B.date ? ' (' + formatDateFr(B.date) + ')' : ''), String(B.effectif)],
     ['Brebis entrées en cours de campagne', String(B.nbEntrees)],
@@ -32746,29 +32744,31 @@ function renderRegistre() {
    effectifADate/agneauxNesAnneeCivile/agneauxVendusAnneeCivile juste avant
    renderRegistre(). N'écrit jamais dans DB. */
 function declarationAnnuelleChiffres(annee) {
-  const premiereAnnee = premiereAnneeDonnees();
-  const anneePrecedente = annee - 1;
-  const recensement = {
-    brebis: effectifADate('brebis', annee + '-01-01'),
-    beliers: effectifADate('belier', annee + '-01-01'),
-    agnelles: effectifADate('agnelle', annee + '-01-01'),
-    agneauxNes: agneauxNesAnneeCivile(anneePrecedente)
-  };
-  // animaux de l'inventaire de départ importés APRÈS ce 1er janvier : comptés présents depuis le début de leur campagne (dit à l'écran et dans le PDF)
-  const jour = annee + '-01-01', inventaireDebut = [], passees = agnellesPasseesBrebisLe(toDateOuNull(jour));
-  ['brebis', 'beliers', 'agnelles'].forEach(c => effectifEntriesFor(c).forEach(e => {
+  const demarrage = demarrageOvilog(), anneePrecedente = annee - 1, jour = annee + '-01-01', jourPrecedent = anneePrecedente + '-01-01';
+  const premiereAnnee = demarrage ? parseInt(demarrage.slice(0, 4), 10) : new Date().getFullYear();
+  // un 1er janvier n'est connu que si Ovilog avait commencé ce jour-là (aucune fiche : aucun 1er janvier passé n'est connu)
+  const connu = j => (demarrage || jourAujourdhuiISO()) <= j;
+  const recensementInsuffisant = !connu(jour), ratioDonneesInsuffisantes = !connu(jourPrecedent);
+  // année du démarrage : ce qui est dans Ovilog est montré, dit incomplet ; années d'avant : rien
+  const anneeIncomplete = ratioDonneesInsuffisantes && !!demarrage && premiereAnnee === anneePrecedente, anneeVue = !ratioDonneesInsuffisantes || anneeIncomplete;
+  const effectif = type => recensementInsuffisant ? null : effectifADate(type, jour), nes = anneeVue ? agneauxNesAnneeCivile(anneePrecedente) : null;
+  const recensement = { brebis: effectif('brebis'), beliers: effectif('belier'), agnelles: effectif('agnelle'), agneauxNes: nes };
+  // animaux de l'inventaire de départ importés APRÈS ce 1er janvier alors qu'Ovilog avait déjà commencé : comptés présents (dit à l'écran et dans le PDF)
+  const inventaireDebut = [], passees = agnellesPasseesBrebisLe(toDateOuNull(jour));
+  if (!recensementInsuffisant) ['brebis', 'beliers', 'agnelles'].forEach(c => effectifEntriesFor(c).forEach(e => {
     if (c === 'agnelles' && passees.has(cleIdentite(e.eid))) return;
     const d = debutPresenceInventaire(e), enr = premierMouvementDate(e.mouvements, ['Entrée']), so = derniereSortieDate(e.mouvements);
     if (d && d <= jour && enr > jour && !(so && so <= jour)) inventaireDebut.push(d);
   }));
-  const ratioDonneesInsuffisantes = anneePrecedente < premiereAnnee;
-  let ratio = null;
-  const brebisRatio = ratioDonneesInsuffisantes ? null : effectifADate('brebis', anneePrecedente + '-01-01');
-  const agneauxNesRatio = ratioDonneesInsuffisantes ? null : agneauxNesAnneeCivile(anneePrecedente);
-  const agneauxVendusRatio = ratioDonneesInsuffisantes ? null : agneauxVendusAnneeCivile(anneePrecedente);
-  if (!ratioDonneesInsuffisantes && brebisRatio > 0) ratio = Math.round((agneauxVendusRatio / brebisRatio) * 1000) / 1000;
-  return { premiereAnnee, recensement, inventaireDebut: { nb: inventaireDebut.length, date: inventaireDebut.sort()[0] || null }, ratioDonneesInsuffisantes, brebisRatio, agneauxNesRatio, agneauxVendusRatio, ratio };
+  const brebisRatio = ratioDonneesInsuffisantes ? null : effectifADate('brebis', jourPrecedent);
+  const agneauxVendusRatio = anneeVue ? agneauxVendusAnneeCivile(anneePrecedente) : null;
+  const ratio = brebisRatio > 0 ? Math.round((agneauxVendusRatio / brebisRatio) * 1000) / 1000 : null;
+  return { demarrage, premiereAnnee, recensementInsuffisant, anneeIncomplete, recensement, inventaireDebut: { nb: inventaireDebut.length, date: inventaireDebut.sort()[0] || null },
+    ratioDonneesInsuffisantes, brebisRatio, agneauxNesRatio: nes, agneauxVendusRatio, ratio };
 }
+// Textes de la Déclaration quand Ovilog n'avait pas encore commencé (écran, PDF, carte Réglementaire)
+function texteDonneesInsuffisantes(c) { return c.demarrage ? 'Données insuffisantes (Ovilog commencé le ' + formatDateFr(c.demarrage) + ').' : 'Données insuffisantes (aucun animal enregistré).'; }
+function texteAnneeIncomplete(c) { return c.anneeIncomplete ? 'depuis le ' + formatDateFr(c.demarrage) + ', année incomplète' : ''; }
 
 // Ligne « N animaux de l'inventaire de départ… » de la Déclaration (écran et PDF) ; '' s'il n'y en a pas
 function texteInventaireDeclaration(c) {
@@ -32805,17 +32805,19 @@ function renderDeclarationAnnuelle() {
     `<option value="${y}"${y === an ? ' selected' : ''}>${y}</option>`
   ).join('')}</select>`;
   const tuile = (label, valeur, ton, extra) => `<div class="decl-tuile tuile-pc ${tonTuilePc(valeur, ton)}${extra && extra.classe ? ' ' + extra.classe : ''}"><div class="decl-tuile-l">${label}</div><div class="decl-tuile-v">${valeur}</div>${extra && extra.sous ? `<div class="decl-tuile-s">${extra.sous}</div>` : ''}</div>`;
+  const tuiles = l => l.some(Boolean) ? '<div class="decl-tuiles">' + l.join('') + '</div>' : '';   // jamais une tuile pour un chiffre inconnu
   const ratioTxt = ratioDeclarationTexte(c);
   const carteRecensement = `
     <div class="card" id="decl-recensement">
       <div class="prm-titre" style="margin-bottom:2px;">Recensement au 1er janvier ${an}</div>
       <div class="prm-note" style="margin:0 0 12px;">Animaux présents sur l'exploitation à cette date</div>
-      <div class="decl-tuiles">
-        ${tuile('Brebis présentes', c.recensement.brebis, tonDeclarationTuile('brebis', c))}
-        ${tuile('Béliers présents', c.recensement.beliers, tonDeclarationTuile('beliers', c))}
-        ${tuile('Agnelles &gt;6 mois présentes', c.recensement.agnelles, tonDeclarationTuile('agnelles', c))}
-        ${tuile('Agneaux nés en ' + (an - 1), c.recensement.agneauxNes, tonDeclarationTuile('agneauxNes', c))}
-      </div>
+      ${c.recensementInsuffisant ? `<div class="prm-note" style="margin:0;">${texteDonneesInsuffisantes(c)}</div>` : ''}
+      ${tuiles([
+        c.recensementInsuffisant ? '' : tuile('Brebis présentes', c.recensement.brebis, tonDeclarationTuile('brebis', c)),
+        c.recensementInsuffisant ? '' : tuile('Béliers présents', c.recensement.beliers, tonDeclarationTuile('beliers', c)),
+        c.recensementInsuffisant ? '' : tuile('Agnelles &gt;6 mois présentes', c.recensement.agnelles, tonDeclarationTuile('agnelles', c)),
+        c.recensement.agneauxNes === null ? '' : tuile('Agneaux nés en ' + (an - 1), c.recensement.agneauxNes, tonDeclarationTuile('agneauxNes', c), { sous: texteAnneeIncomplete(c) })
+      ])}
       ${texteInventaireDeclaration(c) ? `<div class="prm-note" id="decl-inventaire" style="margin:10px 0 0;">${texteInventaireDeclaration(c)}</div>` : ''}
     </div>`;
   const carteRatio = `
@@ -32823,7 +32825,8 @@ function renderDeclarationAnnuelle() {
       <div class="prm-titre" style="margin-bottom:2px;">Ratio PAC (aide ovine) · ${an - 1}</div>
       <div class="prm-note" style="margin:0 0 12px;">Calculé sur l'année précédente</div>
       ${c.ratioDonneesInsuffisantes ? `
-        <div class="prm-note" style="margin:0;">Données insuffisantes (aucune donnée dans l'appli avant ${c.premiereAnnee}).</div>
+        <div class="prm-note" style="margin:0${c.anneeIncomplete ? ' 0 12px' : ''};">${texteDonneesInsuffisantes(c)}</div>
+        ${tuiles([c.anneeIncomplete ? tuile('Agneaux vendus', c.agneauxVendusRatio, tonDeclarationTuile('agneauxVendus', c), { sous: texteAnneeIncomplete(c) }) : ''])}
       ` : `
         <div class="decl-tuiles">
           ${tuile('Brebis présentes au 1er janvier', c.brebisRatio, tonDeclarationTuile('brebisRatio', c))}
@@ -32865,16 +32868,18 @@ function buildDeclarationAnnuellePdfBytes(annee, c) {
   const doc = pdfProdDoc();
   doc.page('Déclaration annuelle', 'Déclaration ' + annee + ' · année civile, indépendante de la campagne agricole', pdfPied('Déclaration annuelle', 'Année ' + annee));
   doc.section('Recensement au 1er janvier ' + annee, 'Animaux présents sur l\'exploitation à cette date');
-  doc.tuiles([
+  const nes = c.recensement.agneauxNes === null ? [] : [pdfTuile(tonDeclarationTuile('agneauxNes', c), 'Agneaux nés en ' + (annee - 1), c.recensement.agneauxNes, texteAnneeIncomplete(c))];
+  if (c.recensementInsuffisant) doc.note(texteDonneesInsuffisantes(c), 10);
+  else doc.tuiles([
     pdfTuile(tonDeclarationTuile('brebis', c), 'Brebis présentes', c.recensement.brebis),
     pdfTuile(tonDeclarationTuile('beliers', c), 'Béliers présents', c.recensement.beliers),
-    pdfTuile(tonDeclarationTuile('agnelles', c), 'Agnelles >6 mois présentes', c.recensement.agnelles),
-    pdfTuile(tonDeclarationTuile('agneauxNes', c), 'Agneaux nés en ' + (annee - 1), c.recensement.agneauxNes)
-  ]);
+    pdfTuile(tonDeclarationTuile('agnelles', c), 'Agnelles >6 mois présentes', c.recensement.agnelles)
+  ].concat(nes));
   if (texteInventaireDeclaration(c)) doc.note(texteInventaireDeclaration(c), 8.5);
   doc.section('Ratio PAC (aide ovine) · ' + (annee - 1), 'Calculé sur l\'année précédente');
   if (c.ratioDonneesInsuffisantes) {
-    doc.note('Données insuffisantes (aucune donnée dans l\'appli avant ' + c.premiereAnnee + ').', 10);
+    doc.note(texteDonneesInsuffisantes(c), 10);
+    if (c.anneeIncomplete) doc.tuiles([pdfTuile(tonDeclarationTuile('agneauxVendus', c), 'Agneaux vendus', c.agneauxVendusRatio, texteAnneeIncomplete(c))]);
   } else {
     const ratio = ratioDeclarationTexte(c);
     doc.tuiles([
@@ -38606,10 +38611,10 @@ function chiffresReglementaire() {
   const dernier = registreMouvementsRows().reduce((m, r) => (r.date && r.date > m ? r.date : m), '');
   const annee = new Date().getFullYear() + 1;   // prochain recensement : 1er janvier qui vient
   return { dc, registre: { present: A.actifs, brebis: (A.parCategorie.brebis || {}).actifs || 0, beliers: (A.parCategorie.beliers || {}).actifs || 0, agnelles: (A.parCategorie.agnelles || {}).actifs || 0, dernier },
-    declaration: { annee, recensement: declarationAnnuelleChiffres(annee).recensement } };
+    declaration: { annee, chiffres: declarationAnnuelleChiffres(annee) } };
 }
 function renderReglementairePc() {
-  const C = chiffresReglementaire(), dc = C.dc, R = C.registre, D = C.declaration.recensement;
+  const C = chiffresReglementaire(), dc = C.dc, R = C.registre, DC = C.declaration.chiffres, D = DC.recensement;
   const pl = (n, s, p) => n + ' ' + (n > 1 ? p : s);
   const carte = (vue, icone, titre, tuiles, note) => `<div class="card rg-carte" role="button" tabindex="0" data-vue="${vue}" id="rg-${vue}">
       <div class="rg-tete"><span class="rg-ic">${icone}</span><p class="brd-ttl" style="margin:0;">${titre}</p><span class="rg-ouvrir">Ouvrir ›</span></div>
@@ -38624,8 +38629,8 @@ function renderReglementairePc() {
       pcKpi('Effectif présent', R.present, pl(R.brebis, 'brebis', 'brebis') + ' · ' + pl(R.beliers, 'bélier', 'béliers') + ' · ' + pl(R.agnelles, 'agnelle', 'agnelles'), 'vert'),
       R.dernier ? 'Dernier mouvement le ' + formatDateFr(R.dernier) : 'Aucun mouvement au registre'),
     carte('declaration-annuelle', ICON_DECLARATION, 'Déclaration annuelle',
-      pcKpi('Brebis', D.brebis, '', 'vert') + pcKpi('Béliers', D.beliers, '', 'bleu') + pcKpi('Agnelles', D.agnelles, '', 'ambre'),
-      'Recensement au 1er janvier ' + C.declaration.annee + ' · ' + pl(D.agneauxNes, 'agneau né', 'agneaux nés') + ' en ' + (C.declaration.annee - 1))
+      pcKpi('Brebis', D.brebis, '', 'vert') + pcKpi('Béliers', D.beliers, '', 'bleu') + pcKpi('Agnelles', D.agnelles, '', 'ambre'),   // 1er janvier qui vient : toujours après le démarrage d'Ovilog
+      'Recensement au 1er janvier ' + C.declaration.annee + (D.agneauxNes === null ? '' : ' · ' + pl(D.agneauxNes, 'agneau né', 'agneaux nés') + ' en ' + (C.declaration.annee - 1) + (DC.anneeIncomplete ? ' (' + texteAnneeIncomplete(DC) + ')' : '')))
   ].join('');
   app.appendChild(bloc);
   bloc.querySelectorAll('.rg-carte').forEach(c => {

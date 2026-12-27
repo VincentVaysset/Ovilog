@@ -23,6 +23,7 @@ Appareil : PC pour l'import, mobile ou PC pour classer
 ## Ce que ça change
 
 - Un animal sans date, ou daté du jour de l'import, compte présent depuis le début de la campagne : effectif de départ, taux de mises
-  bas, Déclaration. Sa date enregistrée ne change pas.
+  bas. Sa date enregistrée ne change pas.
+- Déclaration annuelle : un 1er janvier d'avant vos premières fiches affiche « Données insuffisantes (Ovilog commencé le …) ».
 - Un animal avec une autre date d'entrée compte à partir de cette date.
 - Un inventaire de départ n'est ni un achat, ni une naissance, et n'est jamais à notifier.

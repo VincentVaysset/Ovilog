@@ -26,8 +26,8 @@
 *Synthèse à jour : elle fait foi. La section « 3 bis » garde l'historique tel qu'il a été écrit au fil des jours ; un point y est parfois dépassé.*
 
 ### Version à auditer
-- **Stable candidate : 1.0.590**, `main` = `1ba8fea` (pull request 54, fusionnée le 27/12 sur accord du propriétaire, contenu identique à la version de test 1.0.589 qu'il a essayée sur PC et mobile). Elle naît en pre-release : c'est le PROPRIÉTAIRE qui la passe en « latest » (GitHub › Releases). Tant qu'il ne l'a pas fait, « latest » = 1.0.561.
-- **Branche de travail** : `claude/sheep-herd-android-app-7tlcq1`, repartie de `main` après la fusion ; elle ne porte en plus que des notes de passation, jamais un changement de l'appli.
+- **Stable : 1.0.590**, `main` = `1ba8fea` (pull request 54, fusionnée le 27/12 ; contenu identique à la version de test 1.0.589 essayée par le propriétaire). Passée en « latest » par lui le 27/12, installée chez lui sur PC et mobile.
+- **À auditer : la branche de travail** `claude/sheep-herd-android-app-7tlcq1`, à son dernier commit : elle repart de la 1.0.590 et porte en plus les règles ajoutées le 27/12, « Gardée (renouvellement) » partout et la Déclaration avant le démarrage d'Ovilog. Version = la version de test publiée par le dernier push de cette branche (le n° est celui du run GitHub, donné par le propriétaire au lancement de l'audit).
 - **Lancer la batterie** : `cd tests`, `npm ci`, `npx playwright install chromium` (ou `export CHROMIUM_PATH=/opt/pw-browsers/chromium` s'il est déjà là), `pip install pymupdf`, puis `TZ=UTC bash run_all.sh` et `TZ=Europe/Paris bash run_all.sh` : vert = « BATTERIE : TOUT VERT » les deux fois. Un ou plusieurs tests : `bash run_all.sh test_xxx test_yyy`. En parallèle : `OVILOG_PART=k/n` (part k sur n) et `OVILOG_FUSEAUX=UTC` ou `Europe/Paris` (passe des dates seule). `www/` doit être servi une seule fois (port 8998). Ne pas modifier l'appli pendant qu'une batterie tourne. « SKIP » est normal sans les exports réels (jamais dans le dépôt).
 
 ### Fait (depuis la 1.0.561)
@@ -39,14 +39,15 @@
 - Mouvements : « Modifier le lot », même règle pour la sortie d'un seul animal ; « Autre sortie » et type inconnu LUS comme une sortie.
 - Effectif présent : une seule fonction (Registre, Réglementaire, Accueil, listes, Déclaration) ; tuiles du Registre expliquées.
 - Appareil bloqué : seulement « Mise à jour obligatoire », écran revenu aux données enregistrées.
+- APRÈS la 1.0.590 (branche, pas dans la stable) : « Gardée (renouvellement) » partout, fiches comprises ; Déclaration : « Données insuffisantes » avant le démarrage d'Ovilog, « année incomplète » l'année du démarrage (`test_declaration_demarrage`) ; dix règles et la liste fermée des refus dans `CLAUDE.md`.
 - Avant la 1.0.561 : voir « 3 bis » (double bascule, listes du compte jamais perdues, taille des lots envoyés, « Restauration en cours… », Synthèse par campagne, mise à jour en un clic, documentation, fiches PC, cahier de notes…).
 
 ### En cours
-- Passage de la 1.0.590 en « latest » par le propriétaire, puis mise à jour des appareils de l'ami, TOUS le même jour, après synchro et « Exporter mes données » sur chacun. L'ami classe ensuite son troupeau importé dans Registre › Mouvements › « Classer les entrées » (rien n'est classé à sa place).
+- Mise à jour des appareils de l'ami en 1.0.590, TOUS le même jour, après synchro et « Exporter mes données » sur chacun. L'ami classe ensuite son troupeau importé dans Registre › Mouvements › « Classer les entrées » (rien n'est classé à sa place).
 - Audit complet dans une nouvelle session : RAPPORT SANS CODE. Le rapport de l'audit global de novembre 2026 n'est pas dans le dépôt ; ses points et leur suite sont résumés plus bas (« Suites de l'audit global »).
 
 ### À tester
-- **Mise à jour en un clic sur PC, vrai essai Windows : jamais fait.** Le propriétaire l'avait reporté « avant la prochaine promotion » (19/12), donc avant de passer la 1.0.590 en « latest ». Un PC en 1.0.561 doit montrer « Nouvelle version disponible », ne rien télécharger sans clic et n'installer que par « Redémarrer et installer ».
+- **Mise à jour en un clic sur PC, vrai essai Windows : pas confirmé.** Reporté le 19/12 « avant la prochaine promotion » ; la 1.0.590 a été promue sans compte rendu de cet essai : à confirmer par le propriétaire ou par l'ami. Un PC en 1.0.561 doit montrer « Nouvelle version disponible », ne rien télécharger sans clic et n'installer que par « Redémarrer et installer ».
 - PC : champs date en jj/mm/aaaa (Electron en français), à confirmer sur un vrai PC.
 - Module reproduction en conditions réelles : vrai lot IA et vrai lot Éponge, mises bas dans et hors fenêtre, correction du code Repro, lot créé avant une bascule.
 - Import des inséminations sur un vrai fichier du centre.
@@ -55,20 +56,22 @@
 - Lecteur Bluetooth, installation Android et installation Windows : jamais couverts par la batterie, seulement par des essais réels.
 
 ### Reporté, dans cet ordre
-1. **Déclaration : « Données insuffisantes »** avant le démarrage d'Ovilog (plan validé le 27/12, détail en « 3 bis »).
-2. **Plan B** des motifs d'entrée et de sortie (validé le 26/12, détail en « 3 bis ») : précision des « Autre entrée » et rappel EDE, saisie d'« Autre sortie » (seulement si le compte est verrouillé sur une version qui la connaît), création à la main après la première campagne, compte neuf au format 5 (AVANT tout nouveau compte), refus expliqué d'un animal sorti en prêt, puis « Retour de prêt ».
-3. **« Reconsidérer » une agnelle sans perdre ses soins** (accord du 24/12, détail en section 6).
-4. **Compte de l'ami** : verrou de version, puis conversion des libellés (« Morte » → « Mort »), puis nettoyage de l'outillage temporaire (section « Verrou de version… »).
-5. **Documentation** (accord du 09/12, un plan avant chaque étape) : page « Nouveautés » par version, affichée dans la fenêtre de mise à jour à la place du texte technique ; PDF des manuels produits à chaque version, numérotés comme l'appli ; bouton « Aide » qui ouvre le manuel embarqué, lisible hors réseau. Fiches pratiques 02 à 08 : ne pas les rédiger sans demande (fiches 01 et 09 faites).
-6. **Import du contrôle laitier en PDF** (22/12, chantier séparé) ; export Excel / CSV du Bilan brebis SIEOL à réception d'un vrai fichier.
-7. **Documents de circulation** : XML vérifié en local et compteur d'identifiant, mode bâton / main, envoi FTP.
-8. Plus tard : multi-compte par exploitation (patron et salarié), lot « Monte naturelle », rappel de l'écho à la mise bas, colonnes Unotec, laiterie et grilles de paiement, paternité des IA en CLO, « 3 bis », section 6 et `BACKLOG.md`.
+1. **Plan B** des motifs d'entrée et de sortie (validé le 26/12, détail en « 3 bis ») : précision des « Autre entrée » et rappel EDE, saisie d'« Autre sortie » (seulement si le compte est verrouillé sur une version qui la connaît), création à la main après la première campagne, compte neuf au format 5 (AVANT tout nouveau compte), refus expliqué d'un animal sorti en prêt, puis « Retour de prêt ».
+2. **« Reconsidérer » une agnelle sans perdre ses soins** (accord du 24/12, détail en section 6).
+3. **Compte de l'ami** : verrou de version, puis conversion des libellés (« Morte » → « Mort »), puis nettoyage de l'outillage temporaire (section « Verrou de version… »).
+4. **Documentation** (accord du 09/12, un plan avant chaque étape) : page « Nouveautés » par version, affichée dans la fenêtre de mise à jour à la place du texte technique ; PDF des manuels produits à chaque version, numérotés comme l'appli ; bouton « Aide » qui ouvre le manuel embarqué, lisible hors réseau. Fiches pratiques 02 à 08 : ne pas les rédiger sans demande (fiches 01 et 09 faites).
+5. **Import du contrôle laitier en PDF** (22/12, chantier séparé) ; export Excel / CSV du Bilan brebis SIEOL à réception d'un vrai fichier.
+6. **Documents de circulation** : XML vérifié en local et compteur d'identifiant, mode bâton / main, envoi FTP.
+7. Plus tard : multi-compte par exploitation (patron et salarié), lot « Monte naturelle », rappel de l'écho à la mise bas, colonnes Unotec, laiterie et grilles de paiement, paternité des IA en CLO, « 3 bis », section 6 et `BACKLOG.md`.
 
 ### Points relevés dans le code, à regarder pendant l'audit (rien n'est corrigé)
 - Boîtes natives `confirm()` encore présentes hors saisie en série : suppression d'une écho depuis l'Historique des échographies (« irréversible », sans bandeau « Annuler », alors que la fiche le propose), annulation d'un mouvement ou d'un lot, vente ou mort d'un agneau, vide définitive, relevé du tank, prélèvement, pénalité, évènement du calendrier, mise à jour de l'inventaire.
 - `readXlsxRows` : si l'onglet demandé manque ou a été renommé, la PREMIÈRE feuille du fichier est lue à la place (import « Nouveaux animaux » : des brebis pourraient être relues comme béliers ou agnelles). Signalé le 30/10, toujours vrai dans le code.
 - Les pull requests Dependabot ouvertes (Electron, Capacitor, Playwright, Firebase…) n'ont été ni relues ni fusionnées.
 - `cahier_des_charges-1.md` et `guide_demarrage.md` datent du début du projet : en cas d'écart, `CLAUDE.md` fait foi.
+
+### À trancher par le propriétaire APRÈS l'audit (rien de codé)
+- **Recensement affiché avant le jour (27/12)** : avant le 1er janvier, le recensement qui vient est déjà donné comme « Animaux présents à cette date », alors qu'une vente ou une mort peut encore le changer. Faut-il écrire « provisoire » jusqu'au jour même ? Constat : avant le 1er janvier, seule la carte Réglementaire (PC, chantier EDE activé) montre l'année qui vient ; dans l'écran Déclaration annuelle, la liste « Année » s'arrête à l'année civile en cours. Cette carte ouvre donc la Déclaration de l'année en cours, pas celle dont elle montre les chiffres.
 
 ## 3 bis. Historique (du plus récent au plus ancien, non réécrit)
 
@@ -77,7 +80,7 @@
 - **DÉCIDÉ (27/12) — Compte NEUF créé avec un numéro de format plus récent** : accepté, PAS dans la stable ; à faire AVEC le plan B et AVANT tout nouveau compte. Le compte neuf naît avec `schemaDonnees` 5 (même rangement que 3 / 4, version connue relevée) : une version d'avant n'envoie rien et affiche « Mettre à jour l'application » ; « Autre sortie » y est donc proposée sans action de l'administrateur. Rien à changer dans `firestore.rules`. Écarté : laisser le compte écrire `verrous/{uid}` (règle du 27/11 : administrateur seul).
 - **27/12 — Stable GELÉE** : plus aucun ajout, sauf un bug trouvé pendant les tests du propriétaire ; publication sur son accord seulement.
 - **27/12 — Deux bugs corrigés pour la stable (push accordé avec les deux retouches ci-dessous)** : 1. Effectif présent : une seule fonction (`effectifPresent`), bélier présent = actif, agnelle devenue brebis comptée une fois au Registre, en Réglementaire et dans la Déclaration (« Agnelles >6 mois présentes » la comptait aussi). 2. Appareil bloqué : tout geste refusé montre seulement « Mise à jour obligatoire » et l'écran revient aux données enregistrées. Dernières retouches : textes « hors agneaux » et « agneaux compris » au Registre, 12 tutoiements corrigés. ENSUITE LA STABLE EST FIGÉE : seulement un bug trouvé pendant les tests du propriétaire.
-- **À FAIRE JUSTE APRÈS LA STABLE (27/12) — Déclaration : « Données insuffisantes » au lieu d'un 0** (règle décidée en août 2026 ; plan VALIDÉ par le propriétaire le 27/12) :
+- **FAIT le 27/12, après la 1.0.590 — Déclaration : « Données insuffisantes » au lieu d'un 0** (règle décidée en août 2026 ; plan VALIDÉ par le propriétaire le 27/12) :
   - Constat : la règle n'existe que pour le ratio PAC, jamais pour le recensement (0 affiché) ; son seuil (`premiereAnneeDonnees`) est la plus ancienne date d'entrée d'un seul animal : un bélier entré il y a des années fait croire qu'Ovilog a des données depuis ; et il compare des années entières, donc l'année du démarrage passe pour complète. Le ratio de l'année suivante lit alors 0 brebis au 1er janvier : « Non disponible » (jamais un faux ratio), mais les tuiles « 0 » et « Agneaux vendus » restent affichées.
   - PRINCIPE du propriétaire (27/12) : Ovilog commence quand l'éleveur a l'application ; tout ce qui est avant = « Données insuffisantes ». À écrire avec sa date dans `CLAUDE.md` en même temps que le code.
   - Correction validée : UNE date, le démarrage d'Ovilog = jour de création des premières fiches (jamais une date d'entrée tapée), lue par l'écran, le PDF et la carte Réglementaire. Recensement au 1er janvier d'avant ce jour : « Données insuffisantes (Ovilog commencé le …) » pour brebis, béliers, agnelles, MÊME pour un troupeau classé « Inventaire de départ » : remplace, pour la Déclaration SEULEMENT, « comptés présents depuis le début de la campagne » (la ligne « N animaux de l'inventaire de départ… » de la Déclaration, le manuel, `CLAUDE.md` et `test_inventaire_depart` sont à revoir). Les bilans de campagne ne changent pas : le troupeau de départ y compte depuis le début de la campagne. Agneaux nés et vendus de l'année du démarrage : nombre gardé, avec « depuis le …, année incomplète ». Ratio : seulement si le 1er janvier ET toute l'année précédente sont couverts, sinon « Données insuffisantes », aucune tuile à 0. Aucune donnée modifiée.

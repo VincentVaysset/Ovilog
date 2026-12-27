@@ -53,7 +53,7 @@ for (const pc of [true, false]) {
     return { debut: B.effectif, entrees: B.nbEntrees, base: B.base, mortes: M.mortes, pmb: br.groupes.total.presentes, mb: br.groupes.total.misesBas, mvt: [br.mouvements.brebis.total.entrees.total, br.mouvements.agnelles.entrees.total], tard: br.horsBilan.entreesTardives, renouv: sectionsSynthese(S)[0].lignes ? '' : '', d27: D(2027), d26: D(2026), ecarts: S.ecarts.length }; });
   await page.evaluate(jeu, {}); await troupeau();
   const c0 = await chiffres();
-  eq([c0.debut, c0.entrees, c0.base, c0.mortes, c0.mvt, c0.d27, c0.d26], [1, 7, 8, 1, [7, 2], [6, 1, 0], [1, 0, 0]], T + ' : avant : ' + JSON.stringify(c0));
+  eq([c0.debut, c0.entrees, c0.base, c0.mortes, c0.mvt, c0.d27, c0.d26], [1, 7, 8, 1, [7, 2], [6, 1, 0], [null, null, null]], T + ' : avant : ' + JSON.stringify(c0));
   check(/9 « Autre entrée » à classer/.test(await texte('#carte-classer-entrees')), T + ' : carte : ' + await texte('#carte-classer-entrees'));
   await page.click('#btn-classer-entrees');
   eq(await page.evaluate(() => [document.querySelectorAll('#classer-entrees input:checked').length, document.querySelectorAll('.ca-motif.selected').length, document.getElementById('ca-valider').disabled]), [0, 0, true], T + ' : rien de coché ni de choisi');
@@ -70,7 +70,7 @@ for (const pc of [true, false]) {
   eq(await page.evaluate(() => JSON.stringify(DB) === AVANT), true, T + ' : rien d\'écrit avant la confirmation');
   await page.click('#ca-oui'); await page.waitForTimeout(100);
   const c1 = await chiffres();
-  eq([c1.debut, c1.entrees, c1.base, c1.mortes, c1.mvt, c1.d27, c1.d26, c1.ecarts], [6, 2, 8, 1, [1, 1], [6, 1, 1], [1, 0, 0], c0.ecarts], T + ' : après : ' + JSON.stringify(c1));
+  eq([c1.debut, c1.entrees, c1.base, c1.mortes, c1.mvt, c1.d27, c1.d26, c1.ecarts], [6, 2, 8, 1, [1, 1], [6, 1, 1], [null, null, null], c0.ecarts], T + ' : après : ' + JSON.stringify(c1));
   check(c1.pmb >= c0.pmb && c1.mb === c0.mb, T + ' : reproduction : présentes comptées, mises bas inchangées');
   eq(await page.evaluate(() => { const D = JSON.parse(JSON.stringify(DB)), v = x => { if (Array.isArray(x)) x.forEach(v); else if (x && typeof x === 'object') { delete x.motifEntree; Object.values(x).forEach(v); } }; v(D); return JSON.stringify(D) === AVANT; }), true, T + ' : un seul champ ajouté : cause, dates, origine intactes');
   eq(await page.evaluate(() => [DB.brebis[0].dateEntree, registreMouvementsRows().filter(r => r.type === 'Inventaire de départ').length, registreMouvementsRows().find(r => r.eid === DB.brebis[0].eid && r.typeBrut === 'Entrée').date, DB.brebis.concat(DB.beliers).some(b => causeEntreeEde(b.mouvements[0]) && b.id !== 'b6')]), ['2026-10-23', 9, '2026-10-23', false], T + ' : date enregistrée affichée telle quelle, jamais à notifier');
@@ -106,10 +106,14 @@ for (const pc of [true, false]) {
     DB.brebis.concat(DB.agnelles).forEach(b => { b.mouvements[0].motifEntree = 'inventaire'; });
     return { d26: D(), renouv: S && [S.n, S.p], tuile: tuilesSynthese(bilanTechniqueData()).find(t => t[1] === 'renouvellement')[2] };
   });
-  eq(mars, { d26: [0, 0], renouv: ['—', '—'], tuile: '—' }, T + ' : jamais avant le début de la campagne de l\'import ; renouvellement inconnu la 1re campagne');
+  eq(mars, { d26: [null, null], renouv: ['—', '—'], tuile: '—' }, T + ' : jamais avant le début de la campagne de l\'import ; renouvellement inconnu la 1re campagne');
   await page.clock.setFixedTime(new Date('2027-03-15T09:00:00'));
   await page.evaluate(jeu, { jour: '2027-03-10' });
-  await page.evaluate(() => { DB.brebis = [f('b1', '21001'), f('b2', '21002', { dateEntree: '2027-02-01', mouvements: [{ id: 'e2', type: 'Entrée', cause: 'Import Nouveaux animaux (née)', date: '2027-02-01' }] })]; DB.agnelles = [f('a1', '66001', { origine: 'née' }), f('a2', '77002', { origine: 'née' })];
+  // Ovilog commencé le 10/03/2027 : le 1er janvier 2027 n'est pas connu, MÊME pour un troupeau classé « Inventaire de départ » (principe du 27/12)
+  await page.evaluate(() => { DB.brebis = [f('b1', '21001')]; DB.agnelles = []; DB.brebis[0].mouvements[0].motifEntree = 'inventaire'; declarationAnneeSelectionnee = 2027; render('declaration-annuelle'); });
+  check(/Données insuffisantes \(Ovilog commencé le 10\/03\/2027\)/.test(await texte('#decl-recensement')) && !(await page.$('#decl-inventaire')) && !(await page.$('.decl-tuile')), T + ' : démarrage après le 1er janvier : données insuffisantes, aucune tuile');
+  // Ovilog commencé avant ce 1er janvier (première fiche le 10/12/2026), inventaire complété en mars : compté présent, la ligne le dit
+  await page.evaluate(() => { DB.beliers = [f('m1', '41001', { statut: 'actif', createdAt: new Date('2026-12-10T10:00:00').getTime(), dateEntree: '2026-12-10', mouvements: [{ id: 'em', type: 'Entrée', cause: 'Achat', date: '2026-12-10' }] })]; DB.brebis = [f('b1', '21001'), f('b2', '21002', { dateEntree: '2027-02-01', mouvements: [{ id: 'e2', type: 'Entrée', cause: 'Import Nouveaux animaux (née)', date: '2027-02-01' }] })]; DB.agnelles = [f('a1', '66001', { origine: 'née' }), f('a2', '77002', { origine: 'née' })];
     DB.brebis.concat(DB.agnelles).forEach(b => { b.mouvements[0].motifEntree = 'inventaire'; }); declarationAnneeSelectionnee = 2027; render('declaration-annuelle'); });
   eq(await page.evaluate(() => { const c = declarationAnnuelleChiffres(2027); return [c.recensement.brebis, c.recensement.agnelles, c.inventaireDebut]; }), [1, 1, { nb: 3, date: '2026-08-01' }].map((x, i) => i === 2 ? { nb: 3, date: '2026-08-01' } : x), T + ' : Déclaration 2027 après un import de mars : inventaire présent, vraie date respectée, agnelle de l\'année exclue');
   check(/3 animaux de l'inventaire de départ, sans vraie date d'entrée : comptés présents depuis le début de la campagne \(01\/08\/2026\)/.test(await texte('#decl-inventaire')), T + ' : ligne de la Déclaration : ' + await texte('#decl-inventaire'));
