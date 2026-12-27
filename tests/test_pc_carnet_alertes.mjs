@@ -79,6 +79,7 @@ await t('Autoconsommation'); check(await page.evaluate(() => !!document.getEleme
 await t('Mort'); check(await page.evaluate(() => !document.getElementById('alerte-vente-delai')), 'Mort : pas d\'alerte');
 await t('Perte'); check(await page.evaluate(() => !document.getElementById('alerte-vente-delai')), 'Perte : pas d\'alerte');
 // jamais bloquante : on valide la vente malgré l'alerte, la date saisie n'est pas corrigée
+await page.clock.setFixedTime(new Date('2026-10-10T09:00:00'));   // une vente ne se saisit jamais à l'avance (refus, 27/12) : l'horloge est au jour de la vente
 await t('Vente'); await page.fill('#f-date', '2026-10-10');
 await page.click('#acheteur-list .chip');
 await page.click('#btn-save-mouvement');

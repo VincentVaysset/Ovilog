@@ -3,6 +3,7 @@
 Où : PC
 
 - Mêmes onglets que sur le téléphone : « Nouveau soin », « Soins réalisés », « Sous délai », « Produits », « Ordonnances ».
+- Date du soin future, ou vieille de plus d'un an : « Date à vérifier », à vous de trancher.
 - Choix des animaux : tapez un n° puis Entrée, ou cliquez sur une ligne ; filtres par catégorie, millésime et lot.
 - « N° ordonnance » : les ordonnances qui contiennent le produit du soin sont en tête, avec leurs produits ; une seule = déjà choisie
   (modifiable), un choix fait à la main n'est jamais remplacé. Sous la case : « Contient : … ».

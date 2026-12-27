@@ -80,6 +80,7 @@ Sans `URL_AVANT`, seuls les attendus de la version actuelle sont vérifiés.
 | `test_bascule_hors_reseau` | Deux appareils : saisies hors réseau (soin, note, vente, mort, agnelle gardée ou achetée, père, soin modifié, retour « à trier ») pendant un changement de campagne ; 0 perte, 0 doublon, chiffres de la nouvelle campagne justes, Synthèse figée intacte ; appli restée ouverte, puis fermée et rouverte |
 | `test_bascule_reports` | Mêmes reports, cas limites dans la page (PC et mobile) : rejoués = identiques, brebis introuvable, vente contredite, n° déjà porté, gardée des deux côtés, saisie reçue pendant l'opération, rappel avant de valider |
 | `test_imports_fichiers_faux` | Imports avec des fichiers faux ou abîmés, fabriqués d'après les vrais modèles : onglet absent ou renommé, colonnes échangées ou en trop, fichier d'un autre import, ligne vide au milieu, cahier SIEOL sans résumé, PDF et sauvegarde abîmés ou vides |
+| `test_dates_impossibles` | Dates à la saisie, PC et mobile : vente ou mort future, sans date ou avant la naissance refusées ; mise bas, soin, relevé du tank ou autre sortie à une date douteuse = question, jamais un blocage |
 | `test_campagne_points_1_2_3` | Point de restauration interne, confirmation avant le seuil (horloge simulée), partage à la demande |
 | `test_sync_batching_reel` | Synchro par `writeBatch`, convergence de 2 appareils, modification concurrente pendant la bascule |
 | `test_regression_manuelle_point6` | Non-régression : écho, mise bas, mouvement, traitement, import CSV, entre 2 appareils |

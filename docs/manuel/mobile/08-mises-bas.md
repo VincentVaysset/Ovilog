@@ -14,7 +14,7 @@ Où : Mobile
 ## Contrôles
 
 - Brebis qui a déjà mis bas cette campagne : blocage, avec « Ouvrir la fiche » ou « Modifier l'agnelage existant ».
-- Date future, brebis marquée vide définitive, plusieurs brebis pour un même n° : message, à vous de trancher.
+- Date future ou hors de la campagne, brebis marquée vide définitive, plusieurs brebis pour un même n° : message, à vous de trancher.
 - Un chiffre d'année de la boucle qui ne colle pas : simple alerte.
 
 ## Agneaux sans n°

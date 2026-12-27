@@ -7,6 +7,7 @@ Onglets : « Nouveau soin », « Soins réalisés », « Sous délai », « Prod
 ## Nouveau soin
 
 1. Le soin : date, durée, type (Vaccin, Traitement, Autre), catégorie, produit, dose, voie. Les délais viennent de la fiche produit.
+   Date future, ou vieille de plus d'un an : « Date à vérifier », à vous de trancher.
 2. Les animaux : bipez, tapez un n° ou cochez. Un agneau pas encore bouclé est proposé par sa mère (« sans n° »).
 - Le n° d'ordonnance est facultatif : vous pourrez le compléter plus tard. Chaque ordonnance montre son n°, sa date et ses produits ;
   celles qui contiennent le produit du soin sont en tête. S'il n'y en a qu'une, elle est déjà choisie (modifiable). Sous la case :

@@ -8290,6 +8290,36 @@ function questionCharte(titre, texte, libOui, libNon, onOui, onNon) {
   ov.addEventListener('click', e => { if (e.target === ov) { fermer(); if (onNon) onNon(); } });
 }
 
+/* ---------- Dates impossibles ou douteuses à la saisie (lot 4, 27/12) ----------
+   ERREUR CERTAINE = refus (liste fermée de CLAUDE.md) : sortie sans date, vente ou mort dans le futur, sortie avant la naissance (l'entrée connue reste
+   contrôlée par chaque écran). DOUTE = question « … quand même ? », jamais un blocage : autre sortie dans le futur, sortie d'une brebis avant sa mise bas,
+   mise bas ou soin à une date douteuse, relevé du tank dans le futur. Fonctions pures, une seule règle pour tous les écrans. */
+const estDateISO = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+function refusDateSortie(type, date, naissance) {
+  if (!estDateISO(date)) return 'Choisissez une date.';
+  if (date > jourAujourdhuiISO() && [TYPE_MVT.VENTE, TYPE_MVT.VENTE_REPRO, TYPE_MVT.MORT].includes(typeMvt(type))) return 'La date ne peut pas être dans le futur.';
+  const ne = naissance ? String(naissance).slice(0, 10) : '';
+  return ne && date < ne ? 'La date de sortie (' + formatDateFr(date) + ') ne peut pas être antérieure à la naissance (' + formatDateFr(ne) + ').' : '';
+}
+const texteDateFuture = date => 'La date saisie (' + formatDateFr(date) + ') est postérieure à aujourd\'hui.';
+function doutesDateSortie(animaux, date) {
+  const t = date > jourAujourdhuiISO() ? [texteDateFuture(date)] : [], l = [];
+  (animaux || []).forEach(a => { const d = ((a && a.agnelages) || []).map(x => String((x && x.date) || '').slice(0, 10)).filter(x => x > date).sort().pop(); if (d) l.push(numeroAnimal(a) + ' le ' + formatDateFr(d)); });
+  if (l.length) t.push('Mise bas enregistrée après cette sortie (' + formatDateFr(date) + ') : ' + l.slice(0, 5).join(', ') + (l.length > 5 ? ' et ' + (l.length - 5) + (l.length > 6 ? ' autres' : ' autre') : '') + '.');
+  return t;
+}
+function doutesDateSoin(date) {
+  const auj = jourAujourdhuiISO();
+  if (date > auj) return [texteDateFuture(date) + ' Le délai d\'attente partirait de ce jour-là.'];
+  return date < (Number(auj.slice(0, 4)) - 1) + auj.slice(4) ? ['Ce soin est daté du ' + formatDateFr(date) + ', il y a plus d\'un an.'] : [];
+}
+// Rien à signaler : le geste se fait tout de suite ; sinon UNE question de la charte, rien n'est fait avant la réponse. Jamais deux questions de suite : « suite »
+// (ce que l'écran confirme d'habitude) est dit dans la même question, et geste(true) ne redemande rien.
+function avecDateAVerifier(doutes, geste, suite) {
+  if (!doutes.length) { geste(false); return; }
+  questionCharte('Date à vérifier', doutes.concat(suite || []).join(' ') + ' Enregistrer quand même ?', 'Enregistrer avec cette date', 'Corriger la date', () => geste(true));
+}
+
 /* ---------- Bip sonore de confirmation de scan ---------- */
 function playBeep(freq, dur, type) {
   // Réglage « Bip sonore » (Paramètres › Lecteur, propre à l'appareil) : coupe tous les bips, scan comme saisie manuelle et recherche.
@@ -13463,10 +13493,13 @@ function erreursMouvementPc(E, animaux) {
   const cfg = CATEGORIE_ANIMAL_CONFIG[E.categorie], err = [];
   if (!E.type) err.push('Choisissez le type de mouvement.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(E.date || '')) err.push('La date est obligatoire.');
+  else if (E.type && refusDateSortie(E.type, E.date)) err.push(refusDateSortie(E.type, E.date));
   if (E.type && cfg.motifsVente.includes(E.type) && !E.acheteur) err.push('L\'acheteur est obligatoire pour ce type (sélectionnez-le ou ajoutez-le au répertoire).');
   if (animaux.length === 0) err.push('Sélectionnez au moins ' + cfg.singulier + '.');
   const enAvance = /^\d{4}-\d{2}-\d{2}$/.test(E.date || '') ? animaux.find(a => { const d = premierMouvementDate(a.obj.mouvements, ['Entrée']); return d && E.date < d; }) : null;
   if (enAvance) err.push('N°' + libelleNumeroMv(enAvance) + ' est entré(e) le ' + formatDateFr(premierMouvementDate(enAvance.obj.mouvements, ['Entrée'])) + ', après la date de sortie choisie (' + formatDateFr(E.date) + ') : corrigez la date ou décochez cet animal.');
+  const neApres = !enAvance && estDateISO(E.date) ? animaux.find(a => { const ne = a.naissance || dateNaissanceConnue(a.eid); return ne && E.date < String(ne).slice(0, 10); }) : null;
+  if (neApres) err.push('N°' + libelleNumeroMv(neApres) + ' : ' + refusDateSortie(E.type, E.date, neApres.naissance || dateNaissanceConnue(neApres.eid)));
   return err;
 }
 // Écriture d'un mouvement collectif : même chemin que l'écran mobile (applySortie de la catégorie + DB.mouvementsCollectifs). L'appelant a déjà validé et confirmé.
@@ -13506,6 +13539,9 @@ function texteConfirmationMouvementPc(E, animaux) {
     + (E.categorie === 'agnelles' ? '\n\nLes agnelles sortiront du roster de renouvellement : l\'annulation automatique ne sera pas possible.' : '')
     + '\n\nUn mouvement sera enregistré par animal ; vous pourrez annuler le lot ensuite' + (E.categorie === 'agnelles' ? ' (sauf agnelles)' : '') + '.';
 }
+// Date douteuse d'un lot : une seule question pour tout le lot, qui dit aussi ce qui va être enregistré
+function suiteDateCollectif(E, n) { return recapMouvementPc(E, n) + '.' + (E.categorie === 'agnelles' ? ' ' + AGNELLE_SORTIE_SANS_ANNULER : ''); }
+const AGNELLE_SORTIE_SANS_ANNULER = 'La sortie d\'une agnelle ne s\'annule pas ensuite.';
 function messageEnregistreMouvementPc(rec) { return '<b>Enregistré</b> : ' + rec + ' (un mouvement par animal).'; }
 
 function renderMouvementsPc() {
@@ -13591,12 +13627,14 @@ function renderMouvementsPc() {
     E.erreurs = erreursMouvementPc(E, animaux); E.message = '';
     if (E.erreurs.length) { renderMouvementsPc(); const z = document.getElementById('mv-erreurs'); if (z) z.scrollIntoView({ block: 'nearest' }); return; }
     const msg = texteConfirmationMouvementPc(E, animaux);
-    if (!confirm(msg)) return;
+    avecDateAVerifier(doutesDateSortie(animaux.map(a => a.obj), E.date), demande => {
+    if (!demande && !confirm(msg)) return;
     appliquerMouvementCollectifPc({ categorie: E.categorie, type: E.type, cause: E.cause, acheteur: E.acheteur, date: E.date, animaux }, () => {
       const nb = animaux.length, cat = E.categorie, rec = recapMouvementPc(E, nb);
       mvPcEtat = mvPcEtatInitial(); mvPcEtat.categorie = cat; mvPcEtat.message = messageEnregistreMouvementPc(rec);
       renderMouvementsPc();
     });
+    }, suiteDateCollectif(E, animaux.length));
   };
   dessiner();
   if (typeof mouvementsPassesPcHtml === 'function') mouvementsPassesPcHtml($('mv-passes'));
@@ -14905,7 +14943,9 @@ function showLambSortieModal(lamb, type, onDone) {
   overlay.querySelector('#lambsortie-confirm').onclick = () => {
     const err = overlay.querySelector('#lambsortie-err');
     const date = overlay.querySelector('#lambsortie-date').value;
-    if (!date) { err.textContent = "Choisissez une date."; err.classList.remove('hidden'); return; }
+    const miseBas = mereALOuverture && (mereALOuverture.agnelages || []).find(a => (a.lambs || []).includes(lamb));
+    const refus = refusDateSortie(isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT, date, miseBas && miseBas.date);
+    if (refus) { err.textContent = refus; err.classList.remove('hidden'); return; }
     if (isVendu && !acheteur) { err.textContent = "Sélectionnez ou ajoutez un acheteur."; err.classList.remove('hidden'); return; }
     if (!confirm((isVendu ? 'Confirmer la vente' : 'Confirmer la mort') + ' de l\'agneau ' + numeroAgneauTexte(lamb) + ' ?')) return;
     const lv = agneauVivant(lamb, mereALOuverture);   // agneau relu dans la fiche de sa mère au moment du geste
@@ -17735,12 +17775,26 @@ function renderAddAgnelage(sheepId) {
     addLamb(); proposerBoucle(lambCount);
   }
 
+  // Date douteuse (mêmes règles que les saisies rapides) : question, puis le même geste est rejoué ; en modification, seulement si la date change
+  let dateMiseBasConfirmee = null;
+  const doutesDateSaisie = () => {
+    const date = document.getElementById('f-date').value;
+    if (dateMiseBasConfirmee === date || (editing && date === existing.date)) return [];
+    return doutesDateMiseBas(editing ? null : sheep, date, editing && typeof existing.campagne === 'number' ? existing.campagne : DB.campagneDebut).map(x => x.message);
+  };
+  const demanderDateMiseBas = () => {
+    const date = document.getElementById('f-date').value, doutes = doutesDateSaisie();
+    if (!doutes.length) return false;
+    avecDateAVerifier(doutes, () => { dateMiseBasConfirmee = date; document.getElementById('btn-save-agnelage').click(); });
+    return true;
+  };
   document.getElementById('btn-save-agnelage').onclick = () => {
     const err = document.getElementById('err');
     if (avortement) {
       const date = document.getElementById('f-date').value;
       const r = construireAvortement(sheep, { date, nbAvortons, traite: editing ? existing.avortementTraite !== false : traiteAvo });
       if (r.erreur) { err.textContent = r.erreur; err.classList.remove('hidden'); return; }
+      if (demanderDateMiseBas()) return;
       sheep.agnelages = sheep.agnelages || [];
       if (editing) {
         // modification : la mise bas garde ses autres champs (campagne, réponse de traite) ; la traite se règle ensuite par « Pas traite » / « Mise à la traite »
@@ -17847,12 +17901,14 @@ function renderAddAgnelage(sheepId) {
     const zonePertes = document.getElementById('agnelage-pertes');
     const clePertes = pertes.join('|');
     if (pertes.length && pertesConfirmees !== clePertes) {
-      zonePertes.innerHTML = `<div class="msg-charte alerte"><b>Des saisies seront effacées</b>${pertes.map(t => `<span>${echapperHtml(t)}</span>`).join('')}<button type="button" class="btn btn-secondary btn-supprimer" id="btn-pertes-confirmer" style="margin-top:6px;">Enregistrer quand même</button></div>`;
-      document.getElementById('btn-pertes-confirmer').onclick = () => { pertesConfirmees = clePertes; document.getElementById('btn-save-agnelage').click(); };
+      const dateMontree = document.getElementById('f-date').value;   // une date douteuse est dite dans le même message : jamais deux questions de suite
+      zonePertes.innerHTML = `<div class="msg-charte alerte"><b>Des saisies seront effacées</b>${pertes.concat(doutesDateSaisie()).map(t => `<span>${echapperHtml(t)}</span>`).join('')}<button type="button" class="btn btn-secondary btn-supprimer" id="btn-pertes-confirmer" style="margin-top:6px;">Enregistrer quand même</button></div>`;
+      document.getElementById('btn-pertes-confirmer').onclick = () => { pertesConfirmees = clePertes; dateMiseBasConfirmee = dateMontree; document.getElementById('btn-save-agnelage').click(); };
       zonePertes.scrollIntoView && zonePertes.scrollIntoView({ block: 'center' });
       return;
     }
     zonePertes.innerHTML = '';
+    if (demanderDateMiseBas()) return;
     const champs = { date: document.getElementById('f-date').value, lambs: ids.map(id => fusionAgneauModifie(lambs[id], origines[id])), codeRepro, codeSieolRepro: REPRO_CODE_SIEOL[codeRepro] };
     // modification : la mise bas garde ses autres champs, dont sa campagne (une mise bas d'une campagne passée n'est jamais déplacée dans la campagne en cours)
     const agnelage = editing ? Object.assign(JSON.parse(JSON.stringify(existing)), champs) : { date: champs.date, lambs: champs.lambs, campagne: DB.campagneDebut, codeRepro, codeSieolRepro: champs.codeSieolRepro, saisieA: Date.now() };
@@ -19214,6 +19270,20 @@ function misebasCampagneRows() {
 /* ---------- Règles communes de la saisie des mises bas (mobile ET PC : une seule fonction métier) ----------
    Une mise bas par campagne. BLOQUER : EID inconnu (ou déjà pris ailleurs), brebis ayant déjà mis bas. ALERTER (jamais bloquer) : date future, brebis vide définitive.
    Aucun encart permanent : un message n'apparaît que lorsqu'une règle se déclenche. */
+/* Date d'une mise bas à vérifier (question, jamais un blocage) : absente, dans le futur, hors de la campagne de la mise bas, brebis déjà sortie du troupeau. */
+function doutesDateMiseBas(sheep, dateISO, campagne) {
+  const l = [], d = formatDateFr;
+  if (!estDateISO(dateISO)) l.push({ code: 'date-absente', message: 'Aucune date n\'est saisie.' });
+  else if (dateISO > jourAujourdhuiISO()) l.push({ code: 'date-future', message: texteDateFuture(dateISO) });
+  else if (typeof campagne === 'number') {
+    const passee = campagne === DB.campagneDebut && DB.campagneDateDemarrage ? String(DB.campagneDateDemarrage).slice(0, 10) : null;   // campagne démarrée en avance : ses mises bas en font partie
+    const debut = [campagneDebutISO(campagne), passee].filter(Boolean).sort()[0], fin = campagneFinISO(campagne);
+    if (dateISO < debut || dateISO > fin) l.push({ code: 'hors-campagne', message: 'La date saisie (' + d(dateISO) + ') est hors de la campagne ' + campagneLabel(campagne) + ' (du ' + d(debut) + ' au ' + d(fin) + ').' });
+  }
+  if (sheep && (sheep.statut || 'active') !== 'active') { const s = dateSortieAnimal(sheep); l.push({ code: 'brebis-sortie', message: 'Cette brebis est sortie du troupeau' + (s ? ' le ' + d(s) : '') + ' (' + libelleStatutBrebis(sheep) + ').' }); }
+  return l;
+}
+const CODES_DATE_MISE_BAS = ['date-absente', 'date-future', 'hors-campagne', 'brebis-sortie'];
 function controlesMiseBas(sheep, dateISO) {
   const bloquants = [], alertes = [];
   const idx = sheep ? agnelageCampagneActuelleIdx(sheep) : -1;
@@ -19221,7 +19291,8 @@ function controlesMiseBas(sheep, dateISO) {
     const a = sheep.agnelages[idx];
     bloquants.push({ code: 'deja-mis-bas', agnelageIdx: idx, date: a.date, nbAgneaux: (a.lambs || []).length });
   }
-  if (dateISO && dateISO > jourAujourdhuiISO()) alertes.push({ code: 'date-future', message: 'La date saisie (' + formatDateFr(dateISO) + ') est postérieure à aujourd\'hui.' });
+  if (sheep) alertes.push(...doutesDateMiseBas(sheep, dateISO, DB.campagneDebut));
+  else if (dateISO && dateISO > jourAujourdhuiISO()) alertes.push({ code: 'date-future', message: texteDateFuture(dateISO) });
   if (sheep && idx === -1 && estVideDefinitiveCampagne(sheep)) alertes.push({ code: 'vide-definitive', message: 'Marquée vide définitive cette campagne : l\'enregistrer crée une incohérence, signalée et jamais corrigée seule.' });
   return { bloquants, alertes };
 }
@@ -20038,10 +20109,10 @@ function renderMiseBasRapide() {
       let dateFutureConfirmee = false;
       btnValider.onclick = () => {
         const err = document.getElementById('err');
-        // une date postérieure à aujourd'hui est une alerte à confirmer (jamais corrigée seule)
-        const alerteDate = controlesMiseBas(currentSheep, form.date).alertes.find(x => x.code === 'date-future');
-        if (alerteDate && !dateFutureConfirmee) {   // question de la charte, puis le même geste est rejoué (jamais confirm())
-          questionCharte('Date à vérifier', alerteDate.message, 'Enregistrer avec cette date', 'Corriger la date', () => { dateFutureConfirmee = true; btnValider.click(); });
+        // une date douteuse (future, hors campagne…) est une alerte à confirmer (jamais corrigée seule)
+        const doutes = controlesMiseBas(currentSheep, form.date).alertes.filter(x => CODES_DATE_MISE_BAS.includes(x.code)).map(x => x.message);
+        if (doutes.length && !dateFutureConfirmee) {   // question de la charte, puis le même geste est rejoué (jamais confirm())
+          avecDateAVerifier(doutes, () => { dateFutureConfirmee = true; btnValider.click(); });
           return;
         }
         dateFutureConfirmee = false;
@@ -21164,7 +21235,7 @@ function renderAddMouvement(sheepId) {
 
   wireMouvementForm({
     alerteTraite: true,
-    animal: { label: 'Brebis ' + numeroAnimal(sheep.eid), obj: sheep },
+    animal: { label: 'Brebis ' + numeroAnimal(sheep.eid), obj: sheep }, naissance: dateNaissanceConnue(sheep.eid),
     typeSortie: cfg.typeSortie,
     motifsVente: cfg.motifsVente,
     existing,
@@ -21174,7 +21245,7 @@ function renderAddMouvement(sheepId) {
     // campagne"), l'erreur passait alors totalement inaperçue.
     dateEntreeRef: premierMouvementDate(editing ? sheep.mouvements.filter((m, i) => i !== editContext.idx) : sheep.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvement, dateEntreeSheep) => "La date de sortie (" + formatDateFr(dateMouvement) + ") ne peut pas être antérieure à la date d'entrée de la brebis (" + formatDateFr(dateEntreeSheep) + ").",
-    onSave: (mouvement) => {
+    onSave: (mouvement, dejaDemande) => {
       const refaire = () => { if (currentView === 'detail' && currentSheepId === sheep.id) render('detail', sheep.id); };
       if (editing && modifierSortieSeuleMv({ cat: 'brebis', eid: sheep.eid, animal: 'Brebis ' + numeroAnimal(sheep.eid), ancien: existing, mouvement, oublier: () => { editContext = null; }, retour: () => render('detail', sheep.id), redessiner: refaire })) return;
       garderChampsMouvement(mouvement, existing);
@@ -21191,7 +21262,7 @@ function renderAddMouvement(sheepId) {
       // l'ajout d'un nouveau mouvement, ni sur une simple correction de cause
       // ou d'acheteur qui ne change rien au statut.
       if (editing && fv.statut !== statutAvant) {
-        if (!confirm('Modifier ce mouvement va faire passer le statut de la brebis ' + numeroAnimal(fv.eid) + ' de "' + libelleStatutBrebis({ statut: statutAvant }) + '" à "' + libelleStatutBrebis(fv) + '". Confirmer ?')) {
+        if (!dejaDemande && !confirm('Modifier ce mouvement va faire passer le statut de la brebis ' + numeroAnimal(fv.eid) + ' de "' + libelleStatutBrebis({ statut: statutAvant }) + '" à "' + libelleStatutBrebis(fv) + '". Confirmer ?')) {
           fv.mouvements = avant;
           fv.statut = statutAvant;
           return;
@@ -21296,7 +21367,8 @@ function showVendreAgnelleModal(ag, onDone) {
     const err = overlay.querySelector('#vendre-err');
     const date = overlay.querySelector('#vendre-date').value;
     if (!acheteur) { err.textContent = "Sélectionnez ou ajoutez un acheteur."; err.classList.remove('hidden'); return; }
-    if (!date) { err.textContent = "Choisissez une date."; err.classList.remove('hidden'); return; }
+    const refus = refusDateSortie(TYPE_MVT.VENTE, date, dateNaissanceConnue(ag.eid));
+    if (refus) { err.textContent = refus; err.classList.remove('hidden'); return; }
     const dateEntreeAg = premierMouvementDate(ag.mouvements, ['Entrée']);
     if (dateEntreeAg && date < dateEntreeAg) { err.textContent = "La date de vente (" + formatDateFr(date) + ") ne peut pas être antérieure à la date d'entrée de l'agnelle (" + formatDateFr(dateEntreeAg) + ")."; err.classList.remove('hidden'); return; }
     if (!confirm('Confirmer la vente de la n°' + numeroVisuel(ag.eid) + ' à ' + acheteur + ' ? Cette action est irréversible.')) return;
@@ -22801,7 +22873,7 @@ function renderAddMouvementAgnelle() {
 
   wireMouvementForm({
     cleCauses: 'causesMortaliteAgneaux',
-    animal: { label: 'Agnelle n°' + numeroVisuel(ag.eid), obj: ag },
+    animal: { label: 'Agnelle n°' + numeroVisuel(ag.eid), obj: ag }, naissance: dateNaissanceConnue(ag.eid), suiteDate: editing ? null : AGNELLE_SORTIE_SANS_ANNULER,
     typeSortie: cfg.typeSortie,
     motifsVente: cfg.motifsVente,
     existing,
@@ -22810,10 +22882,10 @@ function renderAddMouvementAgnelle() {
     // deux types pour couvrir les deux origines.
     dateEntreeRef: premierMouvementDate(editing ? ag.mouvements.filter((m, i) => i !== editAgnelleContext.idx) : ag.mouvements, ['Naissance', 'Entrée']),
     erreurDateAnterieure: (dateMouvement, dateEntree) => "La date de sortie (" + formatDateFr(dateMouvement) + ") ne peut pas être antérieure à la date d'entrée de l'agnelle (" + formatDateFr(dateEntree) + ").",
-    onSave: (mouvement) => {
+    onSave: (mouvement, dejaDemande) => {
       const fv = ficheVivante('agnelles', ag);   // fiche relue dans la base au moment du geste
       if (!editing) {
-        if (!confirm('Confirmer ce mouvement pour la n°' + numeroVisuel(fv.eid) + ' ? Elle sortira du roster de renouvellement. Cette action est irréversible.')) return;
+        if (!dejaDemande && !confirm('Confirmer ce mouvement pour la n°' + numeroVisuel(fv.eid) + ' ? Elle sortira du roster de renouvellement. Cette action est irréversible.')) return;
         if (!(DB.agnelles || []).includes(fv)) { elementIntrouvableFiche('Mouvement'); return; }
         cfg.applySortie(fv, mouvement.type, mouvement.cause, mouvement.acheteur, mouvement.date, null);
         editAgnelleContext = null;
@@ -23156,20 +23228,20 @@ function renderAddMouvementAgneau() {
 
   wireMouvementForm({
     cleCauses: 'causesMortaliteAgneaux',
-    animal: { label: 'Agneau n°' + numeroVisuel(lamb.eid), obj: lamb },
+    animal: { label: 'Agneau n°' + numeroVisuel(lamb.eid), obj: lamb }, naissance: ctx.date,
     typeSortie: cfg.typeSortie,
     motifsVente: cfg.motifsVente,
     existing,
     dateEntreeRef: premierMouvementDate(editing ? lamb.mouvements.filter((m, i) => i !== editAgneauContext.idx) : lamb.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvement, dateEntree) => "La date de sortie (" + formatDateFr(dateMouvement) + ") ne peut pas être antérieure à la date d'entrée de l'agneau (" + formatDateFr(dateEntree) + ").",
-    onSave: (mouvement) => {
+    onSave: (mouvement, dejaDemande) => {
       const refaire = () => { if (currentView === 'agneau-detail' && currentAgneauEid === lamb.eid) render('agneau-detail'); };
       if (editing && modifierSortieSeuleMv({ cat: 'agneaux', eid: lamb.eid, animal: 'Agneau n°' + numeroVisuel(lamb.eid), ancien: existing, mouvement, oublier: () => { editAgneauContext = null; }, retour: () => render('agneau-detail'), redessiner: refaire })) return;
       garderChampsMouvement(mouvement, existing);
       // Confirm() ciblé : même principe que showLambSortieModal (garde le
       // même "filet" avant un ajout, jamais sur une simple édition -- voir
       // renderAddMouvement/Belier/Agnelle pour la logique équivalente).
-      if (!editing && !confirm((typeMvt(mouvement.type) === TYPE_MVT.VENTE ? 'Confirmer la vente' : 'Confirmer la mort') + ' de l\'agneau n°' + numeroVisuel(lamb.eid) + ' ?')) return;
+      if (!editing && !dejaDemande && !confirm((typeMvt(mouvement.type) === TYPE_MVT.VENTE ? 'Confirmer la vente' : 'Confirmer la mort') + ' de l\'agneau n°' + numeroVisuel(lamb.eid) + ' ?')) return;
       const lv = agneauVivant(lamb, ctx.mother);   // agneau relu dans la fiche de sa mère au moment du geste
       if (!lv) { agneauIntrouvable('Mouvement'); return; }
       if (!placerElementFiche(lv, 'mouvements', mouvement, existing, editing ? editAgneauContext.idx : undefined)) { elementIntrouvableFiche('Mouvement'); return; }
@@ -23549,14 +23621,14 @@ function renderAddMouvementBelier() {
   app.innerHTML = `<div class="card">${mouvementFormHtml('Bélier ' + numeroAnimal(belier.eid), cfg.typeSortie, existing)}</div>`;
 
   wireMouvementForm({
-    animal: { label: 'Bélier ' + numeroAnimal(belier.eid), obj: belier },
+    animal: { label: 'Bélier ' + numeroAnimal(belier.eid), obj: belier }, naissance: dateNaissanceConnue(belier.eid),
     typeSortie: cfg.typeSortie,
     motifsVente: cfg.motifsVente,
     existing,
     // Cohérence chronologique : voir renderAddMouvement (brebis).
     dateEntreeRef: premierMouvementDate(editing ? belier.mouvements.filter((m, i) => i !== editBelierContext.idx) : belier.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvementBelier, dateEntreeBelier) => "La date de sortie (" + formatDateFr(dateMouvementBelier) + ") ne peut pas être antérieure à la date d'entrée du bélier (" + formatDateFr(dateEntreeBelier) + ").",
-    onSave: (mouvement) => {
+    onSave: (mouvement, dejaDemande) => {
       const refaire = () => { if (currentView === 'belier-detail' && currentBelierId === belier.id) render('belier-detail'); };
       if (editing && modifierSortieSeuleMv({ cat: 'beliers', eid: belier.eid, animal: 'Bélier ' + numeroAnimal(belier.eid), ancien: existing, mouvement, oublier: () => { editBelierContext = null; }, retour: () => render('belier-detail'), redessiner: refaire })) return;
       garderChampsMouvement(mouvement, existing);
@@ -23569,7 +23641,7 @@ function renderAddMouvementBelier() {
       // Confirm() ciblé : voir renderAddMouvement (brebis) pour la logique
       // identique -- uniquement si modifier ce mouvement change le statut.
       if (editing && fv.statut !== statutAvant) {
-        if (!confirm('Modifier ce mouvement va faire passer le statut du bélier ' + numeroAnimal(fv.eid) + ' de "' + libelleStatutBrebis({ statut: statutAvant }) + '" à "' + libelleStatutBrebis(fv) + '". Confirmer ?')) {
+        if (!dejaDemande && !confirm('Modifier ce mouvement va faire passer le statut du bélier ' + numeroAnimal(fv.eid) + ' de "' + libelleStatutBrebis({ statut: statutAvant }) + '" à "' + libelleStatutBrebis(fv) + '". Confirmer ?')) {
           fv.mouvements = avant;
           fv.statut = statutAvant;
           return;
@@ -24280,10 +24352,13 @@ function plTankBrancher() {
     const date = dateInput.value, quantite = lu.q;
     const exist = DB.laitTank.find(l => l.date === date);
     // Écrasement d'un relevé existant : confirmation explicite rappelant l'ancienne et la nouvelle valeur (la note passive peut être manquée)
-    if (exist && !confirm('Un relevé existe déjà pour le ' + formatDateFr(date) + ' (' + fmtLitres(exist.quantite) + ' L). Le remplacer par ' + fmtLitres(quantite) + ' L ?')) return;
-    enregistrerReleveTank(date, quantite, cb.checked);
-    saveData(DB);
-    render('qualite');
+    const dejaLa = exist ? 'Un relevé existe déjà pour le ' + formatDateFr(date) + ' (' + fmtLitres(exist.quantite) + ' L).' : '';
+    avecDateAVerifier(date > jourAujourdhuiISO() ? [texteDateFuture(date)] : [], demande => {
+      if (exist && !demande && !confirm(dejaLa + ' Le remplacer par ' + fmtLitres(quantite) + ' L ?')) return;
+      enregistrerReleveTank(date, quantite, cb.checked);
+      saveData(DB);
+      render('qualite');
+    }, dejaLa && dejaLa + ' Il sera remplacé.');
   };
   document.querySelectorAll('.btn-releve').forEach(b => { b.onclick = () => openReleveSheet(b.dataset.date); });
   const tous = document.getElementById('pl-voir-tous'); if (tous) tous.onclick = () => { plTousReleves = true; render('qualite'); };
@@ -24454,11 +24529,14 @@ function plPcTankBrancher() {
     if (lu.erreur) { err.textContent = lu.erreur; err.classList.remove('hidden'); return; }
     err.classList.add('hidden');
     const exist = (DB.laitTank || []).find(l => l.date === date);
-    if (nouveau && exist && !confirm('Un relevé existe déjà pour le ' + formatDateFr(date) + ' (' + fmtLitres(exist.quantite) + ' L). Le remplacer par ' + fmtLitres(q) + ' L ?')) return;
-    enregistrerReleveTank(date, q, cb.checked);
-    saveData(DB);
-    plPcCampagne = campagneAnneeDebutPourDate(date); plPcMoisTank = date.slice(0, 7); plPcDate = date;
-    render('qualite');
+    const dejaLa = nouveau && exist ? 'Un relevé existe déjà pour le ' + formatDateFr(date) + ' (' + fmtLitres(exist.quantite) + ' L).' : '';
+    avecDateAVerifier(nouveau && date > jourAujourdhuiISO() ? [texteDateFuture(date)] : [], demande => {
+      if (dejaLa && !demande && !confirm(dejaLa + ' Le remplacer par ' + fmtLitres(q) + ' L ?')) return;
+      enregistrerReleveTank(date, q, cb.checked);
+      saveData(DB);
+      plPcCampagne = campagneAnneeDebutPourDate(date); plPcMoisTank = date.slice(0, 7); plPcDate = date;
+      render('qualite');
+    }, dejaLa && dejaLa + ' Il sera remplacé.');
   };
   const del = document.getElementById('pc-rel-del');
   if (del) del.onclick = () => {
@@ -26670,13 +26748,18 @@ function wireMouvementForm(opts) {
     if (!type) { err.textContent = "Choisissez un type de mouvement."; err.classList.remove('hidden'); return; }
     if (motifsVente.includes(type) && !acheteur) { err.textContent = "Sélectionnez ou ajoutez un acheteur."; err.classList.remove('hidden'); return; }
     const dateMouvement = document.getElementById('f-date').value;
-    if (dateEntreeRef && dateMouvement < dateEntreeRef && !(existing && existing.id && estTypeSortie(existing.type))) {   // sortie corrigée : même contrôle que « Modifier le lot » (modifierSortieSeuleMv)
+    const sortieCorrigee = !!(existing && existing.id && estTypeSortie(existing.type));   // même contrôle que « Modifier le lot » (modifierSortieSeuleMv)
+    const refus = !sortieCorrigee && estTypeSortie(type) ? refusDateSortie(type, dateMouvement, opts.naissance) : '';
+    if (refus) { err.textContent = refus; err.classList.remove('hidden'); return; }
+    if (dateEntreeRef && dateMouvement < dateEntreeRef && !sortieCorrigee) {
       err.textContent = erreurDateAnterieure(dateMouvement, dateEntreeRef);
       err.classList.remove('hidden');
       return;
     }
     err.classList.add('hidden');
-    onSave({ type, cause: estAutreSortie(type) && existing && existing.type === type ? existing.cause || null : sansCause(type) ? null : cause, acheteur, date: dateMouvement });
+    avecDateAVerifier(!sortieCorrigee && estTypeSortie(type) ? doutesDateSortie([opts.animal && opts.animal.obj], dateMouvement) : [],
+      demande => onSave({ type, cause: estAutreSortie(type) && existing && existing.type === type ? existing.cause || null : sansCause(type) ? null : cause, acheteur, date: dateMouvement }, demande),
+      opts.suiteDate);
   };
 }
 
@@ -26787,13 +26870,15 @@ function renderNouveauMouvementMobile() {
     E.erreurs = erreursMouvementPc(E, animaux);
     $('mn-erreurs').innerHTML = E.erreurs.length ? `<div class="brd-alert err"><b>À corriger avant de valider :</b><ul>${E.erreurs.map(m => `<li>${m}</li>`).join('')}</ul></div>` : '';
     if (E.erreurs.length) { $('mn-erreurs').scrollIntoView({ block: 'nearest' }); return; }
-    if (!confirm(texteConfirmationMouvementPc(E, animaux))) return;
+    avecDateAVerifier(doutesDateSortie(animaux.map(a => a.obj), E.date), demande => {
+    if (!demande && !confirm(texteConfirmationMouvementPc(E, animaux))) return;
     appliquerMouvementCollectifPc({ categorie: E.categorie, type: E.type, cause: E.cause, acheteur: E.acheteur, date: E.date, animaux }, () => {
       mvMobEtat.cat = E.categorie; mvMobEtat.type = ''; mvMobEtat.q = ''; mvMobEtat.nb = 20;
       mvMobEtat.message = messageEnregistreMouvementPc(recapMouvementPc(E, animaux.length));
       mvMobNouveau = null;
       render('inventaire');
     });
+    }, suiteDateCollectif(E, animaux.length));
   };
   dessiner();
 }
@@ -27558,6 +27643,8 @@ function ecranCarnetSoin() {
   $('cs-suivant').onclick = () => {
     E.erreurs = erreursSoinCarnet(E);
     if (E.erreurs.length) { ecranCarnetSoin(); const z = document.getElementById('cs-erreurs'); if (z) z.scrollIntoView({ block: 'nearest' }); return; }
+    const soinAvant = !E.editing ? null : E.editing.collectif ? E.editing.collectif.modele : ((animalActuelParEid(E.editing.eid) || {}).sanitaire || [])[E.editing.idx];
+    avecDateAVerifier(soinAvant && soinAvant.date === E.dateDebut ? [] : doutesDateSoin(E.dateDebut), () => {
     if (E.editing) {
       const construit = construireSoinCarnet(E);
       if (E.editing.collectif) {
@@ -27582,6 +27669,7 @@ function ecranCarnetSoin() {
       return;
     }
     E.ecran = 2; render('sanitaire');
+    });
   };
   colonneDroite();
 }
