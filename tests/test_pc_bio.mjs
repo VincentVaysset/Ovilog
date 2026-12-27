@@ -29,7 +29,7 @@ const jeu = (bio) => page.evaluate((bio) => {
   window.E = eid;
 }, bio);
 const $t = sel => page.evaluate(s => document.querySelector(s) ? document.querySelector(s).textContent.replace(/\s+/g, ' ').trim() : null, sel);
-const dates = async () => ((await $t('#cs-dates')).match(/\d{2}\/\d{2}\/\d{4}/g) || []);
+const dates = async () => ((await $t('#cs-dates')).match(/\d{2}\/\d{2}\/\d{4}(?! \+)/g) || []);   // sans la date de départ des formules « 20/09/2026 + 14 jours »
 const ouvrir = async () => { await page.evaluate(() => { carnetSanitairePcEtat = null; carnetDernierLot = null; carnetOnglet = 'nouveau'; render('sanitaire'); }); await page.waitForSelector('#cs-produit'); };
 const preparer = async (type, categorie, produit) => {
   await page.click(`.cs-type[data-val="${type}"]`);
@@ -70,7 +70,7 @@ await preparer('Traitement', 'Antibiotique', 'Intramicine');
 check(await page.evaluate(() => document.getElementById('cs-lait').value === '7' && document.getElementById('cs-viande').value === '28'), 'les champs gardent les délais LÉGAUX (7 / 28), pas les doubles');
 check((await dates()).join() === '20\/09\/2026,05\/10\/2026,16\/11\/2026', 'dates bio : dernière 20/09, reprise du lait 05/10, vente dès le 16/11 : ' + (await dates()).join());
 const dtxt = await $t('#cs-dates');
-check(/20\/09 \+ 14 jours \(7 × 2, bio\), reprise le lendemain/.test(dtxt) && /20\/09 \+ 56 jours \(28 × 2, bio\), vente le lendemain/.test(dtxt) && /Élevage bio : délais légaux ×2/.test(dtxt), 'formules bio et pastille : ' + dtxt);
+check(/20\/09\/2026 \+ 14 jours \(7 × 2, bio\), reprise le lendemain/.test(dtxt) && /20\/09\/2026 \+ 56 jours \(28 × 2, bio\), vente le lendemain/.test(dtxt) && /Élevage bio : délais légaux ×2/.test(dtxt), 'formules bio et pastille : ' + dtxt);
 check(/Délais légaux/.test(await $t('.pc-main')) && /Délai viande \(légal\)/.test(await $t('#cs-fiche')) && /Minimum 48 h bio[^a-z]*Oui/.test(await $t('#cs-fiche')) && /Compte dans les 3 traitements[^a-z]*Oui/.test(await $t('#cs-fiche')), 'libellés « légal », options du produit sur la fiche');
 // modification d'un délai dans le formulaire : suit en direct
 await page.fill('#cs-lait', '3');

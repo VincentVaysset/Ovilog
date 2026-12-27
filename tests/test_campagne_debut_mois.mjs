@@ -57,7 +57,7 @@ eq([aout.calendrier.length, aout.calTotal], [12, 1320], 'Calendrier du tank : 12
 eq([aout.qualite[0], aout.qualitePrelev, aout.eco[0], aout.lactation[0], aout.lactation.length], ['Aoû 26', 1, 'Aoû 26', 'Aoû', 12], 'Qualité, Bilan économique, Bilan de lactation : grille d\'août, prélèvement d\'août compté');
 // textes à l'écran (PC) et dans le PDF du Bilan de lactation
 const texteEcran = await page.evaluate(() => { bilanLactationCampagneAffichee = 2026; return bilanLactationDesktopHtml(); });
-check(/Tank · août à juillet · en milliers de litres/.test(texteEcran) && !/octobre à septembre/.test(texteEcran), 'Bilan de lactation PC : « Tank · août à juillet »');
+check(/Tank · août à juillet · en litres/.test(texteEcran) && !/octobre à septembre/.test(texteEcran), 'Bilan de lactation PC : « Tank · août à juillet »');
 const pdf = await page.evaluate(() => { const u8 = buildBilanLactationPdfBytes(2026); let s = ''; for (const x of u8) s += String.fromCharCode(x); return s; });
 check(!/octobre .{0,4}septembre/.test(pdf), 'PDF du Bilan de lactation : plus de « octobre à septembre »');
 console.log('OK 2 début au 1er août : grille août -> juillet partout, total = somme des mois, textes « août à juillet ».');

@@ -89,7 +89,7 @@ const coh = await page.evaluate(() => {
 check(coh.n === 4 && coh.inter === 0 && coh.partition, 'indicateur = règle ; aucune brebis à la fois traite et sans contrôle : ' + JSON.stringify(coh));
 check(coh.carte === 3 && /Voir les 1 autres dans Brebis à régulariser/.test(coh.titre), 'carte : 3 premières brebis + lien vers les autres : ' + coh.titre);
 const ligneCarte = await page.evaluate(() => [...document.querySelectorAll('#carte-sans-controle-laitier .pc-li')].map(l => [...l.children].map(c => c.textContent.replace(/\s+/g, ' ').trim()).join(' ')));
-check(/n°00003 · mise bas le 20\/11 attendue à la traite/.test(ligneCarte[0]), 'signal fort en tête : ' + ligneCarte[0]);
+check(/n°00003 · mise bas le 20\/11\/2026 attendue à la traite/.test(ligneCarte[0]), 'signal fort en tête : ' + ligneCarte[0]);
 await page.click('#btn-lact-voir-regulariser');
 check(await page.evaluate(() => bilanCampagneTab === 'incoherences' && !!document.getElementById('pc-regulariser')), '« Voir ... dans Brebis à régulariser » ouvre l\'onglet');
 const kReg = await page.evaluate(() => { const v = l => +[...document.querySelectorAll('#pc-regulariser .pc-kpis > *')].find(x => x.textContent.includes(l)).querySelector('.brd-kpi-v').textContent; return [v('Allaitantes'), v('Attendues à la traite')]; });

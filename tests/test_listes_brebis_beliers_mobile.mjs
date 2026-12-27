@@ -67,9 +67,9 @@ check(br.ages.every(a => /^\d+ an\(s\)$/.test(a)), 'âge sous le numéro : ' + J
 check(br.numCouleur === 'rgb(47, 110, 68)' && Number(br.numPoids) >= 700, 'n° en vert foncé gras : ' + br.numCouleur + ' ' + br.numPoids);
 check(br.sieol.filter(Boolean).length === 0, 'plus d\'étiquette SIEOL (le n° de travail en gras suffit)');
 const ligneA = br.pastilles[br.ordre.indexOf('n°08133')];
-eq(ligneA, ['ambre:25/09 · 2 agn.'], 'mise bas de la campagne : pastille ambre, date courte « 25/09 · 2 agn. »');
+eq(ligneA, ['ambre:25/09/2026 · 2 agn.'], 'mise bas de la campagne : pastille ambre, date en entier « 25/09/2026 · 2 agn. »');
 check(br.pastilles.filter((p, i) => br.ordre[i] !== 'n°08133').every(p => p[0] === 'gris:Aucun agnelage'), 'sans mise bas : pastille grise « Aucun agnelage »');
-eq(await mob.evaluate(() => [dateCourteMobile('2026-09-25'), dateCourteMobile('2025-11-10'), dateCourteMobile('')]), ['25/09', '10/11/2025', ''], 'dates courtes : année ajoutée si ce n\'est pas l\'année en cours');
+eq(await mob.evaluate(() => typeof dateCourteMobile), 'undefined', 'plus de date sans année : une seule fonction, formatDateFr');
 console.log('OK 1 liste Brebis mobile : champ nu, info, une carte, lignes compactes, tri, pastilles, SIEOL, dates courtes.');
 
 // ================================================================ 2. ouverture de la fiche (ligne et scan)

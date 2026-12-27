@@ -120,20 +120,20 @@ for (const pc of [false, true]) {
 // ---------------- étape lecteur ignorable (« Plus tard »), et issues de l'étape 2 (Nouveaux animaux, sauvegarde JSON)
 {
   const { page } = await ouvrir(false);
-  await page.click('#btn-premconf-suivant'); await dates(page, '2026-10-01', '2027-09-30'); await page.click('#btn-premconf-suivant');
+  await page.click('#btn-premconf-suivant'); await page.click('#qc-oui'); await dates(page, '2026-10-01', '2027-09-30'); await page.click('#btn-premconf-suivant');
   await page.click('#btn-premconf-retour');          // « Plus tard » : on termine sans lecteur
   await page.waitForFunction(() => currentView === 'home');
   eq(await lire(page, () => [DB.lecteurBluetooth, DB.campagneDateFin]), [null, '2027-09-30'], 'mobile : « Plus tard » ignore le lecteur et termine quand même');
 }
 {
   const { page } = await ouvrir(true);
-  await page.click('#btn-premconf-suivant'); await page.click('.assistant-option[data-source="csv"]'); await dates(page, '2026-10-01', '2027-09-30'); await page.click('#btn-premconf-suivant');
+  await page.click('#btn-premconf-suivant'); await page.click('#qc-oui'); await page.click('.assistant-option[data-source="csv"]'); await dates(page, '2026-10-01', '2027-09-30'); await page.click('#btn-premconf-suivant');
   await page.waitForFunction(() => currentView === 'import-nouveaux-animaux');
   check(await lire(page, () => DB.campagneDateDebut === '2026-10-01'), 'PC : « Nouveaux animaux » : la configuration est enregistrée puis l\'import existant s\'ouvre');
 }
 {
   const { page } = await ouvrir(false);
-  await page.click('#btn-premconf-suivant'); await page.click('.assistant-option[data-source="json"]'); await page.click('#btn-premconf-suivant');   // étape 3
+  await page.click('#btn-premconf-suivant'); await page.click('#qc-oui'); await page.click('.assistant-option[data-source="json"]'); await page.click('#btn-premconf-suivant');   // étape 3
   await page.click('#btn-premconf-suivant');                                                                                                      // Terminer
   await page.waitForFunction(() => currentView === 'parametres');
   eq(await lire(page, () => [parametresTab, DB.campagneDateDebut, premiereConfigurationCampagneNecessaire()]), ['sauvegarde', null, true], 'mobile : « Restaurer une sauvegarde » : étape 3 puis Paramètres › Sauvegarde ; aucune campagne inventée (la sauvegarde apporte la sienne)');

@@ -10,7 +10,8 @@ Où : Mobile
 - Un seul animal : enregistré tout de suite, avec un bandeau « Annuler ». Plusieurs : une seule question qui résume, puis « Annuler ».
   Un délai d'attente viande ou une date douteuse est toujours signalé avant d'enregistrer.
 - La naissance n'est pas à saisir : elle s'inscrit seule après la mise bas.
-- Liste des mouvements : « Campagne en cours » ou « Toutes les campagnes », « Tous types », « Export Excel ».
+- Liste des mouvements : « Campagne en cours » ou « Toutes les campagnes », « Tous types ».
+  « Export Excel » : la catégorie affichée.
 - « Annuler » défait un mouvement (avec confirmation), « Modifier » corrige la date, l'acheteur ou la cause.
   Mêmes contrôles que « Modifier le lot » : ce qui suit la nouvelle date (mise à la traite de la mère…) est montré avant de valider.
 - « Modifier le lot » (sur un mouvement groupé) : corrige la date, et l'acheteur d'une vente, pour tous les animaux d'un coup, agnelles

@@ -59,7 +59,7 @@ const c1 = await m.evaluate(() => {
 });
 eq(c1.sexes, ['♂', '♀'], 'sexe');
 eq(c1.statut, ['reg-pastille ambre|Sous la mère', 'reg-pastille ambre|Sous la mère'], 'pastille de statut : devenir de l\'agneau (devenirAgneauFiche)');
-eq(c1.nee, ['Né le 25/09 · mère n°08133', 'Né le 25/09 · mère n°08133'], 'Né le … · mère n°…');
+eq(c1.nee, ['Né le 25/09/2026 · mère n°08133', 'Né le 25/09/2026 · mère n°08133'], 'Né le … · mère n°…');
 eq(c1.sortie.concat(c1.annuler), [false, false, false, false], 'pas de ligne de sortie ni d\'annulation en attente');
 check(c1.v.txt === 'Vente' && c1.mo.txt === 'Mort' && Math.abs(c1.v.y - c1.mo.y) <= 1 && c1.v.x < c1.mo.x && c1.v.bg === 'rgb(53, 127, 75)' && c1.mo.bg === 'rgb(255, 255, 255)', 'deux pilules côte à côte : Vendu vert plein, Mort en secondaire (audit charte C : jamais de rouge plein) : ' + JSON.stringify([c1.v, c1.mo]));
 eq(c1.gros, 0, 'plus de gros boutons empilés (Voir la fiche, Voir la fiche de la mère, mère adoptive)');
@@ -71,11 +71,11 @@ await m.click('.ag-onglets [data-tab="vendus"]');
 eq(await onglets(m), ['En attente (2)', 'Vendus (1)*', 'Morts (2)'], 'onglet Vendus actif');
 const vd = await m.evaluate(() => ({ nums: [...document.querySelectorAll('.ag-carte .al-num')].map(x => x.textContent), ligne: document.querySelector('.ag-sortie').textContent, p: document.querySelector('.reg-pastille').className + '|' + document.querySelector('.reg-pastille').textContent,
   btns: [...document.querySelectorAll('.ag-carte button')].map(b => b.textContent), contour: getComputedStyle(document.querySelector('.btn-agneau-annuler')).backgroundColor }));
-eq(vd.nums, ['n°00803'], 'agneau vendu'); eq(vd.ligne, 'Vendu le 01/10 · Acheteur C', 'ligne « Vendu le … · acheteur »'); eq(vd.p, 'reg-pastille bleu|Vendu', 'pastille Vendu bleue');
+eq(vd.nums, ['n°00803'], 'agneau vendu'); eq(vd.ligne, 'Vendu le 01/10/2026 · Acheteur C', 'ligne « Vendu le … · acheteur »'); eq(vd.p, 'reg-pastille bleu|Vendu', 'pastille Vendu bleue');
 eq(vd.btns, ['Annuler cette sortie'], 'seul « Annuler cette sortie »'); eq(vd.contour, 'rgb(255, 255, 255)', 'bouton en contour (fond blanc)');
 await m.click('.ag-onglets [data-tab="morts"]');
 const mo = await m.evaluate(() => ({ nums: [...document.querySelectorAll('.ag-carte .al-num')].map(x => x.textContent), lignes: [...document.querySelectorAll('.ag-sortie')].map(x => x.textContent), p: document.querySelector('.reg-pastille').className }));
-eq(mo.nums, ['n°00804', 'n°00805'], 'agneaux morts'); eq(mo.lignes, ['Mort le 02/10 · Pneumonie', 'Mort le 02/12/2025'], 'ligne « Mort le … · cause » (cause générique « Mort » non répétée, année ajoutée si autre année)');
+eq(mo.nums, ['n°00804', 'n°00805'], 'agneaux morts'); eq(mo.lignes, ['Mort le 02/10/2026 · Pneumonie', 'Mort le 02/12/2025'], 'ligne « Mort le … · cause » (cause générique « Mort » non répétée, année ajoutée si autre année)');
 check(mo.p === 'reg-pastille rouge', 'pastille Mort rouge');
 console.log('OK 2 Vendus / Morts : ligne de sortie, Annuler cette sortie.');
 

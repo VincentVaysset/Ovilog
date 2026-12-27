@@ -25,6 +25,7 @@ Où : Mobile
 ## Première configuration
 
 1. « Votre exploitation » : « Nom de l'exploitation », « N° EDE », « Indicatif de marquage », « Adresse », « Téléphone ».
+   Sans nom ou sans indicatif, Ovilog demande « … Continuer quand même ? » : vous pouvez compléter plus tard dans Paramètres.
 2. « Vos données » : « Partir de zéro », « Nouveaux animaux » (import d'un fichier) ou « Restaurer une sauvegarde ».
    Puis la « Campagne de départ » : « Début » et « Fin » (rien à saisir si vous restaurez une sauvegarde).
 3. « Lecteur de boucles » : allumez le bâton, touchez « Rechercher », puis « Connecter ». « Plus tard » est possible.
