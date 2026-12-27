@@ -3,6 +3,13 @@
 ## RÈGLE PERMANENTE : vérifier avant de coder (propriétaire, 24/12)
 Avant de coder une demande, vérifier qu'elle ne contredit pas une règle déjà écrite dans ce fichier. Si c'est le cas, NE PAS CODER : citer la règle et sa date si elle est notée, expliquer l'écart en une phrase et demander au propriétaire laquelle garder. Même si la demande vient d'un prompt qu'il a collé.
 
+## RÈGLE GÉNÉRALE : LE PLUS SIMPLE GAGNE (propriétaire, 27/12/2026)
+Ovilog est pour des éleveurs qui n'ont pas le temps. Le plus simple gagne.
+- Saisie normale : aucune question, aucun écran en plus.
+- Un doute : une seule question, une phrase courte, deux boutons. Pour un lot, une question pour tout le lot, jamais une par animal.
+- Un cas rare ne crée ni nouvel écran ni nouveau choix si la fiche suffit.
+- Mots simples, pas de mots techniques. Une carte n'apparaît que s'il y a quelque chose à faire.
+
 ## Exports PDF
 (Voir aussi la section « Charte graphique » ci-dessous : elle fait foi pour la forme de tous les PDF.)
 Tout PDF généré par Ovilog doit être beau, coloré et jovial, avec une charte unique : bandeau vert Ovilog, tuiles et pastilles colorées, mêmes couleurs et même mise en page partout. Un export disponible sur PC et sur mobile produit exactement le même PDF des deux côtés. Pas de PDF en noir et blanc sobre. Références : maquettes "Export PDF" Qualité, Rapport de campagne, Déclaration annuelle. Il n'y a plus d'export PDF « Tank » : seul le Calendrier du tank existe (« Export PDF » vert et « Export Excel » blanc, sur PC comme sur mobile).
