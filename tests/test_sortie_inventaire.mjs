@@ -87,7 +87,7 @@ for (const bureau of [false, true]) {
   console.log('OK 3 ' + nom + ' : jamais proposé à la saisie ; modification sans perte du type.');
 
   // ================================================================ 4. registre et Mouvements : pastille neutre ; annulation du lot
-  eq(await p.evaluate(() => [registreTeinteMouvement('Mise à jour inventaire'), PILL_TYPE_MV('Mise à jour inventaire'), TYPES_SORTIE.includes('Mise à jour inventaire'), TYPES_SORTIE_MV.includes('Mise à jour inventaire')]), ['gris', 'neutral', true, true], nom + ' : pastilles neutres ; reconnu comme sortie partout');
+  eq(await p.evaluate(() => [registreTeinteMouvement('Mise à jour inventaire'), PILL_TYPE_MV('Mise à jour inventaire'), estTypeSortie('Mise à jour inventaire'), estTypeSortie('Mise à jour inventaire')]), ['gris', 'neutral', true, true], nom + ' : pastilles neutres ; reconnu comme sortie partout');
   await p.evaluate(() => { registreView = 'mouvements'; render('registre'); });
   const reg = await p.evaluate(() => ({ pastilles: [...document.querySelectorAll('.reg-pastille')].filter(x => x.textContent === 'Mise à jour inventaire').map(x => x.className), texte: document.getElementById('app').innerText }));
   check(/Mise à jour inventaire/.test(reg.texte), nom + ' : registre : mouvement listé');

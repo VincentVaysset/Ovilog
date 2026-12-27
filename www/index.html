@@ -218,6 +218,7 @@
   .sync-bandeau[hidden], header.hidden + .sync-bandeau { display: none; }
   .sync-bandeau strong { font-size: 14px; }
   body.desktop-shell .sync-bandeau { margin-left: 256px; }
+  .sync-bandeau.bloque { position: sticky; z-index: 9; border: 1px solid var(--ch-ambre); border-left-width: 5px; }
   /* Écran « Lecture de votre compte… » (première connexion : rien n'est affiché ni envoyé avant la réponse du serveur). */
   /* Écrans techniques (connexion, lecture du compte, première configuration) : colonne centrée, logo brebis, un seul bouton principal vert ; champs 48 px mobile / 44 px PC ; rouge = vraie erreur seulement */
   .ecran-technique { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80vh; gap: 14px; padding: 16px 4px; text-align: center; }
@@ -2234,7 +2235,7 @@ const CLE_PRODUITS_TRAITEMENT = { 'Antibiotique': 'antibiotiques', 'Antiparasita
 const SORTIE_INVENTAIRE = 'Mise à jour inventaire';
 /* Types de mouvement (chantier du 27/11, point 6) : UN libellé par notion, celui du registre, sans distinction de sexe ; UNE constante par type,
    jamais le texte écrit en dur. Une vente d'agneau est une « Vente », comme au registre (l'ancien « Vendu » ne vit plus que dans la table de conversion). */
-const TYPE_MVT = { ENTREE: 'Entrée', NAISSANCE: 'Naissance', VENTE: 'Vente', VENTE_REPRO: 'Vente reproduction', MORT: 'Mort', PERTE: 'Perte', AUTOCONSO: 'Autoconsommation', INVENTAIRE: SORTIE_INVENTAIRE };
+const TYPE_MVT = { ENTREE: 'Entrée', NAISSANCE: 'Naissance', VENTE: 'Vente', VENTE_REPRO: 'Vente reproduction', MORT: 'Mort', PERTE: 'Perte', AUTOCONSO: 'Autoconsommation', INVENTAIRE: SORTIE_INVENTAIRE, AUTRE: 'Autre sortie' };
 const TYPES_MOUVEMENT_VALIDES = Object.values(TYPE_MVT);
 /* Table de conversion : le SEUL endroit où vivent les anciens libellés (données d'un appareil pas à jour, sauvegardes, anciens imports). Ils ne
    s'affichent jamais : tout type lu passe par typeMvt, et executerConversionAutorisee les réécrit (autorisation de l'administrateur, aperçu et sauvegarde horodatée). */
@@ -2242,7 +2243,18 @@ const CONVERSION_TYPES_MOUVEMENT = { 'Morte': TYPE_MVT.MORT, 'Vendue': TYPE_MVT.
 function typeMvt(t) { return Object.prototype.hasOwnProperty.call(CONVERSION_TYPES_MOUVEMENT, t) ? CONVERSION_TYPES_MOUVEMENT[t] : t; }
 // Liste de types + les anciens libellés qui y mènent (pour reconnaître une donnée pas encore convertie, sans jamais écrire l'ancien texte)
 function avecAnciensLibelles(liste) { return liste.concat(Object.keys(CONVERSION_TYPES_MOUVEMENT).filter(k => liste.includes(CONVERSION_TYPES_MOUVEMENT[k]))); }
-const TYPES_SORTIE_AGNEAU = avecAnciensLibelles([TYPE_MVT.VENTE, TYPE_MVT.MORT, SORTIE_INVENTAIRE]);   // vente d'un agneau = « Vente » (anciennes données : « Vendu », lu par la table)
+/* SORTIE = tout mouvement qui n'est ni une entrée ni une naissance (27/12, décision du propriétaire) : « Autre sortie » (prêt, don, échange… : la précision
+   est dans `cause`) et un type que cette version ne connaît PAS ENCORE font sortir l'animal, jamais « présent ». UNE fonction, lue partout où l'on
+   cherche une sortie ; un mouvement sans type ne prouve rien. « Autre sortie » est seulement LUE ici : elle n'est pas proposée à la saisie. */
+function estTypeSortie(t) { const x = String(t || '').trim(); return !!x && x !== TYPE_MVT.ENTREE && x !== TYPE_MVT.NAISSANCE; }
+const SORTIES_NOMMEES = [TYPE_MVT.MORT, TYPE_MVT.VENTE, TYPE_MVT.VENTE_REPRO, TYPE_MVT.PERTE, TYPE_MVT.AUTOCONSO, SORTIE_INVENTAIRE];
+const estAutreSortie = t => estTypeSortie(t) && !SORTIES_NOMMEES.includes(typeMvt(t));   // « Autre sortie » ou type inconnu
+// Précision d'une « Autre sortie » (« Prêt », « Don »… ; type inconnu : son nom, puis sa cause) ; '' pour toute autre situation. Texte libre : à échapper.
+function precisionAutreSortie(a) {
+  const m = dernierMouvementParDate(((a && a.mouvements) || []).filter(x => x && estTypeSortie(x.type)));
+  if (!m || !estAutreSortie(m.type)) return '';
+  return [m.type === TYPE_MVT.AUTRE ? '' : m.type, m.cause].map(x => String(x || '').trim()).filter(Boolean).join(' · ');
+}
 
 /* Complète les champs manquants d'un objet de données (nouvelle installation,
    ancienne sauvegarde JSON, ou version antérieure de l'appli n'ayant pas
@@ -2897,10 +2909,9 @@ async function verrouVersionConfirme() {
 /* Garde-fou des saisies faites sur un appareil bloqué (hors ligne, ou d'avant ce code) : une fiche dont le DERNIER mouvement est une sortie
    ne repasse jamais « active » (un ancien code ne reconnaissant pas « Mort » la recalculait active). Statut recalculé par la règle unique
    (recalculerStatutBrebis / Belier / FinalAgneau), appliqué avant chaque envoi et à chaque réception ; aucun mouvement n'est touché. */
-const TYPES_SORTIE_STATUT = () => [TYPE_MVT.MORT, TYPE_MVT.VENTE, TYPE_MVT.VENTE_REPRO, TYPE_MVT.PERTE, TYPE_MVT.AUTOCONSO, SORTIE_INVENTAIRE];
 function sortieEnDernier(mouvements) {
   const last = dernierMouvementParDate(mouvements || []);
-  return !!last && TYPES_SORTIE_STATUT().includes(typeMvt(last.type));
+  return !!last && estTypeSortie(last.type);
 }
 function corrigerStatutsSortis(db, cols) {
   let n = 0;
@@ -2908,7 +2919,7 @@ function corrigerStatutsSortis(db, cols) {
   if (voir('brebis')) ((db && db.brebis) || []).forEach(b => { if (b && (!b.statut || b.statut === 'active') && sortieEnDernier(b.mouvements)) { recalculerStatutBrebis(b); if (b.statut !== 'active') n++; } });
   if (voir('beliers')) ((db && db.beliers) || []).forEach(b => { if (b && (!b.statut || b.statut === 'actif') && sortieEnDernier(b.mouvements)) { recalculerStatutBelier(b); if (b.statut !== 'actif') n++; } });
   if (voir('brebis')) ((db && db.brebis) || []).forEach(b => ((b && b.agnelages) || []).forEach(a => ((a && a.lambs) || []).forEach(l => {
-    if (l && !agneauSorti(l) && (l.mouvements || []).some(m => TYPES_SORTIE_AGNEAU.includes(m.type) || [TYPE_MVT.MORT, SORTIE_INVENTAIRE].includes(typeMvt(m.type)))) { recalculerStatutFinalAgneau(l); if (agneauSorti(l)) n++; }
+    if (l && !agneauSorti(l) && (l.mouvements || []).some(m => m && estTypeSortie(m.type))) { recalculerStatutFinalAgneau(l); if (agneauSorti(l)) n++; }
   })));
   return n;
 }
@@ -4103,7 +4114,7 @@ function verifierEidUnique(eid, exclureId = null) {
   const sheep = DB.brebis.find(s => s.id !== exclureId && cleanEid(s.eid) === c);
   if (sheep) {
     const active = (sheep.statut || 'active') === 'active';
-    const dateSortie = active ? null : dernierMouvementDate(sheep.mouvements, CATEGORIE_ANIMAL_CONFIG.brebis.typeSortie.concat(SORTIE_INVENTAIRE));
+    const dateSortie = active ? null : derniereSortieDate(sheep.mouvements);
     return {
       categorie: 'brebis', numero: numeroVisuel(sheep.eid),
       statutLabel: active ? 'une brebis active' : 'une brebis sortie (' + libelleStatutBrebis(sheep) + ')',
@@ -4114,7 +4125,7 @@ function verifierEidUnique(eid, exclureId = null) {
   const belier = (DB.beliers || []).find(b => b.id !== exclureId && cleanEid(b.eid) === c);
   if (belier) {
     const actif = (belier.statut || 'actif') === 'actif';
-    const dateSortie = actif ? null : dernierMouvementDate(belier.mouvements, CATEGORIE_ANIMAL_CONFIG.beliers.typeSortie.concat(SORTIE_INVENTAIRE));
+    const dateSortie = actif ? null : derniereSortieDate(belier.mouvements);
     return {
       categorie: 'belier', numero: numeroVisuel(belier.eid),
       statutLabel: actif ? 'un bélier actif' : 'un bélier sorti (' + libelleStatutBrebis(belier) + ')',
@@ -4136,10 +4147,10 @@ function verifierEidUnique(eid, exclureId = null) {
   if (agneauInfo) {
     const { lamb, mereEid } = agneauInfo;
     const sorti = agneauSorti(lamb);
-    const dateSortie = sorti ? dernierMouvementDate(lamb.mouvements, TYPES_SORTIE_AGNEAU) : null;
+    const dateSortie = sorti ? derniereSortieDate(lamb.mouvements) : null;
     return {
       categorie: 'agneau', numero: numeroVisuel(lamb.eid),
-      statutLabel: 'un agneau ' + (sorti ? (lamb.statutFinal === 'inventaire' ? 'sorti (mise à jour inventaire)' : lamb.statutFinal) : 'actif') + ' (mère n°' + numeroVisuel(mereEid) + ')',
+      statutLabel: 'un agneau ' + (sorti ? (lamb.statutFinal === 'inventaire' ? 'sorti (mise à jour inventaire)' : lamb.statutFinal === 'autre' ? 'sorti (' + libelleSortieAgneau(lamb) + ')' : lamb.statutFinal) : 'actif') + ' (mère n°' + numeroVisuel(mereEid) + ')',
       dateLabel: sorti ? (dateSortie ? 'sortie le ' + formatDateFr(dateSortie) : dateLabel) : dateLabel
     };
   }
@@ -4390,7 +4401,7 @@ function infosBloquantSuppression(a) {
   const e = cleanEid(a.eid || ''), l = [];
   // registre sanitaire et mouvements : un animal traité ou sorti ne disparaît jamais du registre (contrôle)
   if ((a.sanitaire || []).length) l.push('soins');
-  if ((a.mouvements || []).some(m => m && (typeMvt(m.type) === TYPE_MVT.PERTE || /vend|vente|mort|sorti|inventaire|autocons|réforme/i.test(String(m.type || '') + ' ' + String(m.cause || ''))))) l.push('mouvements de sortie');
+  if ((a.mouvements || []).some(m => m && (estTypeSortie(m.type) || /vend|vente|mort|sorti|inventaire|autocons|réforme/i.test(String(m.type || '') + ' ' + String(m.cause || ''))))) l.push('mouvements de sortie');
   if ((a.agnelages || []).length) l.push('mises bas');
   if ((a.echographies || []).length) l.push('échographies');
   if ((a.modesRepro || []).length) l.push('IA / éponge');
@@ -6348,6 +6359,7 @@ function recalculerStatutBrebis(sheep) {
   else if (t === TYPE_MVT.PERTE) sheep.statut = 'perdue';
   else if (t === TYPE_MVT.AUTOCONSO) sheep.statut = 'autoconsommée';
   else if (t === SORTIE_INVENTAIRE) sheep.statut = 'sortie inventaire';
+  else if (estTypeSortie(t)) sheep.statut = 'autre sortie';   // « Autre sortie » ou type inconnu : sortie, jamais active
   else sheep.statut = 'active';
 }
 function recalculerStatutBelier(belier) {
@@ -6358,6 +6370,7 @@ function recalculerStatutBelier(belier) {
   else if (t === TYPE_MVT.PERTE) belier.statut = 'perdu';
   else if (t === TYPE_MVT.AUTOCONSO) belier.statut = 'autoconsommé';
   else if (t === SORTIE_INVENTAIRE) belier.statut = 'sorti inventaire';
+  else if (estTypeSortie(t)) belier.statut = 'autre sortie';
   else belier.statut = 'actif';
 }
 // Même principe que recalculerStatutBrebis/Belier ci-dessus, mais pour
@@ -6367,16 +6380,17 @@ function recalculerStatutBelier(belier) {
 // supprimable par swipe : sans recalcul, supprimer ou modifier le
 // mouvement de sortie laissait statutFinal figé sur son ancienne valeur.
 function recalculerStatutFinalAgneau(lamb) {
-  const last = dernierMouvementParDate((lamb.mouvements || []).filter(m => TYPES_SORTIE_AGNEAU.includes(m.type)));
-  if (last && typeMvt(last.type) === TYPE_MVT.VENTE) lamb.statutFinal = 'vendu';
+  const last = dernierMouvementParDate((lamb.mouvements || []).filter(m => m && estTypeSortie(m.type)));
+  if (last && [TYPE_MVT.VENTE, TYPE_MVT.VENTE_REPRO].includes(typeMvt(last.type))) lamb.statutFinal = 'vendu';
   else if (last && typeMvt(last.type) === TYPE_MVT.MORT) lamb.statutFinal = 'mort';
   else if (last && last.type === SORTIE_INVENTAIRE) lamb.statutFinal = 'inventaire';
+  else if (last) lamb.statutFinal = 'autre';   // « Autre sortie », ou type que cette version ne connaît pas
   else delete lamb.statutFinal;
 }
-// Agneau sorti (devenir réglé) : vendu, mort ou sorti en « Mise à jour inventaire »
-function agneauSorti(l) { return !!l && (l.statutFinal === 'vendu' || l.statutFinal === 'mort' || l.statutFinal === 'inventaire'); }
+// Agneau sorti (devenir réglé) : vendu, mort, « Mise à jour inventaire », « Autre sortie » ; un devenir que cette version ne connaît pas = sorti aussi
+function agneauSorti(l) { return !!l && !!l.statutFinal; }
 // Libellé court du devenir d'un agneau sorti (pastilles, fiches) ; null s'il est en attente
-function libelleSortieAgneau(l) { return !l ? null : l.statutFinal === 'vendu' ? LIBELLE_STATUT_SORTIE.vendu : l.statutFinal === 'mort' ? LIBELLE_STATUT_SORTIE.mort : l.statutFinal === 'inventaire' ? SORTIE_INVENTAIRE : null; }
+function libelleSortieAgneau(l) { return !l ? null : l.statutFinal === 'vendu' ? LIBELLE_STATUT_SORTIE.vendu : l.statutFinal === 'mort' ? LIBELLE_STATUT_SORTIE.mort : l.statutFinal === 'inventaire' ? SORTIE_INVENTAIRE : l.statutFinal ? [TYPE_MVT.AUTRE, precisionAutreSortie(l)].filter(Boolean).join(' · ') : null; }
 
 /* Chiffres-clé de la campagne en cours, partagés par l'Accueil (PC et mobile), le Bilan de campagne et la Saisie de mises bas :
    - Brebis attendues (troupeauAMettreBas) = brebis PRÉSENTES − vides définitives PRÉSENTES (une vide définitive sortie n'est plus dans les présentes : on ne la retire pas deux fois)
@@ -6568,7 +6582,7 @@ function estBrebisPresenteALaDate(s, refDate) {
   }
   if ((s.statut || 'active') === 'active') return true;
   // Inactive aujourd'hui : ne compte que si sa sortie a eu lieu APRÈS la date de référence.
-  const sortieMvt = [...mouvements].reverse().find(m => avecAnciensLibelles([TYPE_MVT.VENTE, TYPE_MVT.MORT, TYPE_MVT.VENTE_REPRO, TYPE_MVT.PERTE, TYPE_MVT.AUTOCONSO, SORTIE_INVENTAIRE]).includes(m.type));   // « Mise à jour inventaire » est aussi une sortie
+  const sortieMvt = [...mouvements].reverse().find(m => m && estTypeSortie(m.type));   // « Mise à jour inventaire » est aussi une sortie
   if (!sortieMvt || !sortieMvt.date) return true; // pas de mouvement de sortie retrouvé (anomalie de données) : on la compte plutôt que de la perdre silencieusement
   const sortieDate = dateLocaleDepuisISO(sortieMvt.date);
   return isNaN(sortieDate.getTime()) || sortieDate >= refDate;
@@ -6578,7 +6592,7 @@ function estBrebisPresenteALaDate(s, refDate) {
    AVANT cette date, sans mise bas, est HORS EFFECTIF ; présente à cette date, elle est dans l'effectif (sortie ensuite sans mise bas = échec).
    Tant que le groupe n'a aucune mise bas, toute sortie est hors effectif ; une sortie sans date aussi (présence non prouvée). Lecture seule. */
 function dateSortieAnimal(a) {
-  const mv = [...((a && a.mouvements) || [])].reverse().find(m => m && TYPES_SORTIE_MV.includes(m.type) && m.date);
+  const mv = [...((a && a.mouvements) || [])].reverse().find(m => m && estTypeSortie(m.type) && m.date);
   return mv ? String(mv.date).slice(0, 10) : null;
 }
 function sortieAvantDebutMiseBas(a, debutISO) {
@@ -7868,6 +7882,7 @@ function bilanReproductionCampagne(N) {
         if (mort) cat.morts++;
         else if (statutSortieCompte(l) === 'vendu') cat.vendus++;
         else if (statutSortieCompte(l) === 'inventaire') cat.pertes = (cat.pertes || 0) + 1;   // champ absent tant qu'il n'y en a pas (résumés figés inchangés)
+        else if (statutSortieCompte(l)) cat.autresSorties = (cat.autresSorties || 0) + 1;   // « Autre sortie » (prêt, don…) : jamais une perte ; champ absent de même
         else if (l.sexe === 'Femelle' && l.triStatut === 'gardée') cat.gardes++;
         else cat.presents++;
       }
@@ -7929,12 +7944,13 @@ function bilanReproductionCampagne(N) {
         if (/^Renouvellement/.test(x.cause || '')) m.entrees.renouvellement++;
         else if (/^Achat/.test(x.cause || '')) m.entrees.achat++;
         else m.entrees.autres++;
-      } else if (TYPES_SORTIE.includes(x.type)) {
+      } else if (estTypeSortie(x.type)) {
         m.sorties.total++;
         if (x.type === 'Vente') m.sorties.ventes++;
         else if (x.type === 'Vente reproduction') m.sorties.ventesReproduction++;
         else if (typeMvt(x.type) === TYPE_MVT.MORT) { m.sorties.mortes++; const c = String(x.cause || '').trim() || 'Non renseignée'; causesMortesBrebis[c] = (causesMortesBrebis[c] || 0) + 1; }
         else if (x.type === 'Perte' || x.type === SORTIE_INVENTAIRE) m.sorties.pertes++;
+        else if (estAutreSortie(x.type)) m.sorties.autres = (m.sorties.autres || 0) + 1;   // champ absent tant qu'il n'y en a pas
         else m.sorties.autoconsommation++;
       }
     });
@@ -7948,12 +7964,13 @@ function bilanReproductionCampagne(N) {
         if (x.cause === 'Naissance') mvAgnelles.entrees.naissance++;
         else if (/^Achat/.test(x.cause || '')) mvAgnelles.entrees.achat++;
         else mvAgnelles.entrees.autres++;
-      } else if (TYPES_SORTIE.includes(x.type)) {
+      } else if (estTypeSortie(x.type)) {
         mvAgnelles.sorties.total++;
         if (x.type === 'Vente') mvAgnelles.sorties.ventes++;
         else if (x.type === 'Vente reproduction') mvAgnelles.sorties.ventesReproduction++;
         else if (typeMvt(x.type) === TYPE_MVT.MORT) mvAgnelles.sorties.mortes++;
         else if (x.type === 'Perte' || x.type === SORTIE_INVENTAIRE) mvAgnelles.sorties.pertes++;
+        else if (estAutreSortie(x.type)) mvAgnelles.sorties.autres = (mvAgnelles.sorties.autres || 0) + 1;
         else mvAgnelles.sorties.autoconsommation++;
       }
     });
@@ -7982,7 +7999,7 @@ function bilanReproductionCampagne(N) {
 
   const sommeMv = (a, b) => ({
     entrees: Object.keys(a.entrees).reduce((o, k) => (o[k] = a.entrees[k] + b.entrees[k], o), {}),
-    sorties: Object.keys(a.sorties).reduce((o, k) => (o[k] = a.sorties[k] + b.sorties[k], o), {})
+    sorties: [...new Set(Object.keys(a.sorties).concat(Object.keys(b.sorties)))].reduce((o, k) => (o[k] = (a.sorties[k] || 0) + (b.sorties[k] || 0), o), {})   // « autres » : seulement s'il y en a
   });
 
   const t = groupes.total;
@@ -9354,9 +9371,9 @@ function libelleComptageEcho(e) {
 function estBrebisPresente(s) { return (s.statut || 'active') === 'active'; }
 // Statut affiché d'un animal sorti : le libellé du registre, sans distinction de sexe (les codes internes « morte », « vendue »… ne s'affichent jamais)
 // libelleStatutBrebis : brebis, bélier ou agnelle (« Vendu », « Mort »… ; « Active » / « Actif » pour un animal présent)
-const LIBELLE_STATUT_SORTIE = { morte: TYPE_MVT.MORT, mort: TYPE_MVT.MORT, vendue: 'Vendu', vendu: 'Vendu', 'vendue reproduction': 'Vendu (reproduction)', 'vendu reproduction': 'Vendu (reproduction)', perdue: 'Perdu', perdu: 'Perdu', 'autoconsommée': 'Autoconsommé', 'autoconsommé': 'Autoconsommé', 'sortie inventaire': SORTIE_INVENTAIRE, 'sorti inventaire': SORTIE_INVENTAIRE };
+const LIBELLE_STATUT_SORTIE = { morte: TYPE_MVT.MORT, mort: TYPE_MVT.MORT, vendue: 'Vendu', vendu: 'Vendu', 'vendue reproduction': 'Vendu (reproduction)', 'vendu reproduction': 'Vendu (reproduction)', perdue: 'Perdu', perdu: 'Perdu', 'autoconsommée': 'Autoconsommé', 'autoconsommé': 'Autoconsommé', 'sortie inventaire': SORTIE_INVENTAIRE, 'sorti inventaire': SORTIE_INVENTAIRE, 'autre sortie': TYPE_MVT.AUTRE };
 // Même libellé d'après le TYPE du mouvement de sortie (« Vente » → « Vendu »…)
-const STATUT_PAR_TYPE_SORTIE = { [TYPE_MVT.MORT]: LIBELLE_STATUT_SORTIE.mort, [TYPE_MVT.VENTE]: LIBELLE_STATUT_SORTIE.vendu, [TYPE_MVT.VENTE_REPRO]: LIBELLE_STATUT_SORTIE['vendu reproduction'], [TYPE_MVT.PERTE]: LIBELLE_STATUT_SORTIE.perdu, [TYPE_MVT.AUTOCONSO]: LIBELLE_STATUT_SORTIE['autoconsommé'], [SORTIE_INVENTAIRE]: SORTIE_INVENTAIRE };
+const STATUT_PAR_TYPE_SORTIE = { [TYPE_MVT.MORT]: LIBELLE_STATUT_SORTIE.mort, [TYPE_MVT.VENTE]: LIBELLE_STATUT_SORTIE.vendu, [TYPE_MVT.VENTE_REPRO]: LIBELLE_STATUT_SORTIE['vendu reproduction'], [TYPE_MVT.PERTE]: LIBELLE_STATUT_SORTIE.perdu, [TYPE_MVT.AUTOCONSO]: LIBELLE_STATUT_SORTIE['autoconsommé'], [SORTIE_INVENTAIRE]: SORTIE_INVENTAIRE, [TYPE_MVT.AUTRE]: TYPE_MVT.AUTRE };
 function libelleStatutBrebis(s) { const st = s.statut || 'active'; return LIBELLE_STATUT_SORTIE[st] || (st.charAt(0).toUpperCase() + st.slice(1)); }
 // Dernier passage d'écho de la campagne de l'Accueil (null si aucune écho) + passages de la campagne et brebis présentes pas encore passées
 function dernierPassageEchoAccueil() {
@@ -9428,7 +9445,7 @@ function pastilleSituationEchoJour(sheep, sit) {
   if (sit.cat === 'vide') return [sit.cas || 'Vide', 'ambre'];
   if (sit.cat === 'videDef') return ['Vide définitive', 'rouge'];
   if (sit.cat === 'pasPassee') return ['Pas encore passée', 'gris'];
-  const d = dernierMouvementDate(sheep.mouvements, TYPES_SORTIE);
+  const d = derniereSortieDate(sheep.mouvements);
   return [libelleStatutBrebis(sheep) + (d ? ' le ' + formatDateFr(d) : ''), 'gris'];
 }
 function donneesEchoJour(C, lotFiltre) {
@@ -9662,6 +9679,7 @@ function agneauxCampagneRestants() {
       if (st === 'mort') r.morts++;
       else if (st === 'vendu') r.vendus++;
       else if (st === 'inventaire') r.inventaire++;
+      else if (st) r.autres = (r.autres || 0) + 1;   // « Autre sortie » : sorti, ni vendu ni mort
       else if (l.sexe === 'Femelle' && l.triStatut === 'gardée') r.gardees++;
       else { if (l.sexe === 'Mâle') r.males++; else if (l.sexe === 'Femelle') r.femelles++; else return; r.total++; if (!cleanEid(l.eid || '')) r.sansNumero++; }
     });
@@ -9671,7 +9689,7 @@ function agneauxCampagneRestants() {
 const plurielAg = (n, un, plus) => n + ' ' + (n > 1 ? plus : un);
 // Trois lignes compactes, nés − sortis = restants : « Nés : … », « Sortis : 2 morts · 1 vendu · 1 gardée au tri » (seulement s'il y en a), « Restants : M mâles / F femelles · dont N sans n° »
 function ligneAgneauxSortis(r) {
-  const t = [r.morts ? plurielAg(r.morts, 'mort', 'morts') : '', r.vendus ? plurielAg(r.vendus, 'vendu', 'vendus') : '', r.inventaire ? r.inventaire + ' en inventaire' : '', r.gardees ? plurielAg(r.gardees, 'gardée', 'gardées') + ' au tri' : ''].filter(Boolean);
+  const t = [r.morts ? plurielAg(r.morts, 'mort', 'morts') : '', r.vendus ? plurielAg(r.vendus, 'vendu', 'vendus') : '', r.inventaire ? r.inventaire + ' en inventaire' : '', r.autres ? plurielAg(r.autres, 'autre sortie', 'autres sorties') : '', r.gardees ? plurielAg(r.gardees, 'gardée', 'gardées') + ' au tri' : ''].filter(Boolean);
   return t.length ? 'Sortis : ' + t.join(' · ') : '';
 }
 function ligneAgneauxRestants(r) {
@@ -9809,8 +9827,8 @@ function attendueTraiteMotif(sheep) {
   if (d) return { motif: d.motif, ton: d.ton, date: d.date };
   const lambs = getLambsUnderSheep(sheep, DB.brebis);
   let dernier = null;
-  lambs.forEach(l => (l.mouvements || []).forEach(m => { if (TYPES_SORTIE_AGNEAU.includes(m.type) && m.date && (!dernier || m.date > dernier.date)) dernier = { type: m.type, date: m.date }; }));
-  if (dernier) return typeMvt(dernier.type) === TYPE_MVT.VENTE ? { motif: 'Agneau vendu', ton: 'p-n', date: dernier.date } : typeMvt(dernier.type) === TYPE_MVT.MORT ? { motif: 'Agneau mort', ton: 'p-a', date: dernier.date } : { motif: 'Agneau sorti (inventaire)', ton: 'p-n', date: dernier.date };
+  lambs.forEach(l => (l.mouvements || []).forEach(m => { if (m && estTypeSortie(m.type) && m.date && (!dernier || m.date > dernier.date)) dernier = { type: m.type, date: m.date }; }));
+  if (dernier) return typeMvt(dernier.type) === TYPE_MVT.VENTE ? { motif: 'Agneau vendu', ton: 'p-n', date: dernier.date } : typeMvt(dernier.type) === TYPE_MVT.MORT ? { motif: 'Agneau mort', ton: 'p-a', date: dernier.date } : { motif: dernier.type === SORTIE_INVENTAIRE ? 'Agneau sorti (inventaire)' : 'Agneau sorti', ton: 'p-n', date: dernier.date };
   const dateAgn = (sheep.agnelages || []).map(a => a.date || '').sort().pop() || '';
   if (lambs.every(l => l.sexe === 'Mort-né')) return { motif: 'Mort-né', ton: 'p-a', date: dateAgn };
   if (lambs.some(l => l.sexe === 'Femelle' && l.triStatut === 'gardée')) return { motif: 'Agnelle gardée', ton: 'p-g', date: dateAgn };
@@ -10227,7 +10245,7 @@ function brancherLigneDoublons() {
 function texteAgneauDoublon(l) {
   if (!l) return '';
   const n = l.sexe === 'Mort-né' ? 'Mort-né' : (l.sexe || 'Agneau') + ' · ' + (cleanEid(l.eid || '') ? 'n°' + String(cleanEid(l.eid)).slice(-5) : 'sans n°');
-  const dev = l.statutFinal === 'mort' ? ' · mort' : l.statutFinal === 'vendu' ? ' · vendu' : l.statutFinal === 'inventaire' ? ' · inventaire' : '';
+  const dev = l.statutFinal === 'mort' ? ' · mort' : l.statutFinal === 'vendu' ? ' · vendu' : l.statutFinal === 'inventaire' ? ' · inventaire' : l.statutFinal ? ' · sorti' : '';
   const soins = (l.sanitaire || []).length ? ' · ' + (l.sanitaire || []).length + ' soin' + ((l.sanitaire || []).length > 1 ? 's' : '') : '';
   return n + dev + soins;
 }
@@ -11868,7 +11886,7 @@ function bilanARegulariserData() {
      ni « Pas traite »). Elle reste comptée dans les mises bas.
    Fonction PURE (aucune écriture). lots = sorties groupées (collectifId du mouvement), pour cocher un lot d'un geste. */
 function mouvementSortieAnimal(a) {
-  const l = ((a && a.mouvements) || []).filter(m => m && TYPES_SORTIE_MV.includes(m.type) && m.date);
+  const l = ((a && a.mouvements) || []).filter(m => m && estTypeSortie(m.type) && m.date);
   return l.length ? l.reduce((x, y) => String(y.date).slice(0, 10) >= String(x.date).slice(0, 10) ? y : x) : null;
 }
 function sortiesARegulariserData() {
@@ -12110,7 +12128,7 @@ function baseSortiesBrebisCampagne(eff) {
   // seulement au registre (sinon elle comptait à la fois dans l'effectif de départ et dans les entrées)
   const toutes = brebisDuBilan(), eidsDebut = new Set(eff.liste.map(x => x.eid)), debut = toutes.filter(x => eidsDebut.has(x.eid)), dansDebut = new Set(debut);
   const presentesADate = toutes.filter(x => (x.statut || 'active') === 'active' && estBrebisPresenteALaDate(x, refJour));
-  const sortieDepuisDebut = x => (x.mouvements || []).some(m => m && TYPES_SORTIE.includes(m.type) && m.date && eff.date && String(m.date).slice(0, 10) >= eff.date);
+  const sortieDepuisDebut = x => (x.mouvements || []).some(m => m && estTypeSortie(m.type) && m.date && eff.date && String(m.date).slice(0, 10) >= eff.date);
   const entrees = toutes.filter(x => !dansDebut.has(x) && (presentesADate.includes(x) || sortieDepuisDebut(x)));
   return { date: eff.date, eff, debut, effectif: debut.length, entrees, nbEntrees: entrees.length, base: debut.length + entrees.length,
     toutes, presentesADate, dansDebut, sortieDepuisDebut, aujourdhui };
@@ -12142,7 +12160,7 @@ function bilanTechniqueData() {
   const aujourdhui = B.aujourdhui, dansDebut = B.dansDebut, toutes = B.toutes, presentesADate = B.presentesADate, sortieDepuisDebut = B.sortieDepuisDebut, entreesApres = B.entrees;
   const agnellesEntrees = eff.liste.filter(x => (x.mouvements || []).some(m => m && m.type === 'Entrée' && /^Renouvellement/.test(m.cause || '') && m.date && String(m.date).slice(0, 10) >= eff.date)).length;
   const troupeau = { date: eff.date, effectif: eff.liste.length, agnellesEntrees, renouvelees: mv.entrees.renouvellement, sorties: mv.sorties.total,
-    ventes: mv.sorties.ventes + mv.sorties.ventesReproduction, mortes: M.mortes, autres: mv.sorties.pertes + mv.sorties.autoconsommation,
+    ventes: mv.sorties.ventes + mv.sorties.ventesReproduction, mortes: M.mortes, autres: mv.sorties.pertes + mv.sorties.autoconsommation + (mv.sorties.autres || 0),
     entreesApres: entreesApres.length, baseSorties: B.base, aDate: presentesADate.length, dateADate: aujourdhui };
   const P = t.portees, portees = { simples: P.simples, doubles: P.doubles, triples: P.triples + P.quatreEtPlus, sansAgneau: t.sansAgneau || 0 };
   const laitPrec = bilanLactationIndicateurs(N - 1, optsLactationEcran());
@@ -13028,15 +13046,15 @@ function bilanReproductionDesktopHtml() {
   const g4 = f => cols.map(f);
   const lig4 = (cls, label, vals) => `<tr class="${cls}"><td>${label}</td>${vals.map(v => `<td>${v}</td>`).join('')}<td class="tot">${vals.reduce((s, v) => s + v, 0)}</td></tr>`;
   const nesV = g4(c => c.nes), mortsV = g4(c => c.morts), vendusV = g4(c => c.vendus), gardesV = g4(c => c.gardes || 0), presV = g4(c => c.presents);
-  const pertesV = g4(c => c.pertes || 0);   // sortis en « Mise à jour inventaire » (ligne affichée seulement s'il y en a)
-  const sortisV = nesV.map((v, i) => mortsV[i] + vendusV[i] + gardesV[i] + pertesV[i]);
+  const pertesV = g4(c => c.pertes || 0), autresV = g4(c => c.autresSorties || 0);   // sortis en « Mise à jour inventaire », en « Autre sortie » (lignes affichées seulement s'il y en a)
+  const sortisV = nesV.map((v, i) => mortsV[i] + vendusV[i] + gardesV[i] + pertesV[i] + autresV[i]);
   const carteMvAgneaux = `<div class="card">
     <p class="brd-ttl">Mouvements des agneaux</p>
     <p class="brd-note">Agneaux nés pendant la campagne, quelle que soit la date de leur sortie · « gardées (renouvellement) » : femelles gardées au tri${T.nes.mortNes ? ' · ' + T.nes.mortNes + ' mort-né' + (T.nes.mortNes > 1 ? 's' : '') + ' non compté' + (T.nes.mortNes > 1 ? 's' : '') + ' dans les nés vivants' : ''}</p>
     <table class="brd-t"><colgroup><col style="width:28%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:16%"></colgroup>
       <tr><th></th><th colspan="2" style="text-align:center;">Adultes</th><th colspan="2" style="text-align:center;" class="ant">Antenaises</th><th class="tot">Total</th></tr>
       <tr><th></th><th>F</th><th>M</th><th class="ant">F</th><th class="ant">M</th><th class="tot"></th></tr>
-      ${lig4('b', 'Nés vivants', nesV)}${lig4('b', 'Sortis', sortisV)}${lig4('i', 'Morts', mortsV)}${lig4('i', 'Vendus', vendusV)}${lig4('i', 'Gardées (renouvellement)', gardesV)}${pertesV.some(v => v) ? lig4('i', 'Pertes (inventaire)', pertesV) : ''}${lig4('b', 'Actifs', presV)}
+      ${lig4('b', 'Nés vivants', nesV)}${lig4('b', 'Sortis', sortisV)}${lig4('i', 'Morts', mortsV)}${lig4('i', 'Vendus', vendusV)}${lig4('i', 'Gardées (renouvellement)', gardesV)}${pertesV.some(v => v) ? lig4('i', 'Pertes (inventaire)', pertesV) : ''}${autresV.some(v => v) ? lig4('i', 'Autres sorties', autresV) : ''}${lig4('b', 'Actifs', presV)}
     </table>
   </div>`;
 
@@ -13542,14 +13560,13 @@ function renderMouvementsPc() {
    cours (depuis la date de bascule, comme l'ancien affichage) ; autres campagnes et « Toutes » au choix. Annuler (mouvement ou lot) : TOUJOURS avec
    confirmation, l'animal retrouve son statut précédent ; agnelles (archivées) et animaux archivés : pas de bouton (non annulable
    automatiquement). Lecture seule tant qu'on n'a pas confirmé une annulation. */
-const TYPES_SORTIE_MV = avecAnciensLibelles([TYPE_MVT.MORT, TYPE_MVT.VENTE, TYPE_MVT.VENTE_REPRO, TYPE_MVT.PERTE, TYPE_MVT.AUTOCONSO, SORTIE_INVENTAIRE]);
 const CLE_CATEGORIE_MV = { 'Brebis': 'brebis', 'Bélier': 'beliers', 'Agnelle': 'agnelles', 'Agneau': 'agneaux' };
 let mvPassesEtat = { cats: { brebis: true, beliers: true, agnelles: true, agneaux: true }, type: '', periode: 'courante', acheteur: '', q: '', toutVoir: false };
 function mouvementsPassesPc() {
   const rows = [], vus = new Map();
   const lots = new Map((DB.mouvementsCollectifs || []).map(l => [l.id, l]));
   const ajouter = (animalVivant, entryEid, categorie, m, archive, lamb) => {
-    if (!m || !TYPES_SORTIE_MV.includes(m.type)) return;
+    if (!m || !estTypeSortie(m.type)) return;
     const vivant = !archive && !!animalVivant && (lamb ? (lamb.mouvements || []) : (animalVivant.mouvements || [])).includes(m);
     const cle = [entryEid, typeMvt(m.type), m.date, m.cause || '', m.acheteur || '', m.collectifId || ''].join('|');
     const row = { date: m.date || '', eid: entryEid, categorie, cle: CLE_CATEGORIE_MV[categorie], type: libelleTypeMouvement(m), typeBrut: m.type, cause: m.cause || '', acheteur: m.acheteur || '', detail: causeMouvementAffichee(m) || m.acheteur || '',
@@ -13744,7 +13761,7 @@ function apercuModifLotMv(lot, date, acheteur) {
   R.change = !!changeMv;
   if (g.traites.length) R.suit.push({ titre: g.traites.length + ' mise' + pl(g.traites.length) + ' à la traite', lignes: (P => { g.traites.forEach(t => { const s = findSheep(t.id), k = d(t.champs[0][2]) + ' → ' + d(marqueMiseTraite(s, t.campagne).date); P.set(k, (P.get(k) || []).concat([numeroAnimal(s)])); }); return [...P].map(([k, l]) => k + ' : ' + l.join(', ')); })(new Map()) });
   if (g.marques.length) R.suit.push({ titre: g.marques.length + ' marque' + pl(g.marques.length) + ' « vide » ou « statut inconnu » datée' + pl(g.marques.length) + ' de la sortie', lignes: [] });
-  if (g.statuts.length) { const s = g.statuts[0], x = tous.find(y => y.cle === s.cle), lib = v => LIBELLE_STATUT_SORTIE[v] || (v === 'inventaire' ? SORTIE_INVENTAIRE : 'Présent'); R.statut = lib(s.champs[0][2]) + ' → ' + lib(x.fiche[s.champs[0][1]]); }
+  if (g.statuts.length) { const s = g.statuts[0], x = tous.find(y => y.cle === s.cle), lib = v => LIBELLE_STATUT_SORTIE[v] || (v === 'inventaire' ? SORTIE_INVENTAIRE : v === 'autre' ? TYPE_MVT.AUTRE : 'Présent'); R.statut = lib(s.champs[0][2]) + ' → ' + lib(x.fiche[s.champs[0][1]]); }
   remettreModifLotMv(cleModifMv(lot), g);
   if (changeMv) docs.forEach(x => {
     const nom = 'Document de circulation du ' + d(x.doc.date) + (x.partenaire ? ' · ' + x.partenaire : '');
@@ -13780,7 +13797,7 @@ function garderChampsMouvement(mouvement, ancien) {
    de circulation, Annuler exact). Rien à montrer = enregistré tout de suite ; sinon confirmation. Rend false si ce n'est pas une sortie (chemin d'avant).
    o = { cat, eid, animal (libellé), ancien, mouvement, retour } ; avant l'écriture, `oublier` referme la saisie en cours. */
 function modifierSortieSeuleMv(o) {
-  if (!o.ancien || !o.ancien.id || !TYPES_SORTIE_MV.includes(o.ancien.type)) return false;
+  if (!o.ancien || !o.ancien.id || !estTypeSortie(o.ancien.type)) return false;
   const cible = { seul: { cat: o.cat, eid: o.eid, mvt: o.ancien.id }, champs: o.mouvement, type: o.mouvement.type, date: o.ancien.date, acheteur: o.ancien.acheteur, categorie: o.cat };
   const relu = mouvementsDuLotMv(cible.seul)[0];
   if (!relu) { elementIntrouvableFiche('Mouvement'); return true; }
@@ -14605,7 +14622,7 @@ function renderMajInventaireValidation() {
         // Même effet que le glisser-suppression déjà disponible sur la
         // fiche (voir deleteItem) : retire le(s) mouvement(s) de sortie,
         // conserve tout le reste (dont un éventuel mouvement "Entrée").
-        s.mouvements = (s.mouvements || []).filter(m => !CATEGORIE_ANIMAL_CONFIG.brebis.typeSortie.includes(m.type) && m.type !== SORTIE_INVENTAIRE);
+        s.mouvements = (s.mouvements || []).filter(m => !m || !estTypeSortie(m.type));
         recalculerStatutBrebis(s);
       });
 
@@ -14850,11 +14867,11 @@ function showLambSortieModal(lamb, type, onDone) {
    pour les agnelles) : retire le dernier mouvement de sortie correspondant
    et remet l'agneau "en attente de devenir". */
 function annulerSortieLamb(lamb, onDone) {
-  const label = lamb.statutFinal === 'vendu' ? 'cette vente' : lamb.statutFinal === 'inventaire' ? 'cette sortie (mise à jour inventaire)' : 'cette mort';
+  const label = lamb.statutFinal === 'vendu' ? 'cette vente' : lamb.statutFinal === 'inventaire' ? 'cette sortie (mise à jour inventaire)' : lamb.statutFinal === 'mort' ? 'cette mort' : 'cette sortie';
   if (!confirm('Annuler ' + label + ' ? L\'agneau ' + numeroAgneauTexte(lamb) + ' repassera « en attente ».')) return;
-  const matchType = lamb.statutFinal === 'vendu' ? TYPE_MVT.VENTE : lamb.statutFinal === 'inventaire' ? SORTIE_INVENTAIRE : TYPE_MVT.MORT;
+  const matchType = lamb.statutFinal === 'vendu' ? TYPE_MVT.VENTE : lamb.statutFinal === 'inventaire' ? SORTIE_INVENTAIRE : TYPE_MVT.MORT, autre = !['vendu', 'mort', 'inventaire'].includes(lamb.statutFinal);
   if (Array.isArray(lamb.mouvements)) {
-    const idx = lamb.mouvements.map(m => typeMvt(m.type)).lastIndexOf(matchType);
+    const idx = lamb.mouvements.map(m => autre ? estAutreSortie(m.type) : typeMvt(m.type) === matchType).lastIndexOf(true);
     if (idx !== -1) lamb.mouvements.splice(idx, 1);
   }
   delete lamb.statutFinal;
@@ -14939,9 +14956,9 @@ function sortieAgneauDeLaMere(l, dateMiseBas) {
   if (!l) return null;
   if (l.sexe === 'Mort-né') return { date: dateMiseBas || null, motif: estAvorton(l) ? 'Avorton' : 'Mort-né', ton: 'p-a' };
   if (agneauSorti(l) && !(l.sexe === 'Femelle' && l.triStatut === 'gardée')) {
-    const m = dernierMouvementParDate((l.mouvements || []).filter(x => TYPES_SORTIE_AGNEAU.includes(x.type)));
+    const m = dernierMouvementParDate((l.mouvements || []).filter(x => x && estTypeSortie(x.type)));
     const t = m ? typeMvt(m.type) : null;
-    return { date: (m && m.date) || dateMiseBas || null, motif: l.statutFinal === 'vendu' || t === TYPE_MVT.VENTE ? 'Agneau vendu' : l.statutFinal === 'mort' || t === TYPE_MVT.MORT ? 'Agneau mort' : 'Agneau sorti (inventaire)', ton: l.statutFinal === 'mort' ? 'p-a' : 'p-n' };
+    return { date: (m && m.date) || dateMiseBas || null, motif: l.statutFinal === 'vendu' || t === TYPE_MVT.VENTE ? 'Agneau vendu' : l.statutFinal === 'mort' || t === TYPE_MVT.MORT ? 'Agneau mort' : l.statutFinal === 'inventaire' ? 'Agneau sorti (inventaire)' : 'Agneau sorti', ton: l.statutFinal === 'mort' ? 'p-a' : 'p-n' };
   }
   if (l.sexe === 'Femelle' && l.triStatut === 'gardée') {
     const f = ficheAgnelleParEid(l.eid);
@@ -15316,8 +15333,8 @@ function getAgneauxActifsInventaire() {
 
 /* Onglet affiché de la liste Agneaux mobile (charte) : 'attente' | 'vendus' | 'morts'. */
 let agneauxMobileTab = 'attente';
-const AGNEAUX_ONGLETS = [['attente', 'En attente'], ['vendus', 'Vendus'], ['morts', 'Morts'], ['inventaire', 'Inventaire']];   // « Inventaire » affiché seulement s'il y a des agneaux sortis en mise à jour inventaire
-function agneauOnglet(lamb) { return lamb.statutFinal === 'vendu' ? 'vendus' : lamb.statutFinal === 'mort' ? 'morts' : lamb.statutFinal === 'inventaire' ? 'inventaire' : 'attente'; }
+const AGNEAUX_ONGLETS = [['attente', 'En attente'], ['vendus', 'Vendus'], ['morts', 'Morts'], ['inventaire', 'Inventaire'], ['autres', 'Autres']];   // « Inventaire » et « Autres » (« Autre sortie ») affichés seulement s'il y en a
+function agneauOnglet(lamb) { return lamb.statutFinal === 'vendu' ? 'vendus' : lamb.statutFinal === 'mort' ? 'morts' : lamb.statutFinal === 'inventaire' ? 'inventaire' : agneauSorti(lamb) ? 'autres' : 'attente'; }
 
 /* Liste Agneaux mobile (charte) : segmenté En attente / Vendus / Morts avec effectifs, une carte par agneau
    (n° + sexe, pastille de statut, « Né le … · mère n°… »), boutons Vendu / Mort ou « Annuler cette sortie »,
@@ -15331,10 +15348,10 @@ function renderAgneauxMobile(items) {
     pendingHighlightLambEid = null;
     if (cibleIdx !== -1) agneauxMobileTab = agneauOnglet(items[cibleIdx].lamb);
   }
-  const effectifs = { attente: 0, vendus: 0, morts: 0, inventaire: 0 };
+  const effectifs = { attente: 0, vendus: 0, morts: 0, inventaire: 0, autres: 0 };
   items.forEach(it => { effectifs[agneauOnglet(it.lamb)]++; });
-  if (agneauxMobileTab === 'inventaire' && !effectifs.inventaire) agneauxMobileTab = 'attente';
-  const onglets = `<div class="tab-bar onglets-nav bc-onglets ag-onglets">${AGNEAUX_ONGLETS.filter(([k]) => k !== 'inventaire' || effectifs.inventaire).map(([k, l]) =>
+  if ((agneauxMobileTab === 'inventaire' || agneauxMobileTab === 'autres') && !effectifs[agneauxMobileTab]) agneauxMobileTab = 'attente';
+  const onglets = `<div class="tab-bar onglets-nav bc-onglets ag-onglets">${AGNEAUX_ONGLETS.filter(([k]) => (k !== 'inventaire' && k !== 'autres') || effectifs[k]).map(([k, l]) =>
     `<button type="button" class="tab-btn${agneauxMobileTab === k ? ' active' : ''}" data-tab="${k}">${l} (${effectifs[k]})</button>`).join('')}</div>`;
   const vides = { attente: 'Aucun agneau en attente.', vendus: 'Aucun agneau vendu.', morts: 'Aucun agneau mort.', inventaire: 'Aucun agneau sorti en mise à jour inventaire.' };
   // « Trier par » (composant commun des tableaux triables) ; sans choix = n° par campagne de naissance (règle de la liste Agneaux)
@@ -15343,12 +15360,13 @@ function renderAgneauxMobile(items) {
   const cartes = trierDonneesTableau('agneaux-liste', items.map((it, i) => ({ it, i })).filter(({ it }) => agneauOnglet(it.lamb) === agneauxMobileTab), valAgneau).map(({ it, i }) => {
     const l = it.lamb;
     const sortie = agneauSorti(l);
-    const mv = sortie ? (l.mouvements || []).slice().reverse().find(m => typeMvt(m.type) === (l.statutFinal === 'vendu' ? TYPE_MVT.VENTE : l.statutFinal === 'inventaire' ? SORTIE_INVENTAIRE : TYPE_MVT.MORT)) : null;
+    const mv = sortie ? (l.mouvements || []).slice().reverse().find(m => agneauOnglet(l) === 'autres' ? estAutreSortie(m.type) : typeMvt(m.type) === (l.statutFinal === 'vendu' ? TYPE_MVT.VENTE : l.statutFinal === 'inventaire' ? SORTIE_INVENTAIRE : TYPE_MVT.MORT)) : null;
     const ligneSortie = !sortie ? '' : l.statutFinal === 'vendu'
       ? `Vendu${mv && mv.date ? ' le ' + dateCourteMobile(mv.date) : ''}${mv && mv.acheteur ? ' · ' + echapperHtml(mv.acheteur) : ''}`
       : l.statutFinal === 'inventaire' ? `Sorti en mise à jour inventaire${mv && mv.date ? ' le ' + dateCourteMobile(mv.date) : ''}`
+      : l.statutFinal !== 'mort' ? `${echapperHtml(libelleSortieAgneau(l))}${mv && mv.date ? ' le ' + dateCourteMobile(mv.date) : ''}`
       : `${TYPE_MVT.MORT}${mv && mv.date ? ' le ' + dateCourteMobile(mv.date) : ''}${mv && mv.cause && mv.cause !== TYPE_MVT.MORT ? ' · ' + echapperHtml(mv.cause) : ''}`;
-    const pastille = l.statutFinal === 'vendu' ? '<span class="reg-pastille bleu">' + LIBELLE_STATUT_SORTIE.vendu + '</span>' : l.statutFinal === 'mort' ? '<span class="reg-pastille rouge">' + LIBELLE_STATUT_SORTIE.mort + '</span>' : l.statutFinal === 'inventaire' ? '<span class="reg-pastille gris">' + echapperHtml(devenirAgneauFiche(l, mereBioAgneau(it.mereEid))) + '</span>' : '<span class="reg-pastille ambre">' + echapperHtml(devenirAgneauFiche(l, mereBioAgneau(it.mereEid))) + '</span>';
+    const pastille = l.statutFinal === 'vendu' ? '<span class="reg-pastille bleu">' + LIBELLE_STATUT_SORTIE.vendu + '</span>' : l.statutFinal === 'mort' ? '<span class="reg-pastille rouge">' + LIBELLE_STATUT_SORTIE.mort + '</span>' : agneauSorti(l) ? '<span class="reg-pastille gris">' + echapperHtml(devenirAgneauFiche(l, mereBioAgneau(it.mereEid))) + '</span>' : '<span class="reg-pastille ambre">' + echapperHtml(devenirAgneauFiche(l, mereBioAgneau(it.mereEid))) + '</span>';
     return `<div class="card ag-carte" id="agneau-item-${i}" data-i="${i}">
       <div class="ag-top">
         <span class="al-num">n°${numeroVisuel(l.eid)}</span>
@@ -15816,7 +15834,7 @@ function situationTraiteFiche(sheep) {
 function statutFicheBrebis(sheep) {
   const st = sheep.statut || 'active';
   if (st === 'active') return ['Active', 'vert'];
-  const lib = libelleStatutBrebis(sheep);
+  const lib = [libelleStatutBrebis(sheep), precisionAutreSortie(sheep)].filter(Boolean).join(' · ');   // « Autre sortie · Prêt »
   return [lib, /^vendu/i.test(lib) ? 'bleu' : lib === LIBELLE_STATUT_SORTIE.mort ? 'rouge' : 'gris'];
 }
 // Une ligne par campagne (Carrière) : de la plus récente à la plus ancienne, campagne en cours comprise
@@ -16020,7 +16038,7 @@ function ficheBelierDonnees(belier) {
   const f12 = fenetre12Mois(jourAujourdhuiISO()), reprise = repriseViandeEnCours(belier.sanitaire);
   const orig = origineEntreeAnimal(belier), prov = provenanceEntree(belier);
   const entree = entreeDateInconnue(belier) ? 'inconnue' : belier.dateEntree ? 'le ' + formatDateFr(belier.dateEntree) : '—';
-  const statut = (belier.statut || 'actif') === 'actif' ? ['Actif', 'vert'] : [libelleStatutBrebis(belier), tonStatutSortie(libelleStatutBrebis(belier))];
+  const statut = (belier.statut || 'actif') === 'actif' ? ['Actif', 'vert'] : [[libelleStatutBrebis(belier), precisionAutreSortie(belier)].filter(Boolean).join(' · '), tonStatutSortie(libelleStatutBrebis(belier))];
   return {
     statut, orig, reprise,
     naissance: naissancePhrase(belier.eid, null, 'né'),
@@ -16341,7 +16359,7 @@ function renderDetail(id) {
   });
 
   const statutBadge = (sheep.statut && sheep.statut !== 'active')
-    ? `<div style="background:var(--ch-onglets);color:var(--text-muted);padding:8px 12px;border-radius:var(--radius);font-size:13px;margin-bottom:14px;">Statut actuel : <strong>${libelleStatutBrebis(sheep)}</strong></div>`
+    ? `<div style="background:var(--ch-onglets);color:var(--text-muted);padding:8px 12px;border-radius:var(--radius);font-size:13px;margin-bottom:14px;">Statut actuel : <strong>${libelleStatutBrebis(sheep)}</strong>${precisionAutreSortie(sheep) ? ' · ' + echapperHtml(precisionAutreSortie(sheep)) : ''}</div>`
     : '';
 
   const attendueTraiteBadge = ((sheep.statut || 'active') === 'active' && estAttendueTraiteAffichee(sheep))
@@ -16366,7 +16384,7 @@ function renderDetail(id) {
     const sortieDecidee = agneauSorti(l);
     let badge = '';
     if (l.sexe === 'Femelle' && l.triStatut === 'gardée') badge = libelleRenouvelee(l);
-    else if (sortieDecidee) badge = libelleSortieAgneau(l);
+    else if (sortieDecidee) badge = echapperHtml(libelleSortieAgneau(l));
     return `
       <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border);">
         <div style="display:flex;align-items:center;gap:10px;">
@@ -17360,7 +17378,7 @@ function saisiesAgneau(l) {
   if (!l || l.sexe === 'Mort-né') return [];
   const quoi = [];
   if ((l.sanitaire || []).length) quoi.push('soins');
-  if (l.statutFinal === 'vendu' || l.statutFinal === 'mort' || (l.mouvements || []).some(m => m.type !== 'Entrée')) quoi.push('vente ou mort');
+  if (agneauSorti(l) || (l.mouvements || []).some(m => m.type !== 'Entrée')) quoi.push('vente ou mort');
   if (l.triStatut) quoi.push('tri');
   if ((l.notes || []).length) quoi.push('notes');
   return quoi;
@@ -22076,8 +22094,8 @@ function naissanceFicheAgnelle(a) { const m = (a && a.mouvements || []).find(x =
 function sortieAgnelleBipee(l) {
   const r = entreeRegistreAgnelle(l.eid);
   const m = r ? dernierMouvementParDate((r.mouvements || []).filter(x => x && x.type !== 'Naissance' && typeMvt(x.type) !== TYPE_MVT.ENTREE))
-    : dernierMouvementParDate((l.mouvements || []).filter(x => x && TYPES_SORTIE_AGNEAU.includes(x.type)));
-  return m ? { type: typeMvt(m.type), date: m.date || null } : (agneauSorti(l) ? { type: l.statutFinal === 'mort' ? TYPE_MVT.MORT : TYPE_MVT.VENTE, date: null } : null);
+    : dernierMouvementParDate((l.mouvements || []).filter(x => x && estTypeSortie(x.type)));
+  return m ? { type: typeMvt(m.type), date: m.date || null } : (agneauSorti(l) ? { type: l.statutFinal === 'mort' ? TYPE_MVT.MORT : l.statutFinal === 'vendu' ? TYPE_MVT.VENTE : l.statutFinal === 'inventaire' ? SORTIE_INVENTAIRE : TYPE_MVT.AUTRE, date: null } : null);
 }
 // Compteur : gardées NÉES ICI et encore présentes (jamais les achetées, vendues ou mortes) ; sorties depuis le tri comptées à part
 function donneesSevrage() {
@@ -23328,7 +23346,7 @@ function renderBelierDetail() {
   `).join('') || '<div style="color:var(--text-muted);font-size:14px;padding:10px 0;">Aucune note enregistrée.</div>';
 
   const statutBadge = (belier.statut && belier.statut !== 'actif')
-    ? `<div style="background:var(--ch-onglets);color:var(--text-muted);padding:8px 12px;border-radius:var(--radius);font-size:13px;margin-bottom:14px;">Statut actuel : <strong>${libelleStatutBrebis(belier)}</strong></div>`
+    ? `<div style="background:var(--ch-onglets);color:var(--text-muted);padding:8px 12px;border-radius:var(--radius);font-size:13px;margin-bottom:14px;">Statut actuel : <strong>${libelleStatutBrebis(belier)}</strong>${precisionAutreSortie(belier) ? ' · ' + echapperHtml(precisionAutreSortie(belier)) : ''}</div>`
     : '';
 
   // PC : fiche à part plus bas (gabarit de la fiche brebis PC) ; les onglets ci-dessous sont ceux du mobile, inchangés.
@@ -26405,7 +26423,7 @@ const CATEGORIE_ANIMAL_CONFIG = {
       ag.mouvements = ag.mouvements || [];
       ag.mouvements.push({ type, cause: MOTIFS_VENTE.includes(type) ? null : cause, acheteur, date, collectifId });
       const t = typeMvt(type);
-      ag.statut = t === TYPE_MVT.MORT ? 'morte' : t === TYPE_MVT.VENTE ? 'vendue' : t === TYPE_MVT.VENTE_REPRO ? 'vendue reproduction' : t === TYPE_MVT.PERTE ? 'perdue' : 'autoconsommée';
+      ag.statut = t === TYPE_MVT.MORT ? 'morte' : t === TYPE_MVT.VENTE ? 'vendue' : t === TYPE_MVT.VENTE_REPRO ? 'vendue reproduction' : t === TYPE_MVT.PERTE ? 'perdue' : t === TYPE_MVT.AUTOCONSO ? 'autoconsommée' : 'autre sortie';
       archiverDansRegistre('agnelles', ag.eid, { sanitaire: ag.sanitaire, mouvements: ag.mouvements, dateSevrage: ag.dateSevrage });
       DB.agnelles = DB.agnelles.filter(a => a.id !== ag.id);
     }
@@ -26469,7 +26487,8 @@ const CATEGORIE_TABS_COLLECTIF = [...CATEGORIE_TABS, { key: 'agneaux', label: 'A
 function mouvementFormHtml(animalLabel, typeSortie, existing) {
   const today = existing ? existing.date : jourAujourdhuiISO();
   // « Mise à jour inventaire » n'est jamais proposée à la saisie ; on la montre seulement pour modifier (la date) d'un mouvement qui l'a déjà
-  if (existing && existing.type === SORTIE_INVENTAIRE && !typeSortie.includes(SORTIE_INVENTAIRE)) typeSortie = typeSortie.concat(SORTIE_INVENTAIRE);
+  // (« Autre sortie » et type inconnu : de même, lus et datés, pas encore proposés)
+  if (existing && (existing.type === SORTIE_INVENTAIRE || estAutreSortie(existing.type)) && !typeSortie.includes(existing.type)) typeSortie = typeSortie.concat(existing.type);
   return `
     <div style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">${animalLabel}</div>
 
@@ -26507,7 +26526,7 @@ function mouvementFormHtml(animalLabel, typeSortie, existing) {
 function wireMouvementForm(opts) {
   const { typeSortie, motifsVente, existing, dateEntreeRef, erreurDateAnterieure, onSave } = opts;
   const cleCauses = opts.cleCauses || 'causesMortalite';
-  const sansCause = t => motifsVente.includes(t) || t === SORTIE_INVENTAIRE;   // vente : acheteur ; mise à jour inventaire : ni cause ni acheteur
+  const sansCause = t => motifsVente.includes(t) || t === SORTIE_INVENTAIRE || estAutreSortie(t);   // vente : acheteur ; mise à jour inventaire : ni cause ni acheteur ; autre sortie : sa précision est gardée telle quelle
   // brebis seulement (opts.alerteTraite) : sortie d'une brebis dont la traite n'est pas renseignée = message ambre, jamais un blocage
   const majAlerteTraite = () => {
     if (!opts.alerteTraite) return;
@@ -26593,13 +26612,13 @@ function wireMouvementForm(opts) {
     if (!type) { err.textContent = "Choisissez un type de mouvement."; err.classList.remove('hidden'); return; }
     if (motifsVente.includes(type) && !acheteur) { err.textContent = "Sélectionnez ou ajoutez un acheteur."; err.classList.remove('hidden'); return; }
     const dateMouvement = document.getElementById('f-date').value;
-    if (dateEntreeRef && dateMouvement < dateEntreeRef && !(existing && existing.id && TYPES_SORTIE_MV.includes(existing.type))) {   // sortie corrigée : même contrôle que « Modifier le lot » (modifierSortieSeuleMv)
+    if (dateEntreeRef && dateMouvement < dateEntreeRef && !(existing && existing.id && estTypeSortie(existing.type))) {   // sortie corrigée : même contrôle que « Modifier le lot » (modifierSortieSeuleMv)
       err.textContent = erreurDateAnterieure(dateMouvement, dateEntreeRef);
       err.classList.remove('hidden');
       return;
     }
     err.classList.add('hidden');
-    onSave({ type, cause: sansCause(type) ? null : cause, acheteur, date: dateMouvement });
+    onSave({ type, cause: estAutreSortie(type) && existing && existing.type === type ? existing.cause || null : sansCause(type) ? null : cause, acheteur, date: dateMouvement });
   };
 }
 
@@ -29596,7 +29615,11 @@ function dernierMouvementDate(mouvements, types) {
 // restait donc compté à tort dans l'effectif présent à une date donnée.
 // Vente/Vente reproduction (motif désormais commun aux 3 catégories) +
 // Morte/Mort (accord de genre conservé) + Perte/Autoconsommation.
-const TYPES_SORTIE = avecAnciensLibelles([TYPE_MVT.VENTE, TYPE_MVT.VENTE_REPRO, TYPE_MVT.MORT, TYPE_MVT.PERTE, TYPE_MVT.AUTOCONSO, SORTIE_INVENTAIRE]);
+// (27/12 : toute sortie, « Autre sortie » et type inconnu compris, voir estTypeSortie.)
+function derniereSortieDate(mouvements) {
+  const dates = (mouvements || []).filter(m => m && estTypeSortie(m.type) && m.date).map(m => m.date);
+  return dates.length ? dates.reduce((max, d) => d > max ? d : max) : null;
+}
 
 /* Fusion actifs + archivés dédiée au Registre PAC — même principe que
    registreEntriesFor() (juste au-dessus) mais SANS y toucher (partagée
@@ -29642,7 +29665,7 @@ function animalDateEntree(entry) {
     || toDateOuNull(entry.createdAtFallback);
 }
 function animalDateSortie(entry) {
-  return toDateOuNull(dernierMouvementDate(entry.mouvements, TYPES_SORTIE));
+  return toDateOuNull(derniereSortieDate(entry.mouvements));
 }
 /* Date de naissance (ou d'achat) d'une agnelle, pour le seuil ">6 mois" —
    voir garderAgnelle() : mouvement "Naissance" en priorité (née sur
@@ -30161,7 +30184,7 @@ function registreCarteHtml(num, cat, pastille, date, ligne2, campagneHtml) {
 }
 const TYPES_MORT_PERTE_REGISTRE = [TYPE_MVT.MORT, TYPE_MVT.PERTE, SORTIE_INVENTAIRE];   // tuile « Morts et pertes »
 const TYPES_ENTREE_REGISTRE = ['Naissance', 'Achat', 'Gardée (renouvellement)', "Passage d'agnelle à brebis", 'Autre entrée'];
-function registreTeinteMouvement(type) { return type === SORTIE_INVENTAIRE ? 'gris' : type === 'Entrée' || TYPES_ENTREE_REGISTRE.includes(type) ? 'vert' : /^Vent/.test(type) ? 'bleu' : typeMvt(type) === TYPE_MVT.MORT ? 'rouge' : 'ambre'; }
+function registreTeinteMouvement(type) { return type === SORTIE_INVENTAIRE || (estAutreSortie(type) && !TYPES_ENTREE_REGISTRE.includes(type)) ? 'gris' : type === 'Entrée' || TYPES_ENTREE_REGISTRE.includes(type) ? 'vert' : /^Vent/.test(type) ? 'bleu' : typeMvt(type) === TYPE_MVT.MORT ? 'rouge' : 'ambre'; }
 function registreTeinteSoin(type) { const t0 = String(type || '').split(' · ')[0]; return t0 === 'Vaccin' ? 'vert' : t0 === 'Traitement' ? 'bleu' : 'ambre'; }
 function registreMobileVue(view, filtreNumero, colFiltres) {
   if (view === 'agnelage') {
@@ -31882,11 +31905,11 @@ function buildBilanCompletPdfBytes(N) {
   const v4 = f => cols.map(f);
   const ligne4 = (cls, label, v) => ({ b: cls === 'b', i: cls === 'i', cells: [label].concat(v.map(String), [String(v.reduce((s, x) => s + x, 0))]) });
   const nesV = v4(x => x.nes), mortsV = v4(x => x.morts), vendusV = v4(x => x.vendus), gardesV = v4(x => x.gardes || 0), presV = v4(x => x.presents);
-  const pertesV = v4(x => x.pertes || 0);   // sortis en « Mise à jour inventaire » (ligne seulement s'il y en a)
+  const pertesV = v4(x => x.pertes || 0), autresV = v4(x => x.autresSorties || 0);   // sortis en « Mise à jour inventaire », en « Autre sortie » (lignes seulement s'il y en a)
   assurer(120);
   titre(L, 'Mouvements des agneaux', 'Agneaux nés pendant la campagne (toute date de sortie) · gardées (renouvellement) = femelles gardées au tri' + (T.nes.mortNes ? ' · ' + T.nes.mortNes + ' mort-né' + (T.nes.mortNes > 1 ? 's' : '') + ' hors nés vivants' : ''));
   tableau({ x: L, largeurs: [150, 66, 66, 66, 66, 101], tailleEntete: 7, entete: ['Agneaux', 'Adultes F', 'Adultes M', 'Antenaises F', 'Antenaises M', 'Total'],
-    lignes: [ligne4('b', 'Nés vivants', nesV), ligne4('b', 'Sortis', nesV.map((_, i) => mortsV[i] + vendusV[i] + gardesV[i] + pertesV[i])), ligne4('i', 'Morts', mortsV), ligne4('i', 'Vendus', vendusV), ligne4('i', 'Gardées (renouvellement)', gardesV)].concat(pertesV.some(v => v) ? [ligne4('i', 'Pertes (inventaire)', pertesV)] : [], [ligne4('b', 'Actifs', presV)]) });
+    lignes: [ligne4('b', 'Nés vivants', nesV), ligne4('b', 'Sortis', nesV.map((_, i) => mortsV[i] + vendusV[i] + gardesV[i] + pertesV[i] + autresV[i])), ligne4('i', 'Morts', mortsV), ligne4('i', 'Vendus', vendusV), ligne4('i', 'Gardées (renouvellement)', gardesV)].concat(pertesV.some(v => v) ? [ligne4('i', 'Pertes (inventaire)', pertesV)] : [], autresV.some(v => v) ? [ligne4('i', 'Autres sorties', autresV)] : [], [ligne4('b', 'Actifs', presV)]) });
   y -= 14;
 
   // ---- points de données à vérifier + formules
@@ -34388,10 +34411,10 @@ function verifierDoublonHorsPerimetreNouvelAnimal(eidVal) {
   if (agneauInfo) {
     const { lamb, mereEid } = agneauInfo;
     const sorti = agneauSorti(lamb);
-    const dateSortie = sorti ? dernierMouvementDate(lamb.mouvements, TYPES_SORTIE_AGNEAU) : null;
+    const dateSortie = sorti ? derniereSortieDate(lamb.mouvements) : null;
     return {
       categorie: 'agneau', numero: numeroVisuel(lamb.eid),
-      statutLabel: 'un agneau ' + (sorti ? (lamb.statutFinal === 'inventaire' ? 'sorti (mise à jour inventaire)' : lamb.statutFinal) : 'actif') + ' (mère n°' + numeroVisuel(mereEid) + ')',
+      statutLabel: 'un agneau ' + (sorti ? (lamb.statutFinal === 'inventaire' ? 'sorti (mise à jour inventaire)' : lamb.statutFinal === 'autre' ? 'sorti (' + libelleSortieAgneau(lamb) + ')' : lamb.statutFinal) : 'actif') + ' (mère n°' + numeroVisuel(mereEid) + ')',
       dateLabel: sorti ? (dateSortie ? 'sortie le ' + formatDateFr(dateSortie) : dateLabel) : dateLabel
     };
   }
@@ -40817,6 +40840,10 @@ window.updateHeaderSyncBadge = function updateHeaderSyncBadge() {
   const bandeau = document.getElementById('sync-bandeau');
   if (bandeau) {
     bandeau.hidden = !attente;
+    bandeau.classList.toggle('bloque', bloque || !!window.__syncFormatRecent);   // appareil bloqué : le bandeau reste sous l'en-tête, même en faisant défiler
+    const entete = document.querySelector('header'), poser = () => { bandeau.style.top = bandeau.classList.contains('bloque') ? (entete ? entete.offsetHeight : 0) + 8 + 'px' : ''; };
+    poser();
+    if (entete && !bandeau.__suitEntete && typeof ResizeObserver === 'function') { bandeau.__suitEntete = new ResizeObserver(poser); bandeau.__suitEntete.observe(entete); }   // sa hauteur change avec le titre de l'écran
     const titre = bandeau.querySelector('strong');
     if (titre) titre.textContent = bloque ? 'Mise à jour obligatoire' : 'Synchro en attente';
     let bouton = document.getElementById('sync-bandeau-maj');
@@ -40828,9 +40855,9 @@ window.updateHeaderSyncBadge = function updateHeaderSyncBadge() {
     } else if (!bloque && bouton) bouton.remove();
     const texte = document.getElementById('sync-bandeau-texte');
     if (texte) texte.textContent = bloque
-      ? 'ce compte demande une version plus récente d\'Ovilog · consultation seule, rien n\'est enregistré sur cet appareil'
+      ? 'Données peut-être incomplètes, mettez à jour · consultation seule, rien n\'est enregistré sur cet appareil'
       : window.__syncFormatRecent
-      ? 'Mettre à jour l\'application : votre compte utilise une version plus récente d\'Ovilog · rien n\'est envoyé, vos saisies restent sur cet appareil'
+      ? 'Mettre à jour l\'application : votre compte utilise une version plus récente d\'Ovilog, données peut-être incomplètes ici · rien n\'est envoyé, vos saisies restent sur cet appareil'
       : window.__syncAttenteCompte
       ? 'lecture de votre compte en cours · vos saisies sont gardées sur cet appareil et ne partiront qu\'après'
       : 'vos saisies sont gardées sur cet appareil · nouvelle tentative automatique (voir Paramètres)';

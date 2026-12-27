@@ -22,3 +22,5 @@ Où : Mobile et PC
 
 - Touchez « Mettre à jour » : la recherche de mise à jour se lance seule. Tant que l'appli n'est pas à jour, vous pouvez consulter
   vos données mais rien n'est enregistré.
+- Le bandeau « Données peut-être incomplètes, mettez à jour » reste visible sur tous les écrans : un animal sorti sur un autre
+  appareil plus récent peut encore paraître présent sur celui-ci. Ne vous fiez pas aux chiffres avant la mise à jour.
