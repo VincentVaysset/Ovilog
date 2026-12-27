@@ -21,6 +21,9 @@ Où : Mobile (titre « Mon troupeau »)
 - Un agneau adopté compte chez sa vraie mère : aucun double comptage.
 - Des pastilles ambre n'apparaissent qu'en cas de besoin : « Conflits de synchro », « Doublons à vérifier », « Saisies à récupérer »,
   « Sauvegardes à mettre à l'abri ». Voir la page Paramètres.
+- « Doublons à vérifier » : la même chose saisie sur deux appareils hors réseau.
+  Brebis créée deux fois : « Réunir » garde les saisies des deux fiches, « Laisser » ne change rien. Vendu d'un côté, mort de l'autre :
+  touchez la bonne réponse. Même n° sur deux agneaux : touchez l'agneau dont le n° est faux et corrigez-le. « Annuler » remet tout.
 - « Changement de campagne : … » : des saisies avaient été faites ici hors réseau pendant que la campagne était changée sur un autre appareil.
   Elles ne sont pas reprises : corrigez sur « Voir la fiche » s'il le faut, puis « C'est vu ». Tout ce qui est repris l'est tout seul.
   « C'est vu » retire la carte (« Annuler » la remet) ; la saisie reste gardée sur l'appareil.

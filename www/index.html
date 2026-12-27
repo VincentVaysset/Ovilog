@@ -10114,9 +10114,134 @@ function doublonsDeFiche(col, f) {
   return out;
 }
 function doublonsSynchro() {
-  const out = [];
+  const out = doublonsHorsReseau();
   ['brebis', 'beliers', 'agnelles'].forEach(col => (DB[col] || []).forEach(f => doublonsDeFiche(col, f).forEach(d => out.push(d))));
   return out;
+}
+/* Doublons nés de deux appareils hors réseau (lot 7, 27/12/2026), dans le même écran, rien n'est fait sans l'éleveur :
+   'fiche' = un animal créé deux fois (mêmes 11 chiffres) : « Réunir » | « Laisser » ; 'sortie' = deux sorties de suite pour un animal (vendu d'un côté,
+   mort de l'autre) : un bouton par sortie, celle choisie reste ; 'numero' = le même n° sur deux agneaux : un bouton vers chaque mise bas, le n° se
+   corrige à la main (jamais changé par l'appli). */
+const CLE_DOUBLONS_LAISSES = 'ovilog_doublons_laisses';   // « Laisser » : propre à l'appareil
+function sortiesDeSuite(f) {
+  let suite = [];
+  const L = (f && f.mouvements) || [], rang = m => (estTypeSortie(m.type) ? 1 : 0);
+  L.filter(m => m && m.type).map((m, i) => [m, i]).sort((a, b) => String(a[0].date || '').localeCompare(String(b[0].date || '')) || rang(a[0]) - rang(b[0]) || a[1] - b[1])
+    .forEach(([m]) => { if (estTypeSortie(m.type)) suite.push(m); else suite = []; });
+  return suite.length > 1 && new Set(suite.map(texteIdentiteElement)).size === suite.length ? suite : [];
+}
+function doublonsHorsReseau() {
+  const out = [], laisses = lireListeLocale(CLE_DOUBLONS_LAISSES), agneaux = new Map();
+  ['brebis', 'beliers', 'agnelles'].forEach(col => {
+    const parN = new Map();
+    (DB[col] || []).forEach(f => {
+      if (!f || !f.id) return;
+      const n = onzeChiffres(f.eid); if (n) parN.set(n, (parN.get(n) || []).concat([f.id]));
+      if (sortiesDeSuite(f).length) out.push({ col, id: f.id, type: 'sortie' });
+      (f.agnelages || []).forEach(a => ((a && a.lambs) || []).forEach(l => {
+        if (!l) return;
+        if (sortiesDeSuite(l).length) out.push({ col, id: f.id, type: 'sortie', agnelage: a.id, agneau: l.id });
+        const k = l.sexe !== 'Mort-né' && onzeChiffres(l.eid); if (k) agneaux.set(k, (agneaux.get(k) || []).concat([{ mere: f.id, agnelage: a.id, agneau: l.id }]));
+      }));
+    });
+    parN.forEach(ids => { if (ids.length > 1 && !laisses.includes(ids.slice().sort().join('|'))) out.push({ col, type: 'fiche', ids }); });
+  });
+  Object.entries((DB.registre && DB.registre.agnelles) || {}).forEach(([eid, f]) => { if (sortiesDeSuite(f).length) out.push({ col: 'agnelles', registre: eid, type: 'sortie' }); });
+  // deux copies d'une même mise bas (doublon « misebas ») portent le même agneau : réunir la mise bas suffit
+  agneaux.forEach((l, n) => {
+    const camp = x => { const f = (DB.brebis || []).find(b => b.id === x.mere), a = f && (f.agnelages || []).find(y => y && y.id === x.agnelage); return x.mere + '|' + (a && a.campagne); };
+    if (l.length > 1 && !(new Set(l.map(camp)).size === 1 && new Set(l.map(x => x.agnelage)).size > 1)) out.push({ col: 'brebis', type: 'numero', n, agneaux: l });
+  });
+  return out;
+}
+const porteurSortie = d => {
+  if (d.registre) return ((DB.registre && DB.registre.agnelles) || {})[d.registre] || null;
+  const f = (DB[d.col] || []).find(x => x && x.id === d.id);
+  return f && d.agneau ? (((f.agnelages || []).find(a => a && a.id === d.agnelage) || {}).lambs || []).find(l => l && l.id === d.agneau) || null : f || null;
+};
+/* Deux fiches d'un même animal : la plus remplie reste et reçoit TOUTES les saisies de l'autre (contenu identique : une fois). Une valeur différente qui ne
+   peut pas vivre deux fois (n° de travail, père, date d'entrée, marque de la même campagne) est gardée en clair dans une note. Rend { r, autre }. */
+const LISTES_UNE_PAR_CAMPAGNE = ['videesDefinitives', 'nonTraite', 'miseTraite', 'reproInconnue'];
+const LIBELLES_CHAMPS_FICHE = { pere: 'Père', mere: 'Mère', mereEid: 'Mère', motherEid: 'Mère', dateEntree: 'Date d\'entrée', numeroCourtTravailSieol: 'N° de travail', numeroTravail: 'N° de travail', numeroLongTravailSieol: 'N° de travail complet', origine: 'Origine', dateSevrage: 'Sevrage' };
+function reunirDeuxFiches(a, b) {
+  const nb = f => Object.values(f).reduce((n, v) => n + (Array.isArray(v) ? 10 * v.length : valeurVideIdentite(v) ? 0 : 1), 0);
+  const garde = nb(a) !== nb(b) ? (nb(a) > nb(b) ? a : b) : (a.createdAt || 0) <= (b.createdAt || 0) ? a : b, autre = garde === a ? b : a;
+  const r = copieProfonde(garde), reste = [], sans = (e, ...k) => { const c = Object.assign({}, e); k.forEach(x => delete c[x]); return texteIdentiteElement(c); };
+  const enClair = e => Object.keys(e).filter(k => !['id', 'campagne', 'saisieLe', 'type'].includes(k) && !valeurVideIdentite(e[k]) && typeof e[k] !== 'object' && typeof e[k] !== 'boolean').map(k => valeurConflitTexte(k, e[k])).join(', ');
+  Object.keys(autre).forEach(k => {
+    const v = autre[k];
+    if (['id', 'eid', 'statut', 'campagneSaisie', 'el', 'gel', 'lp'].includes(k) || valeurVideIdentite(v)) return;
+    if (k === 'createdAt') { r[k] = Math.min(r[k] || v, v); return; }
+    if (Array.isArray(v)) {
+      r[k] = Array.isArray(r[k]) ? r[k] : [];
+      v.forEach(e => {
+        if (!e || typeof e !== 'object') { if (!r[k].includes(e)) r[k].push(e); return; }
+        if (r[k].some(x => x && sans(x, 'saisieA') === sans(e, 'saisieA'))) return;
+        const jumeau = k === 'mouvements' && !estTypeSortie(e.type) ? r[k].findIndex(x => x && x.type === e.type && (x.cause || '') === (e.cause || '')) : LISTES_UNE_PAR_CAMPAGNE.includes(k) ? r[k].findIndex(x => x && x.campagne === e.campagne) : -1;
+        if (jumeau >= 0) {
+          // l'entrée de création existe sur les deux fiches : une seule reste (celle dont la date est connue) ; l'autre, si elle dit autre chose, va dans la note
+          const x = r[k][jumeau];
+          if (x.dateInconnue === true && e.dateInconnue !== true) r[k][jumeau] = copieProfonde(e);
+          else if (e.dateInconnue !== true) reste.push((k === 'mouvements' ? libelleTypeMouvement(e, autre) : LIBELLES_LISTES_CONFLIT[k] || 'Statut inconnu') + ' : ' + enClair(e));
+          return;
+        }
+        const c = copieProfonde(e); if (c.id && r[k].some(x => x && x.id === c.id)) c.id = idAleatoireElement();
+        r[k].push(c);
+      });
+    } else if (valeurVideIdentite(r[k])) r[k] = copieProfonde(v);
+    else if (texteIdentiteElement({ v: r[k] }) !== texteIdentiteElement({ v }) && typeof v !== 'boolean') reste.push((LIBELLES_CHAMPS_FICHE[k] || k) + ' : ' + (typeof v === 'object' ? Object.values(v).filter(x => typeof x !== 'object').join(' ') : ['pere', 'mere', 'mereEid', 'motherEid'].includes(k) ? numeroOfficielTexte(v) || v : valeurConflitTexte(k, v)));
+  });
+  if (reste.length) { r.notes = Array.isArray(r.notes) ? r.notes : []; r.notes.push({ id: idAleatoireElement(), date: jourAujourdhuiISO(), texte: 'Deux fiches réunies. Sur l\'autre fiche : ' + reste.join(' ; ') + '.' }); }
+  return { r, autre };
+}
+function recalculerStatutFiche(col, f) { if (col === 'beliers') recalculerStatutBelier(f); else if (col === 'brebis') recalculerStatutBrebis(f); else if (f.statut !== undefined || (f.mouvements || []).some(m => m && estTypeSortie(m.type))) recalculerStatutBrebis(f); }
+function reunirFichesDoublon(d) {
+  const L = d.ids.map(id => (DB[d.col] || []).find(x => x && x.id === id)); if (L.length < 2 || L.some(x => !x)) return null;
+  const photo = photoFiches(L.map(f => ({ liste: d.col, place: DB[d.col].indexOf(f), fiche: f }))).sort((a, b) => a.place - b.place);
+  let r = L[0]; const retirees = new Set();
+  L.slice(1).forEach(f => { const x = reunirDeuxFiches(r, f); r = x.r; retirees.add(x.autre.id); });
+  recalculerStatutFiche(d.col, r);
+  DB[d.col] = DB[d.col].filter(x => !(x && retirees.has(x.id))).map(x => (x && x.id === r.id ? r : x));
+  return photo;
+}
+// La sortie choisie reste, l'autre s'en va ; statut, marques datées de la sortie retirée et mise à la traite calculée de la mère suivent. Rend la photo d'avant.
+function garderUneSortie(d, texte) {
+  const f = porteurSortie(d), suite = sortiesDeSuite(f), garde = suite.find(m => texteIdentiteElement(m) === texte); if (!garde) return null;
+  const agneau = d.agneau || d.col === 'agnelles', n = onzeChiffres(f.eid || d.registre), meres = !agneau ? [] : (DB.brebis || []).filter(s => (s.agnelages || []).some(a => ((a && a.lambs) || []).some(l => l === f || (n && l && onzeChiffres(l.eid) === n))));
+  const touchees = new Set(meres); meres.forEach(s => (s.agnelages || []).forEach(a => ((a && a.lambs) || []).forEach(l => { if (l && (l === f || (n && onzeChiffres(l.eid) === n))) touchees.add(mereQuiEleve(l, s)); })));
+  const photo = photoFiches([...touchees].map(s => ({ liste: 'brebis', place: DB.brebis.indexOf(s), fiche: s })).concat(d.registre ? [{ registre: 'agnelles', eid: d.registre, fiche: f }] : d.agneau ? [] : [{ liste: d.col, place: DB[d.col].indexOf(f), fiche: f }]));
+  const suivies = [...touchees].map(s => [s, traiteSuivieMv(s)]).filter(x => x[1]), retires = suite.filter(m => m !== garde);
+  f.mouvements = f.mouvements.filter(m => !retires.includes(m));
+  if (d.agneau) recalculerStatutFinalAgneau(f); else recalculerStatutFiche(d.col, f);
+  ['videesDefinitives', 'reproInconnue'].forEach(k => (Array.isArray(f[k]) ? f[k] : []).forEach(v => { if (v && v.apresSortie === true && retires.some(m => m.date === v.date)) v.date = garde.date; }));
+  suivies.forEach(([s, marque]) => { const fa = dateFinAllaitement(s); if (fa && fa.date && !fa.sousMere) marque.date = fa.date; });
+  return photo;
+}
+function carteDoublonHorsReseauHtml(d, i) {
+  const nom = c => (c === 'beliers' ? 'Bélier ' : c === 'agnelles' ? 'Agnelle ' : 'Brebis '), carte = (t, phrase, boutons) => `<div class="card cf-carte"><div class="cf-titre"><b>${echapperHtml(t)}</b></div><div style="font-size:14px;margin:4px 0 10px;">${echapperHtml(phrase)}</div><div class="prm-actions">${boutons}</div></div>`;
+  if (d.type === 'fiche') {
+    const L = d.ids.map(id => (DB[d.col] || []).find(x => x && x.id === id)).filter(Boolean); if (L.length < 2) return '';
+    return carte(nom(d.col) + numeroAnimal(L[0]) + ' · ' + (numeroOfficielTexte(L[0].eid) || ''), (d.col === 'beliers' ? 'Créé ' : 'Créée ') + (L.length > 2 ? L.length + ' fois' : 'deux fois') + ' (sur deux appareils ?). Réunir garde les saisies des ' + (L.length > 2 ? L.length : 'deux') + ' fiches.',
+      `<button type="button" class="btn btn-primary db-fiches" data-i="${i}">Réunir</button><button type="button" class="btn btn-secondary db-laisser" data-i="${i}">Laisser</button>`);
+  }
+  if (d.type === 'sortie') {
+    const f = porteurSortie(d), suite = sortiesDeSuite(f); if (!suite.length) return '';
+    const etat = m => { const c = { mouvements: [m] }; recalculerStatutFinalAgneau(c); return c.statutFinal === 'autre' || !c.statutFinal ? libelleTypeMouvement(m, f) : libelleSortieAgneau(c); }, noms = suite.map(etat), double = new Set(noms).size < noms.length;
+    return carte(d.agneau ? 'Agneau ' + numeroAgneauTexte(f) : nom(d.col) + numeroAnimal(d.registre ? Object.assign({}, f, { eid: d.registre }) : f), suite.map((m, j) => noms[j] + ' le ' + formatDateFr(m.date) + (m.acheteur ? ' (' + m.acheteur + ')' : '')).join(', et ') + '. Lequel est juste ?',
+      suite.map((m, j) => `<button type="button" class="btn btn-secondary db-sortie" data-i="${i}" data-t="${echapperHtml(texteIdentiteElement(m))}">${echapperHtml(noms[j] + (double ? ' le ' + formatDateFr(m.date) + (m.acheteur ? ' · ' + m.acheteur : '') : ''))}</button>`).join(''));
+  }
+  return carte('n°' + d.n.slice(-5) + ' · ' + (numeroOfficielTexte(d.n) || ''), 'Le même n° est sur ' + d.agneaux.length + ' agneaux. Corrigez celui qui est faux.',
+    d.agneaux.map((x, j) => { const m = findSheep(x.mere), l = m && (((m.agnelages || []).find(a => a && a.id === x.agnelage) || {}).lambs || []).find(y => y && y.id === x.agneau); return m && l ? `<button type="button" class="btn btn-secondary db-numero" data-i="${i}" data-j="${j}">${echapperHtml((l.sexe || 'Agneau') + ' de ' + numeroAnimal(m))}</button>` : ''; }).join(''));
+}
+function brancherDoublonsHorsReseau(bloc, liste) {
+  const revoir = () => { if (currentView === 'doublons-synchro') render('doublons-synchro'); }, change = () => { messageCharte('Rien à faire', 'Ce doublon vient de changer (réception d\'un autre appareil).'); revoir(); };
+  const ecrire = (photo, titre) => { if (!photo) { change(); return; } enregistrerVerifie(() => { revoir(); afficherSnackAnnuler(titre, () => { remettrePhoto(photo); enregistrerVerifie(revoir, 'Annulation'); }); }, 'Doublon'); };
+  bloc.querySelectorAll('.db-fiches').forEach(b => b.onclick = () => ecrire(reunirFichesDoublon(liste[b.dataset.i]), 'Fiches réunies'));
+  bloc.querySelectorAll('.db-sortie').forEach(b => b.onclick = () => ecrire(garderUneSortie(liste[b.dataset.i], b.dataset.t), 'Sortie gardée : ' + b.textContent));
+  bloc.querySelectorAll('.db-laisser').forEach(b => b.onclick = () => { const k = liste[b.dataset.i].ids.slice().sort().join('|'), avant = lireListeLocale(CLE_DOUBLONS_LAISSES);
+    ajouterListeLocale(CLE_DOUBLONS_LAISSES, [k]); revoir(); afficherSnackAnnuler('Fiches laissées telles quelles', () => { try { localStorage.setItem(CLE_DOUBLONS_LAISSES, JSON.stringify(avant)); } catch (e) { /* ignoré */ } revoir(); }); });
+  bloc.querySelectorAll('.db-numero').forEach(b => b.onclick = () => { const x = liste[b.dataset.i].agneaux[b.dataset.j], m = findSheep(x.mere), k = m ? (m.agnelages || []).findIndex(a => a && a.id === x.agnelage) : -1;
+    if (k < 0) { change(); return; } currentSheepId = m.id; editItem('agnelages', k); });
 }
 // Copie la plus complète d'une mise bas : agneaux bouclés, devenirs, soins et notes d'agneaux, champs renseignés
 function scoreMiseBasDoublon(a) {
@@ -10325,6 +10450,7 @@ function texteAgneauDoublon(l) {
   return n + dev + soins;
 }
 function carteDoublonHtml(d, i) {
+  if (['fiche', 'sortie', 'numero'].includes(d.type)) return carteDoublonHorsReseauHtml(d, i);
   const f = (DB[d.col] || []).find(x => x && x.id === d.id);
   if (!f) return '';
   const animal = (d.col === 'beliers' ? 'Bélier ' : d.col === 'agnelles' ? 'Agnelle ' : 'Brebis ') + numeroAnimal(f);
@@ -10353,9 +10479,10 @@ function renderDoublonsSynchro() {
   const liste = doublonsSynchro();
   const bloc = document.createElement('div');
   bloc.innerHTML = liste.length
-    ? `<div class="cf-ligne-grise" style="margin:0 0 12px;">Copies nées d'une synchro (même élément noté deux fois). Rien n'est réuni sans vous ; « Annuler » pendant 6 s remet la fiche telle quelle.</div>` + liste.map(carteDoublonHtml).join('')
+    ? `<div class="cf-ligne-grise" style="margin:0 0 12px;">Saisi deux fois, souvent sur deux appareils. Rien n'est fait sans vous ; « Annuler » remet tout comme avant.</div>` + liste.map(carteDoublonHtml).join('')
     : `<div class="card"><div class="prm-note" style="margin:0;">Aucun doublon à vérifier.</div></div>`;
   app.appendChild(bloc);
+  brancherDoublonsHorsReseau(bloc, liste);
   bloc.querySelectorAll('.db-reunir').forEach(b => b.onclick = () => {
     const d = liste[Number(b.dataset.i)];
     const res = d && reunirDoublon(d);
