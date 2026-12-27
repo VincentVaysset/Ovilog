@@ -20,7 +20,7 @@ sauvegarde est perdu, sauf les saisies qui attendaient le réseau sur un autre a
 après un gros problème.
 
 1. Paramètres › « Synchro et sauvegarde » › « Mes données » › « Importer une sauvegarde ».
-2. Choisissez le fichier de sauvegarde.
+2. Choisissez le fichier. Ovilog dit ce qu'il contient (date, effectifs) et ce qu'il y a aujourd'hui : comparez.
 3. Confirmez « Remplacer toutes les données actuelles par cette sauvegarde, sur tous les appareils du compte ? Cette action est
    irréversible. »
 4. Ovilog sauvegarde d'abord vos données actuelles (sur le téléphone, Android demande où enregistrer ce fichier).

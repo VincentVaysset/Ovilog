@@ -16646,8 +16646,8 @@ function renderDetail(id) {
       ` : `
         <div class="grid2" style="grid-template-columns:repeat(3,1fr);">
           <div><div style="font-size:12px;color:var(--text-muted);">Lactation moyenne</div><div style="font-weight:600;">${lactationAffichee.lactationMoyenne != null ? fmtDecimal(lactationAffichee.lactationMoyenne, 1) : '—'}</div></div>
-          <div><div style="font-size:12px;color:var(--text-muted);">${libColFiche.col5}</div><div style="font-weight:600;">${(c => c !== null ? c : '-')(lactationBrebisCampagne(sheep.eid, lactationAffichee.campagne).classe)}</div></div>
-          <div><div style="font-size:12px;color:var(--text-muted);">${libColFiche.col4}</div><div style="font-weight:600;">${lactationAffichee.indiceCumule != null ? lactationAffichee.indiceCumule : '—'}</div></div>
+          <div><div style="font-size:12px;color:var(--text-muted);">${libColFiche.col4}</div><div style="font-weight:600;">${(c => c !== null ? c : '-')(lactationBrebisCampagne(sheep.eid, lactationAffichee.campagne).classe)}</div></div>
+          <div><div style="font-size:12px;color:var(--text-muted);">${libColFiche.col5}</div><div style="font-weight:600;">${indiceCumuleAffiche(lactationAffichee) !== null ? indiceCumuleAffiche(lactationAffichee) : '—'}</div></div>
         </div>
       `)}
     </div>
@@ -32955,10 +32955,13 @@ async function readXlsxRows(buffer, wantedSheetName) {
   // fichiers sheetN.xml dans le ZIP ne correspond pas forcément à l'ordre
   // des onglets ni à leur nom (xl/workbook.xml associe chaque nom à un
   // r:id, xl/_rels/workbook.xml.rels associe ce r:id au fichier réel,
-  // parfois en chemin absolu "/xl/worksheets/sheetN.xml"). Si
-  // `wantedSheetName` est omis ou introuvable, on retombe sur l'ancien
-  // comportement (première feuille physique) -- aucun appelant existant
-  // ne passait ce paramètre avant le chantier "Import Correspondance SIEOL".
+  // parfois en chemin absolu "/xl/worksheets/sheetN.xml"). Onglet demandé
+  // mais ABSENT (audit du 27/12 : les béliers étaient lus à la place des
+  // brebis) : jamais remplacé par un autre, on rend une liste vide marquée
+  // `absent` avec les noms des onglets du fichier (`onglets`) ; accents,
+  // majuscules et espaces du nom ne comptent pas.
+  const nomSimple = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const onglets = [];
   let sheetFile = null;
   if (wantedSheetName) {
     const workbookXml = await getFileText('xl/workbook.xml');
@@ -32966,9 +32969,10 @@ async function readXlsxRows(buffer, wantedSheetName) {
     if (workbookXml && relsXml) {
       const sheetNodes = new DOMParser().parseFromString(workbookXml, 'application/xml').getElementsByTagName('sheet');
       let rId = null;
-      for (let i = 0; i < sheetNodes.length; i++) {
-        if (sheetNodes[i].getAttribute('name') === wantedSheetName) { rId = sheetNodes[i].getAttribute('r:id'); break; }
-      }
+      for (let i = 0; i < sheetNodes.length; i++) onglets.push(sheetNodes[i].getAttribute('name') || '');
+      const place = onglets.includes(wantedSheetName) ? onglets.indexOf(wantedSheetName) : onglets.findIndex(n => nomSimple(n) === nomSimple(wantedSheetName));
+      if (place === -1 && onglets.length) return Object.assign([], { absent: true, onglets });
+      if (place !== -1) rId = sheetNodes[place].getAttribute('r:id') || sheetNodes[place].getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
       if (rId) {
         const relNodes = new DOMParser().parseFromString(relsXml, 'application/xml').getElementsByTagName('Relationship');
         for (let i = 0; i < relNodes.length; i++) {
@@ -32981,7 +32985,7 @@ async function readXlsxRows(buffer, wantedSheetName) {
       }
     }
   }
-  if (!sheetFile || !files[sheetFile]) {
+  if ((!sheetFile || !files[sheetFile]) && onglets.length < 2) {
     sheetFile = 'xl/worksheets/sheet1.xml';
     if (!files[sheetFile]) {
       sheetFile = Object.keys(files)
@@ -32990,7 +32994,7 @@ async function readXlsxRows(buffer, wantedSheetName) {
     }
   }
   const sheetXml = sheetFile ? await getFileText(sheetFile) : null;
-  if (!sheetXml) throw new Error(wantedSheetName ? `Onglet "${wantedSheetName}" introuvable dans le fichier .xlsx.` : "Aucune feuille trouvée dans le fichier .xlsx.");
+  if (!sheetXml) throw new Error(wantedSheetName ? `onglet « ${wantedSheetName} » illisible.` : "Aucune feuille trouvée dans le fichier .xlsx.");
 
   const doc = new DOMParser().parseFromString(sheetXml, 'application/xml');
   const rowNodes = doc.getElementsByTagName('row');
@@ -33032,6 +33036,7 @@ async function readXlsxRows(buffer, wantedSheetName) {
     rows[Number.isFinite(rowNum) && rowNum > 0 ? rowNum - 1 : rows.length] = row;
   }
   for (let k = 0; k < rows.length; k++) if (rows[k] === undefined) rows[k] = [];
+  rows.onglets = onglets;
   return rows;
 }
 
@@ -33468,23 +33473,30 @@ function renderImportBilanLactation() {
   }
 
   function processTableRows(tableRows) {
-    let dataRows = tableRows;
-    if (tableRows.length > 0 && !/^\d+$/.test(String(tableRows[0][0] || '').trim())) dataRows = tableRows.slice(1);
+    // colonnes repérées par leur titre (audit du 27/12) ; fichier sans ligne de titres : par leur place, comme avant (12 colonnes au moins)
+    let dataRows = tableRows, C = { numero: 0, anoRepro: 3, date: 4, lait: 8, duree: 9, classe: 11 }, mini = 12;
+    if (tableRows.length > 0 && !/^\d+$/.test(String(tableRows[0][0] || '').trim())) {
+      dataRows = tableRows.slice(1); mini = 1;
+      const noms = { numero: ['numero_visuel_sieol'], anoRepro: ['ano_repro'], date: ['date_mise_bas'], lait: ['lact_totale'], duree: ['duree_traite'], classe: ['classe_par_quart'] };
+      C = buildColumnMap(tableRows[0], noms);
+      const manque = Object.keys(noms).filter(k => k !== 'anoRepro' && C[k] === -1).map(k => '« ' + noms[k][0] + ' »');
+      if (manque.length) { parsedRows = null; renderPreview(); throw Object.assign(new Error('Ce n\'est pas le Bilan de lactation de SIEOL : colonne' + (manque.length > 1 ? 's ' : ' ') + manque.join(', ') + ' introuvable' + (manque.length > 1 ? 's' : '') + '. Rien n\'est importé.'), { clair: true }); }
+    }
     parsedRows = dataRows
-      .filter(parts => parts && parts.length >= 12 && String(parts[0] || '').trim())
+      .filter(parts => parts && parts.length >= mini && String(parts[C.numero] || '').trim())
       .map((parts, idx) => {
-        const numeroVisuelSieol = String(parts[0] || '').trim();
-        const anoRepro = String(parts[3] || '').trim();
-        const dateMiseBas = parseDateFrSlash(parts[4]);
+        const numeroVisuelSieol = String(parts[C.numero] || '').trim();
+        const anoRepro = String(parts[C.anoRepro] || '').trim();
+        const dateMiseBas = parseDateFrSlash(parts[C.date]);
         const sansMiseBas = !!anoRepro && !dateMiseBas;
         return {
           __idx: idx,
           numeroVisuelSieol,
           sansMiseBas,
           dateMiseBas,
-          lactTotale: parseDecimalVirgule(parts[8]),
-          dureeTraite: parseDecimalVirgule(parts[9]),
-          classeParQuart: parseDecimalVirgule(parts[11]),
+          lactTotale: parseDecimalVirgule(parts[C.lait]),
+          dureeTraite: parseDecimalVirgule(parts[C.duree]),
+          classeParQuart: parseDecimalVirgule(parts[C.classe]),
           resolution: resoudreLigneSieol(numeroVisuelSieol),
           valideeSheep: null
         };
@@ -33504,7 +33516,7 @@ function renderImportBilanLactation() {
       try {
         processTableRows(decodeCsvBuffer(reader.result));
       } catch (ex) {
-        err.textContent = "Impossible de lire ce fichier : " + (ex && ex.message ? ex.message : 'format non reconnu.');
+        err.textContent = messageLectureImport(ex);
         err.classList.remove('hidden');
       }
     };
@@ -33626,6 +33638,12 @@ function renderImportControleLaitierSieol() {
     });
   }
 
+  // Contrôles du cahier qui seraient enregistrés SANS DATE (pas de ligne datée dans le résumé, ni de date déjà enregistrée) : dit avant l'import, jamais bloquant
+  function controlesSansDate() {
+    return [...controlesSelectionnes].sort((a, b) => a - b).filter(n => !(parsedResume || []).some(r => r.controle === n && r.date) && (parsedCahier || []).some(r => {
+      const b = animalRetenuImport(r); if (!b || !r.controles[n]) return false;
+      const i = controleLaitierCampagneIdxN(b, n, campagneImport); return i === -1 || !b.controleLaitier[i].date; }));
+  }
   const CHAMPS_RESUME = ['laitTotal', 'laitControle', 'coefAc', 'nbBrebis', 'nbEch', 'nbAntenaises', 'laitAntenaises', 'nbAdultes', 'laitAdultes', 'laitTroupeau', 'moyTraiteTroupeau', 'anomalies'];
   // Résumé déjà enregistré (22/12) : un champ ABSENT de l'ancien résumé et présent dans le fichier est AJOUTÉ sans conflit (montré dans l'aperçu, écrit à la
   // confirmation) ; une valeur déjà présente et DIFFÉRENTE reste un conflit Garder / Remplacer ; anomalies : même règle (un seul champ).
@@ -33699,6 +33717,7 @@ function renderImportControleLaitierSieol() {
       .map(r => ({ r, existant: conflitResume(r) }))
       .filter(x => x.existant);
     // informations absentes des résumés déjà enregistrés : ajoutées sans conflit à la confirmation (rien d'écrit avant)
+    const sansDate = controlesSansDate();
     const ajoutsResumeList = resumeSelectionne.map(r => { const ex = DB.resumeControleLaitier.find(e => e.campagne === campagneImport && e.controle === r.controle); return { r, champs: ex ? champsAjoutesResume(ex, r) : [] }; }).filter(x => x.champs.length);
 
     const nbConflitsRestants = conflitsDetail.filter(x => x.c.resolutionConflit !== 'garder' && x.c.resolutionConflit !== 'remplacer').length
@@ -33736,7 +33755,7 @@ function renderImportControleLaitierSieol() {
       });
     });
     const alerteCl = htmlAlerteControlesDelaiLait(itemsCl);
-    preview.innerHTML = `
+    preview.innerHTML = `${sansDate.length ? `<div class="msg-charte alerte" id="import-cl-sans-date" style="margin-top:14px;"><b>${sansDate.map(n => 'C' + n).join(', ')} : contrôle${sansDate.length > 1 ? 's' : ''} sans date</b><span>${parsedResume ? 'Le fichier résumé ne donne pas la date de ' + (sansDate.length > 1 ? 'ces contrôles' : 'ce contrôle') + '.' : 'La date de chaque contrôle est dans le fichier résumé : ajoutez-le ci-dessus.'} Sans lui, les quantités sont quand même enregistrées, sans date.</span></div>` : ''}
       ${cahier.length ? `<div class="card" style="margin-top:14px;">${tuilesRetrouverImportHtml(cahier)}</div>
       ${carteRetrouverImportHtml(cahier, { colonne: 'n° de travail', pool: DB.brebis })}` : ''}
 
@@ -33964,7 +33983,7 @@ function renderImportControleLaitierSieol() {
         try {
           onRows(decodeCsvBuffer(reader.result));
         } catch (ex) {
-          err.textContent = "Impossible de lire ce fichier : " + (ex && ex.message ? ex.message : 'format non reconnu.');
+          err.textContent = messageLectureImport(ex);
           err.classList.remove('hidden');
         }
       };
@@ -34073,10 +34092,14 @@ function classerLignesCorrespondanceSieol(rows) {
   const nouvelles = [];   // { eid, long, court, animal }
   const conflits = [];    // { eid, long, court, animal, longActuel, courtActuel }
   const nonTrouves = [];  // { eid }
+  const sansNumero = [];  // n° de ligne du fichier
   for (let i = SIEOL_CORRESP_PREMIERE_LIGNE - 1; i < rows.length; i++) {
     const row = rows[i] || [];
     const eidFichier = String(row[0] || '').trim();
-    if (!eidFichier) break; // fin du tableau (voir SIEOL_CORRESP_PREMIERE_LIGNE)
+    if (!eidFichier) {      // ligne vide au milieu du tableau : sautée, jamais un arrêt ; n° de travail sans n° officiel : signalé
+      if (String(row[2] || '').trim() || String(row[3] || '').trim()) sansNumero.push(numeroLigneFichier(rows, i));
+      continue;
+    }
     // Colonne B (numéro d'ordre Ovilog) volontairement jamais lue (informatif).
     let long = String(row[2] || '').trim() || null;
     let court = String(row[3] || '').trim() || null;
@@ -34101,7 +34124,7 @@ function classerLignesCorrespondanceSieol(rows) {
       conflits.push({ eid: eidFichier, long, court, animal, longActuel, courtActuel });
     }
   }
-  return { nouvelles, conflits, nonTrouves };
+  return { nouvelles, conflits, nonTrouves, sansNumero };
 }
 
 function renderImportCorrespondanceSieol() {
@@ -34122,24 +34145,26 @@ function renderImportCorrespondanceSieol() {
     const preview = document.getElementById('import-corresp-sieol-preview');
     const btnConfirm = document.getElementById('btn-confirm-import-corresp-sieol');
     if (!classement) { preview.innerHTML = ''; btnConfirm.classList.add('hidden'); return; }
-    const { nouvelles, conflits, nonTrouves } = classement;
+    const { nouvelles, conflits, nonTrouves, sansNumero } = classement;
 
     preview.innerHTML = `
       <div class="card" style="margin-top:14px;">
         <div class="grid2" style="grid-template-columns:repeat(3,1fr);">
           <div class="stat-card sc-green"><div class="stat-card-label">À mettre à jour</div><div class="stat-card-value" style="font-size:16px;">${nouvelles.length}</div></div>
-          <div class="stat-card sc-coral"><div class="stat-card-label">EID non trouvés</div><div class="stat-card-value" style="font-size:16px;">${nonTrouves.length}</div></div>
+          <div class="stat-card sc-coral"><div class="stat-card-label">N° non trouvés</div><div class="stat-card-value" style="font-size:16px;">${nonTrouves.length}</div></div>
           <div class="stat-card sc-amber"><div class="stat-card-label">Conflits (non appliqués)</div><div class="stat-card-value" style="font-size:16px;">${conflits.length}</div></div>
         </div>
       </div>
 
       ${nonTrouves.length > 0 ? `
       <div class="card" style="margin-top:10px;">
-        <div style="font-weight:600;margin-bottom:8px;color:var(--coral-fg);">EID non trouvés (${nonTrouves.length})</div>
-        <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Aucune fiche brebis/agnelle ne correspond à ces numéros EID -- ces lignes ne seront pas traitées.</div>
-        ${nonTrouves.map(x => `<div style="font-size:13px;padding:4px 0;border-top:1px solid var(--border);">${x.eid}</div>`).join('')}
+        <div style="font-weight:600;margin-bottom:8px;color:var(--coral-fg);">N° non trouvés (${nonTrouves.length})</div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Aucune brebis ni agnelle présente ne porte ces n° officiels : ces lignes sont laissées de côté.</div>
+        ${nonTrouves.map(x => `<div style="font-size:13px;padding:4px 0;border-top:1px solid var(--border);">${echapperHtml(numeroOfficielTexte(x.eid) || x.eid)}</div>`).join('')}
       </div>
       ` : ''}
+
+      ${sansNumero.length > 0 ? `<div class="msg-charte alerte" id="corresp-sans-numero" style="margin-top:10px;"><span>${sansNumero.length > 1 ? 'Lignes ' + sansNumero.join(', ') + ' : n° de travail sans n° officiel, laissées' : 'Ligne ' + sansNumero[0] + ' : n° de travail sans n° officiel, laissée'} de côté.</span></div>` : ''}
 
       ${conflits.length > 0 ? `
       <div class="card" style="margin-top:10px;">
@@ -34147,7 +34172,7 @@ function renderImportCorrespondanceSieol() {
         <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Le n° de travail est fixe une fois posé : ces animaux ont déjà une valeur différente de celle du fichier -- <strong>non modifiés automatiquement</strong>. À traiter manuellement sur la fiche de l'animal si besoin.</div>
         ${conflits.map(x => `
         <div style="font-size:13px;padding:6px 0;border-top:1px solid var(--border);">
-          <div>Brebis/agnelle n°${numeroVisuel(x.animal.eid)} (EID ${x.eid})</div>
+          <div>Brebis/agnelle n°${numeroVisuel(x.animal.eid)} · ${echapperHtml(numeroOfficielTexte(x.animal.eid) || x.eid)}</div>
           <div style="color:var(--text-muted);font-size:12px;">Actuel : ${x.longActuel || '—'} / ${x.courtActuel || '—'} &nbsp;→&nbsp; Fichier propose : ${x.long || '—'} / ${x.court || '—'}</div>
         </div>`).join('')}
       </div>
@@ -34158,7 +34183,7 @@ function renderImportCorrespondanceSieol() {
         <div style="font-weight:600;margin-bottom:8px;">Seront mis à jour (${nouvelles.length})</div>
         ${nouvelles.map(x => `
         <div style="font-size:13px;padding:6px 0;border-top:1px solid var(--border);display:flex;justify-content:space-between;">
-          <span>N°${numeroVisuel(x.animal.eid)} (EID ${x.eid})</span>
+          <span>N°${numeroVisuel(x.animal.eid)} · ${echapperHtml(numeroOfficielTexte(x.animal.eid) || x.eid)}</span>
           <span style="color:var(--text-muted);">${x.long || '—'} / ${x.court || '—'}</span>
         </div>`).join('')}
       </div>
@@ -34173,15 +34198,14 @@ function renderImportCorrespondanceSieol() {
     const err = document.getElementById('import-corresp-sieol-err');
     err.classList.add('hidden');
     classement = null;
+    renderPreview();
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const ex = retirerExemplesModele(await readXlsxRows(reader.result, SIEOL_CORRESP_SHEET), SIEOL_CORRESP_SHEET);
-        afficherExemplesIgnores('import-corresp-sieol-file', ex.nb);
-        classement = classerLignesCorrespondanceSieol(ex.rows);
+        classement = classerLignesCorrespondanceSieol(await lireFeuilleModele(reader.result, SIEOL_CORRESP_SHEET, 'N° de travail', 'import-corresp-sieol-file'));
         renderPreview();
       } catch (ex) {
-        err.textContent = "Impossible de lire ce fichier : " + (ex && ex.message ? ex.message : 'format non reconnu.');
+        err.textContent = messageLectureImport(ex);
         err.classList.remove('hidden');
       }
     };
@@ -34255,12 +34279,12 @@ const LACTATION_MODELE_PREMIERE_LIGNE = 5;
 function champsLactationModeleParType(typeSuivi) {
   return typeSuivi === 'clo'
     ? { col4: 'indexIsol', col5: 'indexProduction' }
-    : { col4: 'indiceCumule', col5: 'classeParQuart' }; // 'cls' par défaut
+    : { col4: 'classeParQuart', col5: 'indiceCumule' }; // 'cls' par défaut : le modèle n'a que « Classe par quart » (lue « Indice cumulé » avant le 27/12)
 }
 function libelleColLactationModele(typeSuivi) {
   return typeSuivi === 'clo'
     ? { col4: 'Index ISOL', col5: 'Index production' }
-    : { col4: 'Indice cumulé', col5: 'Classe par quart' };
+    : { col4: 'Classe par quart', col5: 'Indice cumulé' };
 }
 // Nombre décimal ou entier, tolère la virgule -- null si vide/non
 // numérique. Jamais 0 par défaut : un champ non renseigné doit rester
@@ -34281,10 +34305,9 @@ function parserLigneLactationModele(row, typeSuivi) {
   const lactationTotale = parseNombreLactationModele(row[1]);
   const joursTraite = parseNombreLactationModele(row[2]);
   const lactationMoyenne = parseNombreLactationModele(row[3]);
-  const col4Val = parseNombreLactationModele(row[4]);
-  // Classe par quart (CLS) : texte libre tel que fourni par SIEOL (ex: "4"),
-  // jamais reparsé en nombre -- Index production (CLO) : vraie mesure numérique.
-  const col5Val = typeSuivi === 'clo' ? parseNombreLactationModele(row[5]) : (String(row[5] === undefined || row[5] === null ? '' : row[5]).trim() || null);
+  // Classe par quart (CLS) : texte libre tel que fourni par SIEOL (ex: "4"), jamais reparsé en nombre ; indices et index : vraies mesures numériques
+  const col4Val = typeSuivi === 'clo' ? parseNombreLactationModele(row[4]) : (String(row[4] === undefined || row[4] === null ? '' : row[4]).trim() || null);
+  const col5Val = parseNombreLactationModele(row[5]);
   const champs = { lactationTotale, joursTraite, lactationMoyenne, [col4]: col4Val, [col5]: col5Val };
   const vide = estVideLactationModele(lactationTotale) && estVideLactationModele(joursTraite) && estVideLactationModele(lactationMoyenne) && estVideLactationModele(col4Val) && estVideLactationModele(col5Val);
   return { numeroSieol, champs, vide };
@@ -34299,11 +34322,11 @@ function parserFichierLactationModele(rows, typeSuivi) {
     const row = rows[i] || [];
     const { numeroSieol, champs, vide } = parserLigneLactationModele(row, typeSuivi);
     if (!numeroSieol) {
-      if (!vide) lignes.push({ __idx: lignes.length, ligne: i + 1, numeroSieol: '', champs, resolution: { type: 'ignoree' } });
+      if (!vide) lignes.push({ __idx: lignes.length, ligne: numeroLigneFichier(rows, i), numeroSieol: '', champs, resolution: { type: 'ignoree' } });
       continue;
     }
     if (vide) continue; // vide définitive -- jamais signalée
-    lignes.push(Object.assign({ __idx: lignes.length, cle: 'l' + lignes.length, ligne: i + 1, numeroSieol, champs }, ligneRetrouverImport(numeroSieol, DB.brebis)));   // recherche commune des imports
+    lignes.push(Object.assign({ __idx: lignes.length, cle: 'l' + lignes.length, ligne: numeroLigneFichier(rows, i), numeroSieol, champs }, ligneRetrouverImport(numeroSieol, DB.brebis)));   // recherche commune des imports
   }
   return lignes;
 }
@@ -34316,8 +34339,12 @@ function lactationModeleExistant(eid, campagne) {
 // confirmée du chantier : une case vide ne signale jamais un conflit et
 // n'efface jamais une valeur déjà existante.
 function differeLactationModele(existant, champsFichier) {
-  return Object.keys(champsFichier).some(k => champsFichier[k] !== null && existant[k] !== champsFichier[k]);
+  // la classe d'un import d'avant le 27/12 est rangée dans l'indice cumulé : la même classe n'est pas une différence
+  const classeMalRangee = existant.classeParQuart === undefined && existant.indiceCumule !== undefined && String(existant.indiceCumule) === String(champsFichier.classeParQuart);
+  return Object.keys(champsFichier).some(k => champsFichier[k] !== null && existant[k] !== champsFichier[k] && !(k === 'classeParQuart' && classeMalRangee));
 }
+// Indice cumulé AFFICHÉ : jamais une classe (1 à 4) rangée là par un import d'avant le 27/12 ; la donnée n'est pas modifiée
+function indiceCumuleAffiche(l) { const v = l ? l.indiceCumule : null; return v === null || v === undefined || (l.classeParQuart === undefined && [1, 2, 3, 4].includes(Number(v))) ? null : v; }
 // Ne garde que les champs réellement renseignés dans le fichier -- jamais
 // de `null` explicite écrit sur un enregistrement (nouveau ou existant).
 function champsRenseignesLactationModele(champsFichier) {
@@ -34367,8 +34394,9 @@ function renderImportLactationModele() {
       // classe par quart et lactation totale : jamais celles du fichier (source unique = Bilan de lactation SIEOL, voir bilanSieolApercu)
       if (champs.joursTraite !== null && champs.joursTraite !== undefined) parts.push(champs.joursTraite + ' j traite');
       if (champs.lactationMoyenne !== null && champs.lactationMoyenne !== undefined) parts.push('moy. ' + fmtDecimal(champs.lactationMoyenne, 1));
-      const c4 = champs.indiceCumule !== undefined ? champs.indiceCumule : champs.indexIsol;
-      if (c4 !== null && c4 !== undefined) parts.push(labelCol4 + ' ' + c4);
+      const isol = champs.indexIsol, cumul = indiceCumuleAffiche(champs);
+      if (isol !== null && isol !== undefined) parts.push(labelCol4 + ' ' + isol);
+      if (cumul !== null) parts.push('Indice cumulé ' + cumul);
       if (champs.classeParQuart === undefined && champs.indexProduction !== null && champs.indexProduction !== undefined) parts.push(labelCol5 + ' ' + champs.indexProduction);   // CLO : index de production (pas une classe)
       return parts.length ? parts.join(' · ') : '(aucune valeur)';
     };
@@ -34441,12 +34469,10 @@ function renderImportLactationModele() {
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const ex = retirerExemplesModele(await readXlsxRows(reader.result, LACTATION_MODELE_SHEET), LACTATION_MODELE_SHEET);
-        afficherExemplesIgnores('import-lact-modele-file', ex.nb);
-        lignes = parserFichierLactationModele(ex.rows, typeSuivi);
+        lignes = parserFichierLactationModele(await lireFeuilleModele(reader.result, LACTATION_MODELE_SHEET, typeSuivi === 'clo' ? 'Lactation CLO' : 'Lactation CLS', 'import-lact-modele-file'), typeSuivi);
         renderPreview();
       } catch (ex) {
-        err.textContent = "Impossible de lire ce fichier : " + (ex && ex.message ? ex.message : 'format non reconnu.');
+        err.textContent = messageLectureImport(ex);
         err.classList.remove('hidden');
       }
     };
@@ -34730,17 +34756,17 @@ function parserFeuilleNouveauxAnimaux(rows, categorie) {
   for (let i = NOUVEAUX_ANIMAUX_PREMIERE_LIGNE - 1; i < rows.length; i++) {
     const champs = classerLigneNouvelAnimal(rows[i] || [], categorie);
     if (!champs) continue;
-    if (!champs.eidVal) { lignes.push({ __idx: lignes.length, ligne: i + 1, champs, type: 'ignoree' }); continue; }
-    if (champs.eidInvalide) { lignes.push({ __idx: lignes.length, ligne: i + 1, champs, type: 'nouvelle', validation: validerNouvelleLigne(champs) }); continue; }
+    if (!champs.eidVal) { lignes.push({ __idx: lignes.length, ligne: numeroLigneFichier(rows, i), champs, type: 'ignoree' }); continue; }
+    if (champs.eidInvalide) { lignes.push({ __idx: lignes.length, ligne: numeroLigneFichier(rows, i), champs, type: 'nouvelle', validation: validerNouvelleLigne(champs) }); continue; }
     const doublon = resoudreDoublonNouvelAnimal(champs.eidVal);
     if (doublon) {
       const completion = calculerCompletionDoublon(champs, doublon.item);
-      lignes.push({ __idx: lignes.length, ligne: i + 1, champs, type: 'doublon', doublon, completion, parents: parentsAConfirmer(champs), resolutionPere: null, resolutionMere: null, resolutionSieol: null });
+      lignes.push({ __idx: lignes.length, ligne: numeroLigneFichier(rows, i), champs, type: 'doublon', doublon, completion, parents: parentsAConfirmer(champs), resolutionPere: null, resolutionMere: null, resolutionSieol: null });
       continue;
     }
     const dejaConnuAilleurs = verifierDoublonHorsPerimetreNouvelAnimal(champs.eidVal);
-    if (dejaConnuAilleurs) { lignes.push({ __idx: lignes.length, ligne: i + 1, champs, type: 'doublon-non-completable', conflitInfo: dejaConnuAilleurs }); continue; }
-    lignes.push({ __idx: lignes.length, ligne: i + 1, champs, type: 'nouvelle', validation: validerNouvelleLigne(champs), parents: parentsAConfirmer(champs) });
+    if (dejaConnuAilleurs) { lignes.push({ __idx: lignes.length, ligne: numeroLigneFichier(rows, i), champs, type: 'doublon-non-completable', conflitInfo: dejaConnuAilleurs }); continue; }
+    lignes.push({ __idx: lignes.length, ligne: numeroLigneFichier(rows, i), champs, type: 'nouvelle', validation: validerNouvelleLigne(champs), parents: parentsAConfirmer(champs) });
   }
   return lignes;
 }
@@ -34918,8 +34944,8 @@ function renderSectionNouveauxAnimaux(categorie, lignes) {
     ` : ''}
     ${doublonsNonCompletables.length > 0 ? `
     <div class="card" style="margin-top:10px;">
-      <div style="font-size:13.5px;font-weight:600;margin-bottom:6px;color:var(--amber-fg);">${label} — EID déjà utilisé ailleurs, rien de complétable (${doublonsNonCompletables.length})</div>
-      <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Cet EID appartient déjà à un agneau sorti ou une entrée du registre d'élevage -- ni création ni complément possible ici.</div>
+      <div style="font-size:13.5px;font-weight:600;margin-bottom:6px;color:var(--amber-fg);">${label} — N° déjà utilisé ailleurs, rien à compléter (${doublonsNonCompletables.length})</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Ce n° est déjà celui d'un agneau sorti ou d'un animal du registre d'élevage : ni création ni complément possible ici.</div>
       ${doublonsNonCompletables.map(l => `<div style="font-size:12.5px;padding:4px 0;border-top:1px solid var(--border);">Ligne ${l.ligne} — n° ${l.champs.eidVal} — ${messageEidDejaUtilise(l.conflitInfo)}</div>`).join('')}
     </div>
     ` : ''}
@@ -35061,19 +35087,30 @@ function renderImportNouveauxAnimaux() {
     reader.onload = async () => {
       try {
         const buffer = reader.result;
-        const exB = retirerExemplesModele(await readXlsxRows(buffer, NOUVEAUX_ANIMAUX_FEUILLES.brebis), NOUVEAUX_ANIMAUX_FEUILLES.brebis);
-        const exBe = retirerExemplesModele(await readXlsxRows(buffer, NOUVEAUX_ANIMAUX_FEUILLES.belier), NOUVEAUX_ANIMAUX_FEUILLES.belier);
-        const exA = retirerExemplesModele(await readXlsxRows(buffer, NOUVEAUX_ANIMAUX_FEUILLES.agnelle), NOUVEAUX_ANIMAUX_FEUILLES.agnelle);
-        const rowsBrebis = exB.rows, rowsBeliers = exBe.rows, rowsAgnelles = exA.rows;
-        afficherExemplesIgnores('import-nouveaux-animaux-file', exB.nb + exBe.nb + exA.nb);
+        afficherAvisImport('import-nouveaux-animaux-file', []); afficherExemplesIgnores('import-nouveaux-animaux-file', 0);
+        const lu = {}, avis = [], attendus = Object.values(NOUVEAUX_ANIMAUX_FEUILLES);
+        let onglets = [], nbExemples = 0;
+        for (const cat of ['brebis', 'belier', 'agnelle']) {
+          const feuille = NOUVEAUX_ANIMAUX_FEUILLES[cat], brut = await readXlsxRows(buffer, feuille), nom = { brebis: 'brebis', belier: 'bélier', agnelle: 'agnelle' }[cat];
+          onglets = brut.onglets || onglets;
+          const r = rangerFeuilleModele(brut, 'Nouveaux animaux · ' + cat, feuille), ex = retirerExemplesModele(r.rows, feuille);
+          if (r.erreur) avis.push(r.absent ? 'Onglet « ' + feuille + ' » absent du fichier : aucun' + (cat === 'belier' ? ' ' : 'e ') + nom + ' lu' + (cat === 'belier' ? '' : 'e') + '.' : r.erreur.replace(' Rien n\'est importé.', ' Rien n\'est lu dans cet onglet.'));
+          avis.push(...r.avis); nbExemples += ex.nb;
+          lu[cat] = r.erreur ? null : ex.rows;
+        }
+        if (!lu.brebis && !lu.belier && !lu.agnelle) throw Object.assign(new Error('Ce n\'est pas le modèle « Nouveaux animaux » : aucun des onglets « Brebis », « Béliers », « Agnelles » n\'a pu être lu' + (onglets.length ? ' (onglets du fichier : ' + onglets.map(x => '« ' + x + ' »').join(', ') + ')' : '') + '. Rien n\'est importé.'), { clair: true });
+        // onglet en trop ou renommé : dit, jamais ignoré en silence (la feuille d'aide des anciens modèles n'a pas d'animaux)
+        const inconnus = onglets.filter(x => !attendus.some(a => titreSimple(a) === titreSimple(x)) && !/^(instructions|mode d.emploi)$/.test(titreSimple(x)));
+        if (inconnus.length) avis.unshift((inconnus.length > 1 ? 'Onglets ' : 'Onglet ') + inconnus.map(x => '« ' + x + ' »').join(', ') + ' non reconnu' + (inconnus.length > 1 ? 's' : '') + ' : aucun animal n\'y est lu. Les onglets doivent s\'appeler « Brebis », « Béliers » et « Agnelles ».');
+        afficherExemplesIgnores('import-nouveaux-animaux-file', nbExemples); afficherAvisImport('import-nouveaux-animaux-file', avis);
         lignesParCategorie = {
-          brebis: parserFeuilleNouveauxAnimaux(rowsBrebis, 'brebis'),
-          belier: parserFeuilleNouveauxAnimaux(rowsBeliers, 'belier'),
-          agnelle: parserFeuilleNouveauxAnimaux(rowsAgnelles, 'agnelle')
+          brebis: parserFeuilleNouveauxAnimaux(lu.brebis || [], 'brebis'),
+          belier: parserFeuilleNouveauxAnimaux(lu.belier || [], 'belier'),
+          agnelle: parserFeuilleNouveauxAnimaux(lu.agnelle || [], 'agnelle')
         };
         renderPreview();
       } catch (ex) {
-        err.textContent = "Impossible de lire ce fichier : " + (ex && ex.message ? ex.message : 'format non reconnu.');
+        err.textContent = messageLectureImport(ex);
         err.classList.remove('hidden');
       }
     };
@@ -35309,7 +35346,7 @@ function renderImportInseminations() {
         renderPreview();
       } catch (ex) {
         etat.rowsBeliers = etat.rowsBrebis = null; renderPreview();
-        err.textContent = 'Impossible de lire ce fichier : ' + (ex && ex.message ? ex.message : 'format non reconnu.');
+        err.textContent = messageLectureImport(ex);
         err.classList.remove('hidden');
       }
     };
@@ -35501,7 +35538,7 @@ function renderImportCellules() {
         renderPreview();
       } catch (ex) {
         etat.rows = null; renderPreview();
-        err.textContent = 'Impossible de lire ce fichier : ' + (ex && ex.message ? ex.message : 'format non reconnu.');
+        err.textContent = messageLectureImport(ex);
         err.classList.remove('hidden');
       }
     };
@@ -35572,7 +35609,9 @@ function lireLignesBilanBrebis(pages) {
 }
 async function lirePdfBilanBrebis(arrayBuffer) {
   const lib = await chargerLecteurPdf();
-  const doc = await lib.getDocument({ data: new Uint8Array(arrayBuffer), isEvalSupported: false }).promise;
+  let doc;
+  try { doc = await lib.getDocument({ data: new Uint8Array(arrayBuffer), isEvalSupported: false }).promise; }
+  catch (e) { throw new Error(e && e.name === 'PasswordException' ? 'Ce PDF est protégé par un mot de passe : exportez-le de nouveau depuis SIEOL. Rien n\'est importé.' : 'Ce fichier n\'est pas un PDF lisible, ou il est abîmé : exportez-le de nouveau depuis SIEOL. Rien n\'est importé.'); }
   const pages = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const contenu = await (await doc.getPage(n)).getTextContent();
@@ -35904,7 +35943,7 @@ function descriptionMesureControleLaitier(quantite, anomalie) {
 // colonnes C, D, E = contrôles 1 à 3 comme avant.
 function colonnesControlesModele(rows) {
   const entete = rows[4] || [], cols = {};
-  entete.forEach((v, i) => { const m = /^\s*contr[ôo]le\s*(\d)\b/i.exec(String(v || '')); if (m && i >= 2) { const n = parseInt(m[1], 10); if (n >= 1 && n <= NB_CONTROLES_MAX && cols[n] === undefined) cols[n] = i; } });
+  entete.forEach((v, i) => { const m = /^(?:controle|c) ?(\d)\b/.exec(titreSimple(v)); if (m && i >= 2) { const n = parseInt(m[1], 10); if (n >= 1 && n <= NB_CONTROLES_MAX && cols[n] === undefined) cols[n] = i; } });
   return Object.keys(cols).length ? cols : { 1: 2, 2: 3, 3: 4 };
 }
 function parserFichierControleLaitierModele(rows) {
@@ -35920,7 +35959,7 @@ function parserFichierControleLaitierModele(rows) {
     const controles = Object.fromEntries(ns.map(n => [n, parseCelluleControleLaitierModele(row[cols[n]])]));
     if (!eidVal && !sieolVal && !ns.some(n => controles[n].present)) continue; // ligne de trame vide -- jamais signalée
     lignes.push({
-      __idx: lignes.length, cle: 'm' + lignes.length, ligne: i + 1, eidVal, sieolVal,
+      __idx: lignes.length, cle: 'm' + lignes.length, ligne: numeroLigneFichier(rows, i), eidVal, sieolVal,
       ...(eidVal || sieolVal ? ligneRetrouverImport(eidVal || sieolVal, DB.brebis) : { numero: '', resolution: { type: 'ignoree' }, choisi: null, saisie: '' }),   // EID d'abord (jamais de repli de A vers B), sinon le n° : recherche commune des imports
       controles
     });
@@ -36178,15 +36217,14 @@ function renderImportControleLaitierModele() {
     const err = document.getElementById('import-cl-modele-err');
     err.classList.add('hidden');
     parsed = null;
+    renderPreview();
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const ex = retirerExemplesModele(await readXlsxRows(reader.result, CONTROLE_LAITIER_MODELE_SHEET), CONTROLE_LAITIER_MODELE_SHEET);
-        afficherExemplesIgnores('import-cl-modele-file', ex.nb);
-        parsed = parserFichierControleLaitierModele(ex.rows);
+        parsed = parserFichierControleLaitierModele(await lireFeuilleModele(reader.result, CONTROLE_LAITIER_MODELE_SHEET, 'Contrôle laitier', 'import-cl-modele-file'));
         renderPreview();
       } catch (ex) {
-        err.textContent = "Impossible de lire ce fichier : " + (ex && ex.message ? ex.message : 'format non reconnu.');
+        err.textContent = messageLectureImport(ex);
         err.classList.remove('hidden');
       }
     };
@@ -36269,6 +36307,23 @@ function bytesBackupAuto(data, date) {
 function resumeContenuSauvegarde(data) {
   const n = arr => (arr || []).length;
   return n(data.brebis) + ' brebis, ' + n(data.beliers) + ' bélier(s), ' + n(data.agnelles) + ' agnelle(s)';
+}
+
+// Sauvegarde lisible : les listes d'animaux sont bien des listes de fiches
+function sauvegardeLisible(d) {
+  return !!d && typeof d === 'object' && Array.isArray(d.brebis) && ['brebis', 'beliers', 'agnelles'].every(k => d[k] === undefined || d[k] === null || (Array.isArray(d[k]) && d[k].every(x => x && typeof x === 'object' && !Array.isArray(x))));
+}
+// Ce que contient le fichier choisi, dit AVANT de remplacer : date (celle du nom du fichier), exploitation, campagne, effectifs présents ; en face, Ovilog aujourd'hui
+function contenuSauvegardeTexte(d) {
+  const n = (l, statuts) => (l || []).filter(x => x && (!x.statut || statuts.includes(x.statut))).length, b = n(d.brebis, ['active']), m = n(d.beliers, ['actif']), a = n(d.agnelles, ['active']);
+  return b + ' brebis, ' + m + (m > 1 ? ' béliers, ' : ' bélier, ') + a + (a > 1 ? ' agnelles' : ' agnelle') + (typeof d.campagneDebut === 'number' ? ', campagne ' + (d.campagneDebut + 1) : '');
+}
+function questionRestauration(d, nomFichier) {
+  const m = /(20\d{2})-?(\d{2})-?(\d{2})(?:_(\d{2})(\d{2}))?/.exec(nomFichier || ''), date = m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? formatDateFr(m[1] + '-' + m[2] + '-' + m[3]) + (m[4] ? ' à ' + m[4] + ' h ' + m[5] : '') : null;
+  const nom = d.exploitation && d.exploitation.nom, vide = !(d.brebis || []).length && !(d.beliers || []).length && !(d.agnelles || []).length;
+  return 'Sauvegarde choisie : ' + (date ? 'du ' + date : 'date inconnue') + (nom ? ', ' + nom : '') + '\n' + contenuSauvegardeTexte(d) + '\n\nDans Ovilog aujourd\'hui :\n' + contenuSauvegardeTexte(DB)
+    + (vide ? '\n\nATTENTION : cette sauvegarde est VIDE, elle ne contient aucun animal. Votre troupeau serait effacé.' : '')
+    + '\n\nRemplacer toutes les données actuelles par cette sauvegarde, sur tous les appareils du compte ? Cette action est irréversible.';
 }
 
 /* ---------- Point de restauration interne avant bascule ----------
@@ -39570,6 +39625,79 @@ function signatureLigneImport(r) {
   while (c.length && !c[c.length - 1]) c.pop();
   return c;
 }
+/* ---------- Colonnes des modèles Excel Ovilog, repérées par leur TITRE (audit du 27/12) ----------
+   Contrôle laitier, Lactation, N° de travail, Nouveaux animaux (Inséminations et Cellules le faisaient déjà). Avant, elles étaient lues par leur place :
+   deux colonnes échangées, ou le fichier d'un autre import, enregistraient des chiffres faux. rangerFeuilleModele remet la feuille dans l'ordre du modèle
+   (la lecture qui suit ne change pas) ; titre obligatoire absent = { erreur } « Ce n'est pas le modèle … » ; colonne en trop ou facultative absente = `avis`,
+   montré dans l'aperçu. Titres des anciens modèles (« EID (11 chiffres) », « Numéro long travail SIEOL », « C1 ») toujours reconnus. */
+const titreSimple = v => String(v === undefined || v === null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const estTitreComplet = t => /travail/.test(t) && /compl|long/.test(t);
+const COL_OFFICIEL = { titre: 'N° officiel (ou EID)', ok: t => /officiel|\beid\b/.test(t), requis: true };
+const COL_COMPLET = { titre: 'N° de travail complet', ok: estTitreComplet }, COL_TRAVAIL = { titre: 'N° de travail', ok: t => /travail/.test(t) && !estTitreComplet(t) };
+const COL_ORIGINE = { titre: 'Origine', ok: t => /^origine/.test(t), requis: true }, COL_DATE = { titre: 'Date d\'entrée', ok: t => /^date/.test(t) }, COL_STATUT = { titre: 'Statut', ok: t => /^statut/.test(t) };
+const COL_PERE = { titre: 'Père', ok: t => /^pere/.test(t) }, COL_MERE = { titre: 'Mère', ok: t => /^mere/.test(t) }, COL_PROVENANCE = { titre: 'Provenance', ok: t => /^provenance/.test(t), muet: true };
+const COLONNES_MODELES_IMPORT = {
+  'N° de travail': { debut: 5, cols: [COL_OFFICIEL, { titre: 'N° d\'ordre', ok: t => /d.?ordre/.test(t), muet: true }, COL_COMPLET, COL_TRAVAIL], unParmi: [2, 3] },
+  'Lactation CLS': { debut: 5, cols: [{ titre: 'N° de travail', ok: t => /travail/.test(t), requis: true }, { titre: 'Lactation totale', ok: t => /lactation totale/.test(t), requis: true }, { titre: 'Jours de traite', ok: t => /^jours/.test(t) },
+    { titre: 'Lactation moyenne', ok: t => /lactation moyenne/.test(t) }, { titre: 'Classe par quart', ok: t => /^classe/.test(t), requis: true }, { titre: 'Indice cumulé', ok: t => /^indice/.test(t), muet: true }] },
+  'Lactation CLO': { debut: 5, cols: [{ titre: 'N° de travail', ok: t => /travail/.test(t), requis: true }, { titre: 'Lactation totale', ok: t => /lactation totale/.test(t), requis: true }, { titre: 'Jours de traite', ok: t => /^jours/.test(t) },
+    { titre: 'Lactation moyenne', ok: t => /lactation moyenne/.test(t) }, { titre: 'Index ISOL', ok: t => /isol/.test(t), requis: true }, { titre: 'Index production', ok: t => /production/.test(t) }] },
+  'Contrôle laitier': { debut: 6, cols: [Object.assign({}, COL_OFFICIEL, { requis: false, muet: true }), { titre: 'N° de travail', ok: t => /travail|sieol/.test(t), muet: true }], unParmi: [0, 1], suite: { titre: 'Contrôle 1', ok: t => /^(controle|c) ?[1-8]\b/.test(t) } },
+  'Nouveaux animaux · brebis': { debut: 5, cols: [COL_ORIGINE, COL_OFFICIEL, COL_DATE, COL_STATUT, COL_PERE, COL_MERE, COL_COMPLET, COL_TRAVAIL, COL_PROVENANCE] },
+  'Nouveaux animaux · belier': { debut: 5, cols: [COL_ORIGINE, COL_OFFICIEL, COL_DATE, COL_STATUT, COL_PERE, COL_MERE, { titre: 'N° de travail', ok: t => /travail/.test(t) }, COL_PROVENANCE] },
+  'Nouveaux animaux · agnelle': { debut: 5, cols: [COL_ORIGINE, COL_OFFICIEL, COL_DATE, COL_PERE, COL_MERE, COL_COMPLET, COL_TRAVAIL, COL_PROVENANCE] }
+};
+function rangerFeuilleModele(rows, cle, feuille) {
+  const M = COLONNES_MODELES_IMPORT[cle], nom = cle.split(' · ')[0], guill = l => l.map(x => '« ' + x + ' »').join(', ');
+  if (rows.absent) return { rows: [], avis: [], absent: true, erreur: 'Ce n\'est pas le modèle « ' + nom + ' » : onglet « ' + feuille + ' » absent (onglets du fichier : ' + guill(rows.onglets) + '). Rien n\'est importé.' };
+  // ligne de titres : celle, parmi les 15 premières, où l'on reconnaît le plus de colonnes
+  let mieux = { nb: 0, ligne: -1, places: [], suite: [] };
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+    const t = (rows[i] || []).map(titreSimple), pris = new Set(), places = M.cols.map(c => { const k = t.findIndex((x, j) => x && !pris.has(j) && c.ok(x)); if (k >= 0) pris.add(k); return k; });
+    const suite = M.suite ? t.map((x, j) => (x && !pris.has(j) && M.suite.ok(x) ? j : -1)).filter(j => j >= 0) : [];
+    const nb = places.filter(k => k >= 0).length + suite.length;
+    if (nb > mieux.nb) mieux = { nb, ligne: i, places, suite, pris: new Set([...pris, ...suite]) };
+  }
+  const manque = M.cols.filter((c, i) => c.requis && !(mieux.places[i] >= 0)).map(c => c.titre);
+  if (M.unParmi && !M.unParmi.some(i => mieux.places[i] >= 0)) manque.push(M.cols[M.unParmi[M.unParmi.length - 1]].titre);
+  if (M.suite && !mieux.suite.length) manque.push(M.suite.titre);
+  if (manque.length) return { rows: [], avis: [], erreur: 'Ce n\'est pas le modèle « ' + nom + ' » : colonne' + (manque.length > 1 ? 's ' : ' ') + guill(manque) + ' introuvable' + (manque.length > 1 ? 's' : '') + (feuille ? ' dans l\'onglet « ' + feuille + ' »' : '') + '. Téléchargez le modèle dans Paramètres › Imports. Rien n\'est importé.' };
+  const ordre = mieux.places.concat(mieux.suite), decalage = mieux.ligne - (M.debut - 2);      // la ligne de titres du modèle est juste au-dessus des données
+  const ranger = r => ordre.map(k => (k >= 0 && r && r[k] !== undefined && r[k] !== null ? r[k] : ''));
+  const res = [], lignes = [];
+  for (let i = 0; i < M.debut - 1; i++) { res.push(i + decalage >= 0 && i >= M.debut - 3 ? ranger(rows[i + decalage]) : []); lignes.push(i + decalage + 1); }
+  for (let i = mieux.ligne + 1; i < rows.length; i++) {
+    const brut = rows[i] || [], premier = brut.find(x => x !== undefined && x !== null && String(x).trim());
+    res.push(premier !== undefined && /^\s*↑/.test(String(premier)) ? [premier] : ranger(brut));   // note « ↑ Exemple… » : retirée ensuite
+    lignes.push(i + 1);
+  }
+  res.lignes = lignes;
+  const enTrop = (rows[mieux.ligne] || []).filter((x, j) => titreSimple(x) && !mieux.pris.has(j)).map(x => String(x).trim());
+  const absentes = M.cols.filter((c, i) => !c.muet && !(mieux.places[i] >= 0)).map(c => c.titre);
+  const ou = feuille && nom === 'Nouveaux animaux' ? 'Onglet « ' + feuille + ' » : ' : '';
+  return { rows: res, avis: (enTrop.length ? [ou + 'colonne' + (enTrop.length > 1 ? 's ' : ' ') + guill(enTrop) + ' non reconnue' + (enTrop.length > 1 ? 's' : '') + ', laissée' + (enTrop.length > 1 ? 's' : '') + ' de côté.'] : [])
+    .concat(absentes.length ? [ou + 'colonne' + (absentes.length > 1 ? 's ' : ' ') + guill(absentes) + ' absente' + (absentes.length > 1 ? 's' : '') + ' du fichier.'] : []) };
+}
+// N° de ligne dans le fichier de l'éleveur (la feuille a pu être remise dans l'ordre du modèle)
+function numeroLigneFichier(rows, i) { return rows && rows.lignes && rows.lignes[i] ? rows.lignes[i] : i + 1; }
+// Avis de lecture (onglet ou colonne non reconnus…) en ambre, juste sous le fichier choisi
+function afficherAvisImport(idChamp, avis) {
+  const champ = document.getElementById(idChamp);
+  if (!champ) return;
+  const ancien = champ.parentElement.querySelector('.import-avis-lecture');
+  if (ancien) ancien.remove();
+  if (avis && avis.length) champ.insertAdjacentHTML('afterend', `<div class="msg-charte alerte import-avis-lecture" style="margin-top:8px;">${avis.map(a => `<span>${echapperHtml(a.charAt(0).toUpperCase() + a.slice(1))}</span>`).join('')}</div>`);
+}
+// Feuille d'un modèle à un seul onglet : lue, rangée, exemples retirés ; Error = message pour l'éleveur
+async function lireFeuilleModele(buffer, feuille, cle, idChamp) {
+  afficherAvisImport(idChamp, []); afficherExemplesIgnores(idChamp, 0);
+  const r = rangerFeuilleModele(await readXlsxRows(buffer, feuille), cle, feuille);
+  if (r.erreur) throw Object.assign(new Error(r.erreur), { clair: true });
+  const ex = retirerExemplesModele(r.rows, feuille);
+  afficherExemplesIgnores(idChamp, ex.nb); afficherAvisImport(idChamp, r.avis);
+  return ex.rows;
+}
+function messageLectureImport(ex) { return ex && ex.clair ? ex.message : 'Impossible de lire ce fichier : ' + (ex && ex.message ? ex.message : 'format non reconnu.'); }
 function retirerExemplesModele(rows, feuille) {
   const sig = new Set((EXEMPLES_MODELES_IMPORT[feuille] || []).map(l => l.join('\u241f')));
   let nb = 0;
@@ -39580,6 +39708,7 @@ function retirerExemplesModele(rows, feuille) {
     if (sig.has(c.join('\u241f'))) { nb++; return []; }        // ligne d'exemple laissée telle quelle
     return r;
   });
+  if (rows && rows.lignes) lignes.lignes = rows.lignes;
   return { rows: lignes, nb };
 }
 function afficherExemplesIgnores(idChamp, nb) {
@@ -40146,16 +40275,18 @@ function renderParametresSauvegarde(content) {
       let parsed;
       try {
         parsed = JSON.parse(reader.result);
-        if (!Array.isArray(parsed.brebis)) throw new Error('format invalide');
+        if (!sauvegardeLisible(parsed)) throw new Error('format invalide');
+        migrateData(JSON.parse(reader.result));   // essai à blanc : un fichier abîmé est refusé AVANT la question, rien n'est touché
       } catch (err) {
-        alert("Ce fichier ne semble pas être une sauvegarde valide.");
+        e.target.value = '';
+        alert("Ce fichier n'est pas une sauvegarde Ovilog, ou il est abîmé (coupé, incomplet). Rien n'a été changé. Choisissez un autre fichier « troupeau-sauvegarde-… » ou « ovilog_backup_… ».");
         return;
       }
       if (importJsonEnCours) return;
       if (operationBloquee()) return;
       importJsonEnCours = true; // verrou en mémoire, libéré par le finally
       try {
-        if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde, sur tous les appareils du compte ? Cette action est irréversible.')) return;
+        if (!confirm(questionRestauration(parsed, file.name))) { e.target.value = ''; return; }
         // Même sauvegarde que la bascule et le nettoyage du registre
         // (sauvegardeVisibleAvantMutation : copie interne vérifiée + export
         // visible relu), AVANT toute modification des données.

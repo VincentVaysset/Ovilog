@@ -8,6 +8,7 @@
       6. Libellés des sorties, statuts, filtre « Toutes les ventes ». Échoue avec l'ancien code. Indicatifs fictifs 000456 (élevage) et 000789 (vendeur). */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { TITRES_NOUVEAUX_ANIMAUX } from './lib/titres_modeles.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, canon(x[k])])) : x;
 const eq = (a, b, msg) => check(JSON.stringify(canon(a)) === JSON.stringify(canon(b)), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
@@ -22,10 +23,10 @@ const prep = ({ ind, ede, premiere }) => {
   window.OvilogSync.reglagesAdmin = () => ({ connu: true, data: { notificationEde: ede, notifierAPartirDu: '2026-10-01' } });
   window.f = (id, nat, o) => Object.assign({ id, eid: '2500' + nat, statut: 'active', createdAt: 1, echographies: [], agnelages: [], sanitaire: [], notes: [], controleLaitier: [], modesRepro: [], mouvements: [{ id: 'e' + id, type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: '2024-10-01' }] }, o || {});
 };
-const classeur = lignes => page.evaluate(async L => {
-  const rows = n => [['Ovilog — ' + n], [''], [''], ['Origine']];
+const classeur = lignes => page.evaluate(async ({ L, T }) => {
+  const rows = n => [['Ovilog — ' + n], [''], [''], T[n]];
   return Array.from(await buildXlsxWorkbook([['Brebis', L.brebis], ['Béliers', L.beliers], ['Agnelles', L.agnelles]].map(([n, l]) => ({ name: n, rows: rows(n).concat(l || []) }))));
-}, lignes);
+}, { L: lignes, T: TITRES_NOUVEAUX_ANIMAUX });
 const charger = async lignes => {
   const x = await classeur(lignes);
   await page.evaluate(() => render('import-nouveaux-animaux'));

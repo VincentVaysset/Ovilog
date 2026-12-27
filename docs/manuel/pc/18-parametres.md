@@ -26,6 +26,9 @@ Onglets : « Exploitation », « Campagne », « Règles d'élevage », « Liste
   « Bilan de lactation · PDF SIEOL » et « Cellules par brebis · CLS » (suivi CLS).
 - Chaque carte : « Télécharger le modèle » et « Mode d'emploi » (une feuille PDF).
 - Rien n'est écrit avant la confirmation. Une brebis non reconnue s'associe à la main ; Ovilog s'en souvient à l'import suivant.
+- Les colonnes sont reconnues à leur titre : gardez les titres et les noms d'onglets du modèle, l'ordre ne compte pas. Un onglet ou une
+  colonne non reconnus sont signalés en ambre dans l'aperçu ; si ce n'est pas le bon fichier, Ovilog le dit et n'importe rien.
+- Contrôle laitier SIEOL : le cahier seul s'importe, mais sans date de contrôle (message ambre). Ajoutez le fichier résumé.
 - Un n° officiel dans le fichier désigne une seule bête. Un n° court porté par plusieurs : vous choisissez, avec les n° officiels.
 - « Nouveaux animaux » : la colonne Origine dit "née" ou "achetée" (ou "acheté") et décide du motif. La première campagne,
   Ovilog demande d'abord si le fichier est « Inventaire de départ » (votre troupeau, déjà là) ou « Achat ». Les campagnes suivantes, il

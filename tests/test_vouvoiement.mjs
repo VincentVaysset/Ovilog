@@ -43,7 +43,7 @@ for (const pc of [true, false]) {
   await page.waitForFunction(() => window.__questions.length >= 2, null, { timeout: 5000 });
   const questions = await page.evaluate(() => window.__questions);
   check(questions.some(q => /^Se déconnecter \? Vous devrez vous reconnecter/.test(q)), nom + ' : question de déconnexion au vouvoiement, obtenu ' + JSON.stringify(questions));
-  check(questions.some(q => q === 'Remplacer toutes les données actuelles par cette sauvegarde, sur tous les appareils du compte ? Cette action est irréversible.'), nom + ' : question d\'import « sur tous les appareils du compte », obtenu ' + JSON.stringify(questions));
+  check(questions.some(q => q.endsWith('Remplacer toutes les données actuelles par cette sauvegarde, sur tous les appareils du compte ? Cette action est irréversible.')), nom + ' : question d\'import « sur tous les appareils du compte », obtenu ' + JSON.stringify(questions));
   questions.forEach(q => { const t = tutoiement(q); check(!t, nom + ' : aucun tutoiement dans les questions, trouvé ' + t); });
   check(!erreurs.length, nom + ' : aucune erreur JS : ' + erreurs.join(' | '));
   console.log('A. ' + nom + ' : Synchro et sauvegarde au vouvoiement, nouveau texte et nouvelle question');
