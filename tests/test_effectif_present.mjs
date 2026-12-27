@@ -52,12 +52,26 @@ for (const pc of [true, false]) {
     const o = {};
     for (const v of pc ? ['agnelage', 'mouvements', 'sanitaire'] : ['mouvements']) {
       await page.evaluate(x => { registreView = x; }, v); const t = (await ecran('registre')).texte;
-      o[v] = pc ? (t.match(/Animaux au registre (\d+) (\d+) actifs · (\d+) sortis/) || []).slice(1).map(Number) : (t.match(/Animaux au registre (\d+) Actifs (\d+)/) || []).slice(1).map(Number);
+      o[v] = pc ? (t.match(/Animaux au registre (\d+) (\d+) actifs · (\d+) sortis hors agneaux/) || []).slice(1).map(Number) : (t.match(/Animaux au registre (\d+) hors agneaux Actifs (\d+)/) || []).slice(1).map(Number);
     }
     return o;
   };
   // 9 présents + sortis : brebis 61006 (vendue), 61007 (morte), 21008 ; bélier 41003 ; agnelle 61009 = 5 ; 14 animaux
   eq(await registre(), pc ? { agnelage: [14, 9, 5], mouvements: [14, 9, 5], sanitaire: [14, 9, 5] } : { mouvements: [14, 9] }, T + ' : Registre à l\'écran');
+  // ce que compte chaque chiffre : mobile et PDF sous chaque compte, PC une fois
+  await page.evaluate(() => { registreView = 'mouvements'; }); const tm = (await ecran('registre')).texte, X = 'mouvements, agneaux compris';
+if (!pc) eq(['Entrées', 'Sorties'].filter(l => !new RegExp(l + ' \\d+ ' + X).test(tm)), [], T + ' : « ' + X + ' » sous chaque compte de mouvements : ' + tm.slice(0, 500));
+  else {   // PC : dit une seule fois, sous « Mouvements enregistrés » ; le pourcentage suffit ailleurs ; les 6 tuiles sur UNE ligne
+    check(/Mouvements enregistrés \d+ toutes campagnes, agneaux compris Entrées/.test(tm) && !tm.includes(X), T + ' : textes des tuiles : ' + tm.slice(0, 500));
+    for (const w of [1200, 1280, 1366, 1600, 1920]) {
+      await page.setViewportSize({ width: w, height: 1000 }); await ecran('registre');
+      const t = await page.evaluate(() => [...document.querySelectorAll('#pc-registre-kpis .tuile-pc')].map(x => [Math.round(x.getBoundingClientRect().top), x.scrollWidth <= x.clientWidth + 1]));
+      eq([t.length, new Set(t.map(x => x[0])).size, t.every(x => x[1])], [6, 1, true], T + ' ' + w + ' px : 6 tuiles sur une ligne, rien ne déborde');
+    }
+    await page.setViewportSize({ width: 1400, height: 1000 });
+  }
+  eq(await page.evaluate(() => { const o = buildPdfTableCharte; let t = null; buildPdfTableCharte = a => { t = a.tuiles.map(x => [x.label, x.sous || '']); return o(a); }; saveOrShareBinaryFile = async () => {}; return exportRegistrePdf().then(() => { buildPdfTableCharte = o; return t; }); }),
+    [['Animaux au registre', 'hors agneaux'], ['Actifs', ''], ['Entrées', X], ['Sorties', X]], T + ' : mêmes textes dans le PDF');
   const ind = await page.evaluate(() => { const a = registreIndicateursPc().animaux, c = a.parCategorie; return { b: [c.brebis.total, c.brebis.actifs, c.brebis.sortis], r: [c.beliers.total, c.beliers.actifs, c.beliers.sortis], a: [c.agnelles.total, c.agnelles.actifs, c.agnelles.sortis], pdf: registreTuiles('mouvements').slice(0, 2).map(t => t.valeur) }; });
   eq(ind, { b: [8, 5, 3], r: [3, 2, 1], a: [3, 2, 1], pdf: [14, 9] }, T + ' : bélier présent = actif ; anciennes agnelles comptées comme brebis seulement, vendue et morte comprises ; tuiles du PDF');
   eq(await page.evaluate(() => { const R = chiffresReglementaire().registre; return [R.present, R.brebis, R.beliers, R.agnelles]; }), [9, 5, 2, 2], T + ' : Réglementaire');

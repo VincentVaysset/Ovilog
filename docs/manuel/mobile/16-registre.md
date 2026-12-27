@@ -4,7 +4,9 @@ Où : Mobile
 
 - Onglets « Agnelage », « Mouvements », « Sanitaire ». Tout animal sorti y reste, avec son historique.
 - « Animaux au registre » : brebis, béliers et agnelles, présents et sortis. Une agnelle devenue brebis compte une seule fois, comme brebis.
-  Les agneaux n'y sont pas : ils sont comptés dans « Agneaux enregistrés ».
+  « hors agneaux » : ils sont comptés dans « Agneaux enregistrés ».
+- « mouvements, agneaux compris » : « Entrées » et « Sorties » comptent des mouvements, pas des animaux ;
+  ceux des agneaux en font partie.
 - Noms des mouvements : Naissance, Achat, Inventaire de départ, Gardée (renouvellement), Passage d'agnelle à brebis, Autre entrée, Vente, Vente reproduction, Mort,
   Perte, Mise à jour inventaire, Autoconsommation. Dans le filtre du type, « Toutes les ventes » réunit les deux sortes de vente.
 - Motif d'une entrée : « Achat » pour un animal acheté ; « Naissance » pour un animal né chez vous, si l'entrée date de sa campagne de
