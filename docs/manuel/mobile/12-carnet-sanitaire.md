@@ -26,4 +26,6 @@ Onglets : « Nouveau soin », « Soins réalisés », « Sous délai », « Prod
   qu'aucune brebis n'est sous délai. « Créer un lot avec ces animaux », « Export PDF ».
 - « Produits » ouvre « Produits et délais » : une fiche par produit, délais lait et viande (0 autorisé), « À quoi il sert »,
   « Donné à chaque agneau au bouclage ».
+- Le délai, lait ou viande, se compte à partir du dernier jour du traitement. Pour un traitement de 3 jours, il démarre le
+  3e jour. Changer la fiche d'un produit ne change pas les soins déjà enregistrés.
 - Élevage bio : délais doublés (48 h minimum selon le produit), écran « Traitements sur 12 mois ».

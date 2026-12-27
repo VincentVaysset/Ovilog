@@ -191,14 +191,14 @@ await page.evaluate(() => { window.electronAPI.isDesktop = false;
   DB.brebis[2].sanitaire = [{ type: 'Traitement', sousType: 'Antibiotique', produit: 'Intramicine', date: '2026-09-26', quantiteCc: 8, intervenant: 'Éleveur', dureeJours: 1, bio: false, delaiLaitLegalJours: 7, delaiLaitJours: 7, delaiViandeLegalJours: 28, delaiViandeJours: 28 }];  // figé hors bio : 7 → 03/10 (libre le 04/10)
 });
 const rowsHors = await page.evaluate(() => sousDelaiBrebisRows().map(r => [numeroVisuel(r.eid), r.finDelai]));
-check(JSON.stringify(rowsHors) === JSON.stringify([['00002', '2026-10-02'], ['00003', '2026-10-03']]) || JSON.stringify(rowsHors) === JSON.stringify([['00003', '2026-10-03'], ['00002', '2026-10-02']].sort((a, b) => a[1].localeCompare(b[1]))), 'hors bio : calcul d\'origine (date du soin + 7 j du produit) : ' + JSON.stringify(rowsHors));
+check(JSON.stringify(rowsHors) === JSON.stringify([['00002', '2026-10-02'], ['00003', '2026-10-03'], ['00001', '2026-10-04']]), 'hors bio : même règle que la viande, délai COPIÉ sur le soin (00001 : 20/09 + 14, 00003 : 26/09 + 7), sinon fiche produit (00002 : 25/09 + 7) : ' + JSON.stringify(rowsHors));
 await page.evaluate(() => { DB.exploitation.elevageBio = true; });
 const rowsBio = await page.evaluate(() => sousDelaiBrebisRows().map(r => [numeroVisuel(r.eid), r.finDelai]));
 check(JSON.stringify(rowsBio) === JSON.stringify([['00003', '2026-10-03'], ['00001', '2026-10-04'], ['00002', '2026-10-09']]), 'en bio : figé (00001 : 20/09 + 14 = 04/10), figé hors bio conservé (00003 : 03/10), ancien soin = légal doublé (00002 : 25/09 + 14 = 09/10) : ' + JSON.stringify(rowsBio));
 await page.evaluate(() => { ficheBrebisTab = 'sanit'; ficheBrebisTabSheepId = DB.brebis[0].id; render('detail', DB.brebis[0].id); });
 check(/délai d'attente lait jusqu'au 04\/10\/2026/.test(await page.evaluate(() => document.getElementById('app').textContent.replace(/\s+/g, ' '))), 'fiche brebis : « jusqu\'au 04\/10\/2026 » (délai appliqué figé)');
 await page.evaluate(() => { window.electronAPI.isDesktop = true; });
-console.log('OK 9 mobile : en bio, délai appliqué figé dans le soin, ancien soin = légal doublé ; hors bio calcul d\'origine.');
+console.log('OK 9 mobile : en bio, délai appliqué figé dans le soin, ancien soin = légal doublé ; hors bio, délai copié aussi, sinon fiche produit.');
 
 // ================================================================ 10. Séléphérol : plus de soin d'office ; un ANCIEN soin sans copie de délais est lu d'après la fiche (bio ×2)
 await jeu(true);
