@@ -2,6 +2,7 @@
    minimum 48 h (2 jours) seulement si l'option « minimum 48 h bio » du produit = oui (non : rien ; à confirmer : non appliqué, mention visible) ;
    délais APPLIQUÉS + indicateur bio figés dans le soin (changer le réglage ou la fiche ne modifie jamais un soin passé) ; option « compte dans les
    3 traitements » par produit ; mobile « Sous délai d'attente » et fiche brebis en bio. saveData est REMPLACÉ par un compteur. Jeu synthétique. */
+import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -105,11 +106,11 @@ console.log('OK 4 légal 0 : minimum 48 h appliqué si oui, rien si non, mention
 // ================================================================ 5. enregistrement : délais appliqués et indicateur bio FIGÉS dans le soin
 await jeu(true);
 await ouvrir(); await preparer('Traitement', 'Antibiotique', 'Intramicine');
-await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('#cs-tout'); await page.click('#cs-enregistrer');
+await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('#cs-tout'); await page.click('#cs-enregistrer'); await repondreQuestion(page);
 await page.waitForSelector('#cs-dernier-lot');
 await page.evaluate(() => { DB.produitsInfo['Bravoxin 10'].minimum48hBio = 'a_confirmer'; });   // vaccins exclus par défaut : option réglée à la main pour vérifier la mention
 await ouvrir(); await preparer('Vaccin', null, 'Bravoxin 10');
-await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('tr[data-eid="' + await page.evaluate(() => E(3, 1)) + '"]'); await page.click('#cs-enregistrer');
+await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('tr[data-eid="' + await page.evaluate(() => E(3, 1)) + '"]'); await page.click('#cs-enregistrer'); await repondreQuestion(page);
 await page.waitForSelector('#cs-dernier-lot');
 const soins = await page.evaluate(() => DB.brebis[0].sanitaire.map(s => JSON.parse(JSON.stringify(s))));
 const sA = soins.find(s => s.produit === 'Intramicine'), sV = soins.find(s => s.produit === 'Bravoxin 10');
@@ -133,7 +134,7 @@ const datesApres = await page.evaluate(() => JSON.stringify(soinsEnDelaiCarnet()
 check(avant6 === apres6 && datesAvant === datesApres, 'réglage bio désactivé + fiche modifiée : soins et dates inchangés');
 await page.evaluate(() => { DB.exploitation.elevageBio = false; });
 await ouvrir(); await preparer('Traitement', 'Antiparasitaire', 'Ivomec');
-await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('tr[data-eid="' + await page.evaluate(() => E(3, 2)) + '"]'); await page.click('#cs-enregistrer');
+await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('tr[data-eid="' + await page.evaluate(() => E(3, 2)) + '"]'); await page.click('#cs-enregistrer'); await repondreQuestion(page);
 await page.waitForSelector('#cs-dernier-lot');
 const sNon = await page.evaluate(() => JSON.parse(JSON.stringify(DB.brebis[1].sanitaire.find(s => s.produit === 'Ivomec'))));
 check(sNon.bio === false && sNon.delaiLaitJours === 3 && sNon.delaiViandeJours === 14 && sNon.delaiLaitLegalJours === 3 && !('min48h' in sNon), 'soin enregistré hors bio : bio false, délais appliqués = légaux (3 / 14) : ' + JSON.stringify(sNon));

@@ -8,6 +8,7 @@
       prolificité), et contrôles de cohérence de la Synthèse sans écart.
    4. Gestes sur ces données : mise bas, soin, mouvement, annulation (bandeau Annuler), tri d'une agnelle.
    Captures de chaque écran : OVILOG_CAPTURES=<dossier> (jamais dans le dépôt). */
+import { repondreQuestion } from './lib/question.mjs';
 import { readFileSync, writeFileSync, mkdirSync } from 'fs';
 import path from 'path';
 import { demarrerHarnais } from './lib/harnais_sync.mjs';
@@ -248,7 +249,7 @@ try {
   await pc.page.selectOption('#cs-produit', 'Vermiclair'); await pc.page.fill('#cs-dose', '10'); await pc.page.selectOption('#cs-voie', { index: 1 });
   await pc.page.click('#cs-suivant'); await pc.page.waitForSelector('#cs-table');
   await pc.page.click('#cs-table tr.clic[data-eid="' + brebisSoin + '"]');
-  await pc.page.click('#cs-enregistrer'); await pc.page.waitForSelector('#cs-dernier-lot');
+  await pc.page.click('#cs-enregistrer'); await repondreQuestion(pc.page); await pc.page.waitForSelector('#cs-dernier-lot');
   check(await compte(pc, e => DB.brebis.find(s => s.eid === e).sanitaire.length, brebisSoin) === soins0 + 1, 'PC : soin enregistré');
   await h.attendre(mob, ([e, n]) => DB.brebis.find(s => s.eid === e).sanitaire.length === n, { label: 'mobile : soin reçu', arg: [brebisSoin, soins0 + 1], timeout: 30000 });
   console.log('4b. soin (PC, Carnet) reçu sur le mobile');
@@ -257,7 +258,7 @@ try {
   await pc.page.evaluate(() => { mvPcEtat = null; render('inventaire'); });
   await pc.page.click('.mv-type[data-val="Vente"]'); await pc.page.selectOption('#mv-acheteur', { index: 1 });
   await pc.page.click('tr.clic[data-id="' + vendue.id + '"]');
-  await pc.page.click('#mv-valider');
+  await pc.page.click('#mv-valider'); await repondreQuestion(pc.page);
   await h.attendre(pc, id => DB.brebis.find(s => s.id === id).statut !== 'active', { label: 'PC : brebis vendue', arg: vendue.id, timeout: 10000 });
   await h.attendre(mob, id => DB.brebis.find(s => s.id === id).statut !== 'active', { label: 'mobile : vente reçue', arg: vendue.id, timeout: 30000 });
   console.log('4c. mouvement (PC, vente) reçu sur le mobile');

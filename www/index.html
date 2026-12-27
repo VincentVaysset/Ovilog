@@ -8272,13 +8272,13 @@ function confirmerCampagneEcho(campagneChoisie, relancer) {
   return false;
 }
 /* Question de la charte (fenêtre du bas, deux boutons : oui en vert, non en blanc) à la place d'une boîte confirm() dans une saisie */
-function questionCharte(titre, texte, libOui, libNon, onOui, onNon) {
+function questionCharte(titre, texte, libOui, libNon, onOui, onNon, alerte) {   // alerte : vraie alerte réglementaire (délai d'attente), en rouge
   document.getElementById('question-charte')?.remove();
   const ov = document.createElement('div');
   ov.className = 'sheet-overlay'; ov.id = 'question-charte';
   ov.innerHTML = `<div class="sheet-card" role="dialog" aria-labelledby="qc-titre">
       <div id="qc-titre" style="font-weight:700;font-size:16px;margin-bottom:6px;">${echapperHtml(titre)}</div>
-      <div style="font-size:14px;color:var(--ch-texte2);margin-bottom:14px;">${echapperHtml(texte)}</div>
+      ${alerte ? `<div id="qc-alerte" style="font-size:14px;font-weight:700;color:var(--ch-rouge);margin-bottom:8px;">${echapperHtml(alerte)}</div>` : ''}<div style="font-size:14px;color:var(--ch-texte2);margin-bottom:14px;">${echapperHtml(texte)}</div>
       <button type="button" class="btn btn-primary" id="qc-oui">${echapperHtml(libOui)}</button>
       <button type="button" class="btn btn-secondary" id="qc-non" style="margin-top:8px;">${echapperHtml(libNon)}</button>
     </div>`;
@@ -8319,6 +8319,66 @@ function avecDateAVerifier(doutes, geste, suite) {
   if (!doutes.length) { geste(false); return; }
   questionCharte('Date à vérifier', doutes.concat(suite || []).join(' ') + ' Enregistrer quand même ?', 'Enregistrer avec cette date', 'Corriger la date', () => geste(true));
 }
+
+/* ---------- Confirmer une sortie ou un soin (27/12/2026) ----------
+   UN animal : aucune question, le geste se fait, bandeau « Annuler ». PLUSIEURS : une seule question qui résume. Un vrai avertissement (délai d'attente
+   viande en rouge, date à vérifier) reste une question, même pour un seul animal, et il est dit DANS la même question : jamais deux de suite. */
+function texteSortieGroupee(S, n) {
+  const qui = libAnimauxCat(n, S.categorie), t = typeMvt(S.type), a = S.acheteur ? ' à ' + S.acheteur : '', le = ' le ' + formatDateFr(S.date);
+  if (t === TYPE_MVT.VENTE) return 'Vendre ' + qui + a + le;
+  if (t === TYPE_MVT.VENTE_REPRO) return 'Vendre ' + qui + a + ' pour la reproduction' + le;
+  const quoi = t === TYPE_MVT.MORT ? 'la mort' : t === TYPE_MVT.PERTE ? 'la perte' : "l'autoconsommation";
+  return 'Enregistrer ' + quoi + ' de ' + qui + le + (t !== TYPE_MVT.AUTOCONSO && S.cause && S.cause !== t ? ' (' + S.cause + ')' : '');
+}
+// S : { categorie, type, date, acheteur, cause } ; animaux : [{ label, obj }]
+function demanderSortie(S, animaux, geste) {
+  const n = animaux.length, doutes = doutesDateSortie(animaux.map(a => a.obj), S.date), delai = alertesVenteDelai(animaux, S.type, S.date).lignes;
+  if (n === 1 && !doutes.length && !delai.length) { geste(); return; }
+  const l = delai.slice(0, 5).map(x => x.label + ' (possible dès le ' + formatDateFr(x.venteDes) + ')').join(', ') + (delai.length > 5 ? ' et ' + (delai.length - 5) + ' de plus' : '');
+  const alerte = delai.length ? 'Encore sous délai d\'attente viande : ' + l + '.' : '';
+  const phrase = n > 1 ? texteSortieGroupee(S, n) : 'Enregistrer';
+  if (doutes.length || alerte) {
+    questionCharte(doutes.length ? 'Date à vérifier' : 'Délai d\'attente viande', doutes.concat(phrase + ' quand même ?').join(' '), doutes.length ? 'Enregistrer avec cette date' : 'Enregistrer quand même',
+      doutes.length ? 'Corriger la date' : 'Revenir', geste, null, alerte);
+    return;
+  }
+  questionCharte(phrase + ' ?', 'N° : ' + animaux.slice(0, 12).map(a => a.court || a.label).join(', ') + (n > 12 ? ' … (+' + (n - 12) + ')' : ''), 'Enregistrer', 'Revenir', geste);
+}
+/* « Annuler » d'une sortie : relevé pris AVANT le geste ; rend la fonction qui pose le bandeau 6 s une fois la sortie enregistrée. Annuler remet le statut, les
+   mouvements et, pour une agnelle, sa fiche et le registre exactement comme avant (champs absents remis absents) ; une saisie arrivée entre-temps reste. */
+function preparerAnnulerSortie(categorie, objets, mere) {
+  const col = categorie === 'agneaux' ? null : categorie, statut = col ? 'statut' : 'statutFinal', agnelles = categorie === 'agnelles';
+  const reg = () => (DB.registre && DB.registre.agnelles) || {};
+  const vivant = o => col ? ficheVivante(col, o) : agneauVivant(o, mere);
+  const avant = objets.map(o => ({ o, mvts: copieProfonde(o.mouvements), statut: o[statut],
+    fiche: agnelles ? copieProfonde(o) : null, place: agnelles ? (DB.agnelles || []).indexOf(o) : -1, registre: agnelles ? copieProfonde(reg()[o.eid]) : null }));
+  const sansLots = !DB.mouvementsCollectifs;
+  return (titre, collectifId) => {
+    const ecrits = avant.map(x => { const v = agnelles ? null : vivant(x.o), ids = new Set((x.mvts || []).map(m => m && m.id)); return new Set(((v && v.mouvements) || []).map(m => m && m.id).filter(id => !ids.has(id))); });
+    const vue = currentView, idFiche = currentSheepId;
+    afficherSnackAnnuler(titre, () => {
+      avant.map((x, i) => [x, ecrits[i]]).sort((a, b) => a[0].place - b[0].place).forEach(([x, neufs]) => {
+        if (agnelles) {
+          remettreFiche('agnelles', x.fiche, x.place);
+          if (x.registre === undefined) delete reg()[x.fiche.eid]; else reg()[x.fiche.eid] = x.registre;
+          return;
+        }
+        const v = vivant(x.o);
+        if (!v) return;
+        const connus = new Set((x.mvts || []).map(m => m && m.id)), arrives = (v.mouvements || []).filter(m => m && !connus.has(m.id) && !neufs.has(m.id));
+        if (x.mvts === undefined && !arrives.length) delete v.mouvements; else v.mouvements = (x.mvts || []).concat(arrives);
+        if (x.statut === undefined) delete v[statut]; else v[statut] = x.statut;
+      });
+      if (collectifId) { DB.mouvementsCollectifs = (DB.mouvementsCollectifs || []).filter(m => m.id !== collectifId); if (sansLots && !DB.mouvementsCollectifs.length) delete DB.mouvementsCollectifs; }
+      enregistrerVerifie(() => {
+        if (typeof mvPcEtat !== 'undefined' && mvPcEtat) mvPcEtat.message = '';
+        if (typeof mvMobEtat !== 'undefined' && mvMobEtat) mvMobEtat.message = '';
+        if (currentView === vue && currentSheepId === idFiche) render(vue, vue === 'detail' ? idFiche : undefined);
+      }, 'Annulation', []);
+    });
+  };
+}
+const titreSortieFaite = (qui, type) => qui + ' · ' + libelleChoixTypeMouvement(type);
 
 /* ---------- Bip sonore de confirmation de scan ---------- */
 function playBeep(freq, dur, type) {
@@ -13640,10 +13700,11 @@ function appliquerMouvementCollectifPc(p, ensuite) {
   const cause = cfg.motifsVente.includes(p.type) || p.type === 'Autoconsommation' ? null : (p.cause || null);
   const acheteur = cfg.motifsVente.includes(p.type) ? p.acheteur : null;
   const membres = p.animaux.map(a => a.eid);
+  const annulable = preparerAnnulerSortie(p.categorie, p.animaux.map(a => a.obj));
   p.animaux.forEach(a => cfg.applySortie(a.obj, p.type, cause, acheteur, p.date, collectifId));
   DB.mouvementsCollectifs = DB.mouvementsCollectifs || [];
   DB.mouvementsCollectifs.push({ id: collectifId, categorie: p.categorie, annulable: cfg.annulable, type: p.type, cause, acheteur, date: p.date, membres, createdAt: Date.now() });
-  enregistrerVerifie(ensuite, 'Mouvement', [[collectifId, 1], [collectifId, p.animaux.length, 'collectifId']]);
+  enregistrerVerifie(() => { if (ensuite) ensuite(); annulable(titreSortieFaite(p.animaux.length === 1 ? { brebis: 'Brebis ', beliers: 'Bélier ', agnelles: 'Agnelle n°', agneaux: 'Agneau n°' }[p.categorie] + libelleNumeroMv(p.animaux[0]) : libAnimauxCat(p.animaux.length, p.categorie), p.type), collectifId); }, 'Mouvement', [[collectifId, 1], [collectifId, p.animaux.length, 'collectifId']]);
   return collectifId;
 }
 function recapMouvementPc(E, n) {
@@ -13658,18 +13719,8 @@ function libAnimauxCat(n, categorie) {
   return n + ' ' + (n > 1 ? plur : sing);
 }
 
-// Confirmation d'un mouvement collectif (page PC ET écran mobile : même texte) et message d'enregistrement
-function texteConfirmationMouvementPc(E, animaux) {
-  const sousDelai = alertesVenteDelai(animaux.map(a => ({ label: 'n°' + libelleNumeroMv(a), obj: a.obj })), E.type, E.date).lignes.length;
-  const liste = animaux.slice(0, 12).map(a => libelleNumeroMv(a)).join(', ') + (animaux.length > 12 ? ' … (+' + (animaux.length - 12) + ')' : '');
-  return 'Enregistrer ce mouvement collectif ?\n\n' + recapMouvementPc(E, animaux.length) + '\nN° : ' + liste
-    + (sousDelai ? '\n\nInformation : ' + sousDelai + ' animal(aux) encore sous délai d\'attente viande à cette date (rien n\'est bloqué).' : '')
-    + (E.categorie === 'agnelles' ? '\n\nLes agnelles sortiront du roster de renouvellement : l\'annulation automatique ne sera pas possible.' : '')
-    + '\n\nUn mouvement sera enregistré par animal ; vous pourrez annuler le lot ensuite' + (E.categorie === 'agnelles' ? ' (sauf agnelles)' : '') + '.';
-}
-// Date douteuse d'un lot : une seule question pour tout le lot, qui dit aussi ce qui va être enregistré
-function suiteDateCollectif(E, n) { return recapMouvementPc(E, n) + '.' + (E.categorie === 'agnelles' ? ' ' + AGNELLE_SORTIE_SANS_ANNULER : ''); }
-const AGNELLE_SORTIE_SANS_ANNULER = 'La sortie d\'une agnelle ne s\'annule pas ensuite.';
+// Mouvement collectif (page PC ET écran mobile) : une seule question pour le lot (demanderSortie), puis « Annuler »
+const animauxDemandeMv = l => l.map(a => ({ label: 'n°' + libelleNumeroMv(a), court: libelleNumeroMv(a), obj: a.obj }));
 function messageEnregistreMouvementPc(rec) { return '<b>Enregistré</b> : ' + rec + ' (un mouvement par animal).'; }
 
 function renderMouvementsPc() {
@@ -13754,15 +13805,13 @@ function renderMouvementsPc() {
     const animaux = selectionnes();
     E.erreurs = erreursMouvementPc(E, animaux); E.message = '';
     if (E.erreurs.length) { renderMouvementsPc(); const z = document.getElementById('mv-erreurs'); if (z) z.scrollIntoView({ block: 'nearest' }); return; }
-    const msg = texteConfirmationMouvementPc(E, animaux);
-    avecDateAVerifier(doutesDateSortie(animaux.map(a => a.obj), E.date), demande => {
-    if (!demande && !confirm(msg)) return;
+    demanderSortie(E, animauxDemandeMv(animaux), () => {
     appliquerMouvementCollectifPc({ categorie: E.categorie, type: E.type, cause: E.cause, acheteur: E.acheteur, date: E.date, animaux }, () => {
       const nb = animaux.length, cat = E.categorie, rec = recapMouvementPc(E, nb);
       mvPcEtat = mvPcEtatInitial(); mvPcEtat.categorie = cat; mvPcEtat.message = messageEnregistreMouvementPc(rec);
       renderMouvementsPc();
     });
-    }, suiteDateCollectif(E, animaux.length));
+    });
   };
   dessiner();
   if (typeof mouvementsPassesPcHtml === 'function') mouvementsPassesPcHtml($('mv-passes'));
@@ -15160,12 +15209,14 @@ function showLambSortieModal(lamb, type, onDone) {
     const refus = refusDateSortie(isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT, date, miseBas && miseBas.date);
     if (refus) { err.textContent = refus; err.classList.remove('hidden'); return; }
     if (isVendu && !acheteur) { err.textContent = "Sélectionnez ou ajoutez un acheteur."; err.classList.remove('hidden'); return; }
-    if (!confirm((isVendu ? 'Confirmer la vente' : 'Confirmer la mort') + ' de l\'agneau ' + numeroAgneauTexte(lamb) + ' ?')) return;
-    const lv = agneauVivant(lamb, mereALOuverture);   // agneau relu dans la fiche de sa mère au moment du geste
-    if (!lv) { overlay.remove(); agneauIntrouvable(isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT); return; }
-    const mvt = placerElementFiche(lv, 'mouvements', { type: isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT, cause: isVendu ? null : (String(causeMort || '').trim() || TYPE_MVT.MORT), acheteur: isVendu ? acheteur : null, date }, null);   // sans cause : « Mort » (affiché « Non renseignée »)
-    lv.statutFinal = type;
-    enregistrerVerifie(() => { overlay.remove(); onDone(); }, isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT, [[mvt.id, 1]]);
+    const type1 = isVendu ? TYPE_MVT.VENTE : TYPE_MVT.MORT, S = { type: type1, cause: isVendu ? null : (String(causeMort || '').trim() || TYPE_MVT.MORT), acheteur: isVendu ? acheteur : null, date };   // sans cause : « Mort » (affiché « Non renseignée »)
+    demanderSortie(S, [{ label: 'Agneau ' + numeroAgneauTexte(lamb), obj: lamb }], () => {
+      const lv = agneauVivant(lamb, mereALOuverture);   // agneau relu dans la fiche de sa mère au moment du geste
+      if (!lv) { overlay.remove(); agneauIntrouvable(type1); return; }
+      const annulable = preparerAnnulerSortie('agneaux', [lv], mereALOuverture), mvt = placerElementFiche(lv, 'mouvements', S, null);
+      lv.statutFinal = type;
+      enregistrerVerifie(() => { overlay.remove(); onDone(); annulable(titreSortieFaite('Agneau ' + numeroAgneauTexte(lv), type1)); }, type1, [[mvt.id, 1]]);
+    });
   };
 }
 
@@ -21484,31 +21535,16 @@ function renderAddMouvement(sheepId) {
     // campagne"), l'erreur passait alors totalement inaperçue.
     dateEntreeRef: premierMouvementDate(editing ? sheep.mouvements.filter((m, i) => i !== editContext.idx) : sheep.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvement, dateEntreeSheep) => "La date de sortie (" + formatDateFr(dateMouvement) + ") ne peut pas être antérieure à la date d'entrée de la brebis (" + formatDateFr(dateEntreeSheep) + ").",
-    onSave: (mouvement, dejaDemande) => {
+    onSave: mouvement => {
       const refaire = () => { if (currentView === 'detail' && currentSheepId === sheep.id) render('detail', sheep.id); };
       if (editing && modifierSortieSeuleMv({ cat: 'brebis', eid: sheep.eid, animal: 'Brebis ' + numeroAnimal(sheep.eid), ancien: existing, mouvement, oublier: () => { editContext = null; }, retour: () => render('detail', sheep.id), redessiner: refaire })) return;
       garderChampsMouvement(mouvement, existing);
       const fv = ficheVivante('brebis', sheep);   // fiche relue dans la base au moment du geste
-      fv.mouvements = fv.mouvements || [];
-      const statutAvant = fv.statut || 'active';
-      const avant = fv.mouvements.slice();
-      const ancienMouvement = editing ? existing : null;
-      if (!placerElementFiche(fv, 'mouvements', mouvement, ancienMouvement, editing ? editContext.idx : undefined)) { elementIntrouvableFiche('Mouvement'); return; }
+      const annulable = preparerAnnulerSortie('brebis', [fv]);
+      if (!placerElementFiche(fv, 'mouvements', mouvement, editing ? existing : null, editing ? editContext.idx : undefined)) { elementIntrouvableFiche('Mouvement'); return; }
       recalculerStatutBrebis(fv);
-      // Confirm() ciblé : uniquement si MODIFIER un mouvement existant change
-      // réellement le statut qui en découle (ex: date corrigée qui fait
-      // qu'une autre sortie devient la plus récente, type changé) -- jamais à
-      // l'ajout d'un nouveau mouvement, ni sur une simple correction de cause
-      // ou d'acheteur qui ne change rien au statut.
-      if (editing && fv.statut !== statutAvant) {
-        if (!dejaDemande && !confirm('Modifier ce mouvement va faire passer le statut de la brebis ' + numeroAnimal(fv.eid) + ' de "' + libelleStatutBrebis({ statut: statutAvant }) + '" à "' + libelleStatutBrebis(fv) + '". Confirmer ?')) {
-          fv.mouvements = avant;
-          fv.statut = statutAvant;
-          return;
-        }
-      }
       editContext = null;
-      enregistrerVerifie(() => render('detail', fv.id), 'Mouvement', [[mouvement.id, 1]]);
+      enregistrerVerifie(() => { render('detail', fv.id); annulable(titreSortieFaite('Brebis ' + numeroAnimal(fv.eid), mouvement.type)); }, 'Mouvement', [[mouvement.id, 1]]);
     }
   });
 }
@@ -21610,18 +21646,14 @@ function showVendreAgnelleModal(ag, onDone) {
     if (refus) { err.textContent = refus; err.classList.remove('hidden'); return; }
     const dateEntreeAg = premierMouvementDate(ag.mouvements, ['Entrée']);
     if (dateEntreeAg && date < dateEntreeAg) { err.textContent = "La date de vente (" + formatDateFr(date) + ") ne peut pas être antérieure à la date d'entrée de l'agnelle (" + formatDateFr(dateEntreeAg) + ")."; err.classList.remove('hidden'); return; }
-    if (!confirm('Confirmer la vente de la n°' + numeroVisuel(ag.eid) + ' à ' + acheteur + ' ? Cette action est irréversible.')) return;
+    demanderSortie({ type: TYPE_MVT.VENTE, acheteur, date }, [{ label: 'Agnelle n°' + numeroVisuel(ag.eid), obj: ag }], () => {
     const fv = ficheVivante('agnelles', ag);   // fiche relue dans la base au moment du geste
     if (!(DB.agnelles || []).includes(fv)) { elementIntrouvableFiche('Vente'); return; }
-    fv.mouvements = fv.mouvements || [];
-    fv.mouvements.push({ type: 'Vente', cause: null, acheteur, date });
-    fv.statut = 'vendue';
-    const lamb = findLambByEid(fv.eid);
-    if (lamb) lamb.statutFinal = 'vendu';
-    archiverDansRegistre('agnelles', fv.eid, { sanitaire: fv.sanitaire, mouvements: fv.mouvements, dateSevrage: fv.dateSevrage });
-    DB.agnelles = DB.agnelles.filter(a => a.id !== fv.id);
-    enregistrerVerifie(() => { overlay.remove(); onDone(); }, 'Vente', b => !(b.agnelles || []).some(a => a && a.id === fv.id)
+    const annulable = preparerAnnulerSortie('agnelles', [fv]);
+    CATEGORIE_ANIMAL_CONFIG.agnelles.applySortie(fv, TYPE_MVT.VENTE, null, acheteur, date, null);   // comme un mouvement : rien n'est écrit sur l'agneau chez sa mère (20/12)
+    enregistrerVerifie(() => { overlay.remove(); onDone(); annulable(titreSortieFaite('Agnelle n°' + numeroVisuel(fv.eid), TYPE_MVT.VENTE)); }, 'Vente', b => !(b.agnelles || []).some(a => a && a.id === fv.id)
       && !!(b.registre && b.registre.agnelles && b.registre.agnelles[fv.eid] && (b.registre.agnelles[fv.eid].mouvements || []).some(m => m && m.type === 'Vente' && m.date === date)));
+    });
   };
 }
 
@@ -23112,7 +23144,7 @@ function renderAddMouvementAgnelle() {
 
   wireMouvementForm({
     cleCauses: 'causesMortaliteAgneaux',
-    animal: { label: 'Agnelle n°' + numeroVisuel(ag.eid), obj: ag }, naissance: dateNaissanceConnue(ag.eid), suiteDate: editing ? null : AGNELLE_SORTIE_SANS_ANNULER,
+    animal: { label: 'Agnelle n°' + numeroVisuel(ag.eid), obj: ag }, naissance: dateNaissanceConnue(ag.eid),
     typeSortie: cfg.typeSortie,
     motifsVente: cfg.motifsVente,
     existing,
@@ -23121,15 +23153,15 @@ function renderAddMouvementAgnelle() {
     // deux types pour couvrir les deux origines.
     dateEntreeRef: premierMouvementDate(editing ? ag.mouvements.filter((m, i) => i !== editAgnelleContext.idx) : ag.mouvements, ['Naissance', 'Entrée']),
     erreurDateAnterieure: (dateMouvement, dateEntree) => "La date de sortie (" + formatDateFr(dateMouvement) + ") ne peut pas être antérieure à la date d'entrée de l'agnelle (" + formatDateFr(dateEntree) + ").",
-    onSave: (mouvement, dejaDemande) => {
+    onSave: mouvement => {
       const fv = ficheVivante('agnelles', ag);   // fiche relue dans la base au moment du geste
       if (!editing) {
-        if (!dejaDemande && !confirm('Confirmer ce mouvement pour la n°' + numeroVisuel(fv.eid) + ' ? Elle sortira du roster de renouvellement. Cette action est irréversible.')) return;
         if (!(DB.agnelles || []).includes(fv)) { elementIntrouvableFiche('Mouvement'); return; }
+        const annulable = preparerAnnulerSortie('agnelles', [fv]);
         cfg.applySortie(fv, mouvement.type, mouvement.cause, mouvement.acheteur, mouvement.date, null);
         editAgnelleContext = null;
         // vérifié dans la base relue : l'agnelle a quitté le roster et sa sortie est au registre
-        enregistrerVerifie(() => render(agnelleDetailOrigin), 'Mouvement', b => !(b.agnelles || []).some(a => a && a.id === fv.id)
+        enregistrerVerifie(() => { render(agnelleDetailOrigin); annulable(titreSortieFaite('Agnelle n°' + numeroVisuel(fv.eid), mouvement.type)); }, 'Mouvement', b => !(b.agnelles || []).some(a => a && a.id === fv.id)
           && !!(b.registre && b.registre.agnelles && b.registre.agnelles[fv.eid] && (b.registre.agnelles[fv.eid].mouvements || []).some(m => m && m.type === mouvement.type && m.date === mouvement.date)));
         return;
       }
@@ -23473,20 +23505,17 @@ function renderAddMouvementAgneau() {
     existing,
     dateEntreeRef: premierMouvementDate(editing ? lamb.mouvements.filter((m, i) => i !== editAgneauContext.idx) : lamb.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvement, dateEntree) => "La date de sortie (" + formatDateFr(dateMouvement) + ") ne peut pas être antérieure à la date d'entrée de l'agneau (" + formatDateFr(dateEntree) + ").",
-    onSave: (mouvement, dejaDemande) => {
+    onSave: mouvement => {
       const refaire = () => { if (currentView === 'agneau-detail' && currentAgneauEid === lamb.eid) render('agneau-detail'); };
       if (editing && modifierSortieSeuleMv({ cat: 'agneaux', eid: lamb.eid, animal: 'Agneau n°' + numeroVisuel(lamb.eid), ancien: existing, mouvement, oublier: () => { editAgneauContext = null; }, retour: () => render('agneau-detail'), redessiner: refaire })) return;
       garderChampsMouvement(mouvement, existing);
-      // Confirm() ciblé : même principe que showLambSortieModal (garde le
-      // même "filet" avant un ajout, jamais sur une simple édition -- voir
-      // renderAddMouvement/Belier/Agnelle pour la logique équivalente).
-      if (!editing && !dejaDemande && !confirm((typeMvt(mouvement.type) === TYPE_MVT.VENTE ? 'Confirmer la vente' : 'Confirmer la mort') + ' de l\'agneau n°' + numeroVisuel(lamb.eid) + ' ?')) return;
       const lv = agneauVivant(lamb, ctx.mother);   // agneau relu dans la fiche de sa mère au moment du geste
       if (!lv) { agneauIntrouvable('Mouvement'); return; }
+      const annulable = preparerAnnulerSortie('agneaux', [lv], ctx.mother);
       if (!placerElementFiche(lv, 'mouvements', mouvement, existing, editing ? editAgneauContext.idx : undefined)) { elementIntrouvableFiche('Mouvement'); return; }
       recalculerStatutFinalAgneau(lv);
       editAgneauContext = null;
-      enregistrerVerifie(() => render('agneau-detail'), 'Mouvement', [[mouvement.id, 1]]);
+      enregistrerVerifie(() => { render('agneau-detail'); annulable(titreSortieFaite('Agneau n°' + numeroVisuel(lv.eid), mouvement.type)); }, 'Mouvement', [[mouvement.id, 1]]);
     }
   });
 }
@@ -23867,27 +23896,16 @@ function renderAddMouvementBelier() {
     // Cohérence chronologique : voir renderAddMouvement (brebis).
     dateEntreeRef: premierMouvementDate(editing ? belier.mouvements.filter((m, i) => i !== editBelierContext.idx) : belier.mouvements, ['Entrée']),
     erreurDateAnterieure: (dateMouvementBelier, dateEntreeBelier) => "La date de sortie (" + formatDateFr(dateMouvementBelier) + ") ne peut pas être antérieure à la date d'entrée du bélier (" + formatDateFr(dateEntreeBelier) + ").",
-    onSave: (mouvement, dejaDemande) => {
+    onSave: mouvement => {
       const refaire = () => { if (currentView === 'belier-detail' && currentBelierId === belier.id) render('belier-detail'); };
       if (editing && modifierSortieSeuleMv({ cat: 'beliers', eid: belier.eid, animal: 'Bélier ' + numeroAnimal(belier.eid), ancien: existing, mouvement, oublier: () => { editBelierContext = null; }, retour: () => render('belier-detail'), redessiner: refaire })) return;
       garderChampsMouvement(mouvement, existing);
       const fv = ficheVivante('beliers', belier);   // fiche relue dans la base au moment du geste
-      fv.mouvements = fv.mouvements || [];
-      const statutAvant = fv.statut || 'actif';
-      const avant = fv.mouvements.slice();
+      const annulable = preparerAnnulerSortie('beliers', [fv]);
       if (!placerElementFiche(fv, 'mouvements', mouvement, editing ? existing : null, editing ? editBelierContext.idx : undefined)) { elementIntrouvableFiche('Mouvement'); return; }
       recalculerStatutBelier(fv);
-      // Confirm() ciblé : voir renderAddMouvement (brebis) pour la logique
-      // identique -- uniquement si modifier ce mouvement change le statut.
-      if (editing && fv.statut !== statutAvant) {
-        if (!dejaDemande && !confirm('Modifier ce mouvement va faire passer le statut du bélier ' + numeroAnimal(fv.eid) + ' de "' + libelleStatutBrebis({ statut: statutAvant }) + '" à "' + libelleStatutBrebis(fv) + '". Confirmer ?')) {
-          fv.mouvements = avant;
-          fv.statut = statutAvant;
-          return;
-        }
-      }
       editBelierContext = null;
-      enregistrerVerifie(() => render('belier-detail'), 'Mouvement', [[mouvement.id, 1]]);
+      enregistrerVerifie(() => { render('belier-detail'); annulable(titreSortieFaite('Bélier ' + numeroAnimal(fv.eid), mouvement.type)); }, 'Mouvement', [[mouvement.id, 1]]);
     }
   });
 }
@@ -26996,9 +27014,8 @@ function wireMouvementForm(opts) {
       return;
     }
     err.classList.add('hidden');
-    avecDateAVerifier(!sortieCorrigee && estTypeSortie(type) ? doutesDateSortie([opts.animal && opts.animal.obj], dateMouvement) : [],
-      demande => onSave({ type, cause: estAutreSortie(type) && existing && existing.type === type ? existing.cause || null : sansCause(type) ? null : cause, acheteur, date: dateMouvement }, demande),
-      opts.suiteDate);
+    const mouvement = { type, cause: estAutreSortie(type) && existing && existing.type === type ? existing.cause || null : sansCause(type) ? null : cause, acheteur, date: dateMouvement };
+    if (sortieCorrigee || !estTypeSortie(type)) onSave(mouvement); else demanderSortie(mouvement, [opts.animal], () => onSave(mouvement));
   };
 }
 
@@ -27109,15 +27126,14 @@ function renderNouveauMouvementMobile() {
     E.erreurs = erreursMouvementPc(E, animaux);
     $('mn-erreurs').innerHTML = E.erreurs.length ? `<div class="brd-alert err"><b>À corriger avant de valider :</b><ul>${E.erreurs.map(m => `<li>${m}</li>`).join('')}</ul></div>` : '';
     if (E.erreurs.length) { $('mn-erreurs').scrollIntoView({ block: 'nearest' }); return; }
-    avecDateAVerifier(doutesDateSortie(animaux.map(a => a.obj), E.date), demande => {
-    if (!demande && !confirm(texteConfirmationMouvementPc(E, animaux))) return;
+    demanderSortie(E, animauxDemandeMv(animaux), () => {
     appliquerMouvementCollectifPc({ categorie: E.categorie, type: E.type, cause: E.cause, acheteur: E.acheteur, date: E.date, animaux }, () => {
       mvMobEtat.cat = E.categorie; mvMobEtat.type = ''; mvMobEtat.q = ''; mvMobEtat.nb = 20;
       mvMobEtat.message = messageEnregistreMouvementPc(recapMouvementPc(E, animaux.length));
       mvMobNouveau = null;
       render('inventaire');
     });
-    }, suiteDateCollectif(E, animaux.length));
+    });
   };
   dessiner();
 }
@@ -27525,6 +27541,23 @@ function annulerLotSoinsCarnet(lot) {
   if (lot.collectifId) DB.traitementsCollectifs = (DB.traitementsCollectifs || []).filter(t => t.id !== lot.collectifId);
 }
 
+// Nouveau soin : un animal = enregistré tout de suite ; plusieurs, ou date douteuse = UNE question (date et résumé ensemble)
+function demanderSoinCarnet(E, n, geste) {
+  const doutes = doutesDateSoin(E.dateDebut), phrase = n === 1 ? 'Enregistrer' : 'Enregistrer « ' + (E.produit || 'Soin de plaie') + ' » pour ' + libAnimaux(n) + ' le ' + formatDateFr(E.dateDebut);
+  if (doutes.length) questionCharte('Date à vérifier', doutes.concat(phrase + ' quand même ?').join(' '), 'Enregistrer avec cette date', 'Corriger la date', geste, () => { E.ecran = 1; render('sanitaire'); });
+  else if (n === 1) geste();
+  else questionCharte(phrase + ' ?', 'Un soin par animal.', 'Enregistrer', 'Revenir', geste);
+}
+// Bandeau « Annuler » juste après un soin : tout redevient exactement comme avant (référence interne d'un agneau sans n°, intervenant ajouté… compris)
+function annulerSoinEnregistre(lot, avant) {
+  const cibles = avant.animaux.map(x => [x, animalActuelParEid(x.a.eid)]);
+  annulerLotSoinsCarnet(lot);
+  cibles.forEach(([x, a]) => { if (!a || (a.sanitaire || []).length) return; if (x.sansSoins) delete a.sanitaire; if (x.sansRef) delete a.ref; });
+  if (avant.sansListe && DB.traitementsCollectifs && !DB.traitementsCollectifs.length) delete DB.traitementsCollectifs;
+  if (avant.intervenant) DB.intervenants = DB.intervenants.filter(x => x !== avant.intervenant);
+  enregistrerVerifie(() => { if (carnetDernierLot === lot) carnetDernierLot = null; if (currentView === 'sanitaire') render('sanitaire'); }, 'Annulation', [[lot.soinId, 0]]);
+}
+
 /* Tableaux de la page : « En délai d'attente aujourd'hui » = un soin PAR LIGNE dont la reprise du lait ou la vente possible est
    strictement future (même règle que la pastille de l'écran 2 et que delaiEnCoursAnimal) ; « Derniers soins » = les plus récents,
    un lot collectif étant regroupé sur une seule ligne. Les anciens soins (sans durée ni délais) s'affichent avec « — ». Fonctions pures. */
@@ -27883,7 +27916,7 @@ function ecranCarnetSoin() {
     E.erreurs = erreursSoinCarnet(E);
     if (E.erreurs.length) { ecranCarnetSoin(); const z = document.getElementById('cs-erreurs'); if (z) z.scrollIntoView({ block: 'nearest' }); return; }
     const soinAvant = !E.editing ? null : E.editing.collectif ? E.editing.collectif.modele : ((animalActuelParEid(E.editing.eid) || {}).sanitaire || [])[E.editing.idx];
-    avecDateAVerifier(soinAvant && soinAvant.date === E.dateDebut ? [] : doutesDateSoin(E.dateDebut), () => {
+    avecDateAVerifier(soinAvant && soinAvant.date !== E.dateDebut ? doutesDateSoin(E.dateDebut) : [], () => {   // nouveau soin : date douteuse dite à l'enregistrement, une seule question en tout
     if (E.editing) {
       const construit = construireSoinCarnet(E);
       if (E.editing.collectif) {
@@ -28242,7 +28275,8 @@ function ecranCarnetAnimaux() {
     // animaux relus dans la base au moment du geste (jamais les objets gardés à l'écran : un agneau est un élément de la fiche de sa mère)
     const animaux = animauxEligiblesCarnet().filter(a => E.selection.has(a.eid));
     if (animaux.length === 0) { montrer('err', 'Sélectionnez au moins un animal.'); return; }
-    if (!confirm('Enregistrer « ' + (E.produit || 'Soin de plaie') + ' » pour ' + libAnimaux(animaux.length) + ' ? Un soin sera enregistré par animal ; vous pourrez annuler tout le lot juste après.')) return;
+    demanderSoinCarnet(E, animaux.length, () => {
+    const animaux = animauxEligiblesCarnet().filter(a => E.selection.has(a.eid));   // relus après la réponse : une synchro a pu passer entre-temps
     const modele = construireSoinCarnet(E);
     // Identifiant STABLE posé sur chaque copie du soin (y compris à 1 seul animal) : la synchro cloud peut, dès
     // l'enregistrement, remplacer les objets DB.brebis/etc. par de nouvelles instances reçues de Firestore (écho de
@@ -28251,6 +28285,7 @@ function ecranCarnetAnimaux() {
     // et cet id : à l'annulation, on relit les animaux actuels par EID plutôt que de muter une référence ancienne.
     const soinId = 'S-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
     // agneau sans n° : référence interne posée à son premier soin (jamais un n°, le champ eid reste vide) ; c'est elle qui sert au lot et à l'annulation
+    const avantSoin = { sansListe: !DB.traitementsCollectifs, intervenant: null, animaux: animaux.map(a => ({ a, sansSoins: a.obj.sanitaire === undefined, sansRef: !!a.sansNumero && !a.obj.ref })) };
     animaux.forEach(a => { if (a.sansNumero) { if (!a.obj.ref) a.obj.ref = 'AG-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7); a.eid = a.obj.ref; } });
     const collectifId = animaux.length >= 2 ? 'TC-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7) : null;
     animaux.forEach(a => {
@@ -28265,14 +28300,17 @@ function ecranCarnetAnimaux() {
       DB.traitementsCollectifs = DB.traitementsCollectifs || [];
       DB.traitementsCollectifs.push({ id: collectifId, categorie: cles.length === 1 ? cles[0] : 'multi', type: modele.type, sousType: modele.sousType, produit: modele.produit, date: modele.date, quantiteCc: modele.quantiteCc, intervenant: modele.intervenant, commentaire: '', membres: animaux.map(a => a.eid), numeroOrdonnance: modele.numeroOrdonnance || null, createdAt: Date.now(), source: 'carnet-pc' });
     }
-    if (modele.intervenant && modele.intervenant !== 'Éleveur') { DB.intervenants = DB.intervenants || []; if (!DB.intervenants.includes(modele.intervenant)) DB.intervenants.push(modele.intervenant); }
+    if (modele.intervenant && modele.intervenant !== 'Éleveur') { DB.intervenants = DB.intervenants || []; if (!DB.intervenants.includes(modele.intervenant)) { DB.intervenants.push(modele.intervenant); avantSoin.intervenant = modele.intervenant; } }
     enregistrerVerifie(() => {
       // nombre d'animaux soignés lu dans la base enregistrée (jamais un compteur à part)
       const n = compterIdDansTexte(JSON.stringify(DB), soinId);
       carnetDernierLot = { eids: animaux.map(a => a.eid), soinId, collectifId, produit: modele.produit, n };
       carnetSanitaireEtat = carnetEtatInitial();
       render('sanitaire');
+      const lot = carnetDernierLot;
+      afficherSnackAnnuler((modele.produit || modele.type) + ' · ' + (n === 1 ? (animaux[0].sansNumero ? animaux[0].court : 'n°' + animaux[0].numero) : libAnimaux(n)), () => annulerSoinEnregistre(lot, avantSoin));
     }, 'Soin', [[soinId, animaux.length]].concat(collectifId ? [[collectifId, 1]] : []));
+    });
   };
   dessiner();
 }

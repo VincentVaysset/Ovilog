@@ -1,6 +1,7 @@
 /* Soin sur un agneau pas encore bouclé (Carnet sanitaire) : l'agneau est proposé par sa mère (« Mâle de n°69002 (sans n°) »), le soin va sur SA fiche et le suit au
    bouclage ; référence interne posée au premier soin seulement (jamais un n°, eid vide) ; sous délai d'attente et registre sanitaire par la mère jusqu'au bouclage ;
    annulation du lot ; soin collectif (agneau sans n° + agneau bouclé) et sa suppression. saveData REMPLACÉ ; jeu synthétique (indicatif 000456), aucune donnée réelle. */
+import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -42,7 +43,7 @@ check(await p.evaluate(() => /Mâle de n°69002 \(sans n°\)/.test(document.getE
 await p.fill('#cs-q', '69002');
 check(await p.evaluate(() => document.querySelectorAll('#cs-cards .sheep-item[data-eid^="sansn:"]').length === 2 && document.querySelectorAll('#cs-cards .sheep-item').length === 3), 'recherche par le n° de la mère : la mère et ses deux agneaux sans n°');
 await p.click('#cs-cards .sheep-item[data-eid="sansn:b1:0:0"]');
-await p.click('#cs-enregistrer'); await p.waitForSelector('#cs-dernier-lot');
+await p.click('#cs-enregistrer'); await repondreQuestion(p); await p.waitForSelector('#cs-dernier-lot');
 let m = await lamb(0);
 check(m.sanitaire.length === 1 && m.sanitaire[0].produit === 'Produit A' && /^AG-/.test(m.ref) && !m.eid, 'soin sur la fiche de l\'agneau, référence interne posée, aucun n° : ' + JSON.stringify(m));
 eq(await p.evaluate(() => carnetDernierLot.eids), [m.ref], 'lot du dernier soin : la référence interne');
@@ -56,7 +57,7 @@ eq((await lamb(0)).sanitaire, [], 'annulation : soin retiré');
 await saisirSoin();
 check(await p.evaluate(() => !!document.querySelector('#cs-cards .sheep-item[data-eid^="AG-"]')), 'agneau déjà soigné : retrouvé par sa référence interne');
 await p.click('#cs-cards .sheep-item[data-eid^="AG-"]');
-await p.click('#cs-enregistrer'); await p.waitForSelector('#cs-dernier-lot');
+await p.click('#cs-enregistrer'); await repondreQuestion(p); await p.waitForSelector('#cs-dernier-lot');
 eq(await p.evaluate(() => sousDelaiParAnimal('agneaux').map(r => [r.libelle, r.eid, r.soins.map(s => s.type)])), [['Mâle de n°69002 (sans n°)', '', ['viande']]], 'sous délai, onglet Agneaux : par la mère, délai viande');
 await p.evaluate(() => { sousDelaiOnglet = 'agneaux'; render('sous-delai'); });
 check(await p.evaluate(() => /Mâle de n°69002 \(sans n°\)/.test(document.getElementById('app').textContent)), 'écran Sous délai : « Mâle de n°69002 (sans n°) »');
@@ -75,7 +76,7 @@ eq(await p.evaluate(() => sousDelaiParAnimal('agneaux').map(r => [r.libelle || n
 await saisirSoin();
 await p.click('#cs-cards .sheep-item[data-eid="sansn:b1:0:1"]');
 await p.click('#cs-cards .sheep-item[data-eid="250000045671012"]');
-await p.click('#cs-enregistrer'); await p.waitForSelector('#cs-dernier-lot');
+await p.click('#cs-enregistrer'); await repondreQuestion(p); await p.waitForSelector('#cs-dernier-lot');
 const f = await lamb(1);
 check(f.sanitaire.length === 1 && f.sanitaire[0].collectifId && /^AG-/.test(f.ref), 'collectif : soin sur la femelle sans n°');
 eq(await p.evaluate(() => DB.traitementsCollectifs[0].membres.length), 2, 'collectif : deux membres');

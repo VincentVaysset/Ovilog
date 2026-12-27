@@ -31,7 +31,7 @@ for (const pc of [true, false]) {
   const brebis = i => p.evaluate(i => [DB.brebis[i].statut, DB.brebis[i].mouvements.length], i);
   // question posée : rien d'écrit avant la réponse ; « Corriger » n'écrit rien ; « Enregistrer avec cette date » écrit
   const question = async (r, motif, lire, avant, apres, bouton, m) => {
-    check(motif.test(r.question) && /Enregistrer quand même \?/.test(r.question), nom + ' · ' + m + ' : question : ' + JSON.stringify(r)); eq(await lire(), avant, nom + ' · ' + m + ' : rien avant la réponse');
+    check(motif.test(r.question) && /(Enregistrer|le \d\d\/\d\d\/\d{4}.*) quand même \?/.test(r.question), nom + ' · ' + m + ' : question : ' + JSON.stringify(r)); eq(await lire(), avant, nom + ' · ' + m + ' : rien avant la réponse');
     const b0 = boites; await clic('#qc-non'); eq(await lire(), avant, nom + ' · ' + m + ' : « Corriger la date » n\'écrit rien');
     r = await clic(bouton); check(!!r.question, nom + ' · ' + m + ' : question reposée'); await clic('#qc-oui'); await p.waitForTimeout(120); eq([boites - b0, (await etat()).question], [0, ''], nom + ' · ' + m + ' : une seule question'); eq(await lire(), apres, nom + ' · ' + m + ' : « Enregistrer avec cette date » enregistre');
   };
@@ -60,7 +60,7 @@ for (const pc of [true, false]) {
   { const r = await clic('#vendre-confirm'); check(/futur/.test(r.erreur), nom + ' · agnelle vendue dans le futur : refusée : ' + JSON.stringify(r)); eq(await p.evaluate(() => DB.agnelles.length), 1, nom + ' · agnelle toujours là'); }
   const nbAgnelles = () => p.evaluate(() => DB.agnelles.length);
   await base(); await p.evaluate(() => { currentAgnelleId = 'g1'; editAgnelleContext = null; render('add-mouvement-agnelle'); }); await p.evaluate(() => document.querySelector('.type-opt[data-val="Perte"]').click()); await dateJour('#f-date', 'agnelle'); await dater('#f-date', '2027-01-02');
-  await question(await clic('#btn-save-mouvement'), /postérieure à aujourd'hui.*ne s'annule pas ensuite/, nbAgnelles, 1, 0, '#btn-save-mouvement', 'agnelle, perte future');
+  await question(await clic('#btn-save-mouvement'), /postérieure à aujourd'hui/, nbAgnelles, 1, 0, '#btn-save-mouvement', 'agnelle, perte future');
   // ---- 4. Mouvement collectif
   const pre = pc ? 'mv' : 'mn';
   const collectif = async (type, date, ids) => { await base(); await p.evaluate(([pc, type, date, ids]) => {
@@ -93,7 +93,13 @@ for (const pc of [true, false]) {
   const soin = async d => { await base(); await p.evaluate(d => { DB.vaccins = ['Vaccin X']; DB.produitsInfo = Object.assign(DB.produitsInfo || {}, { 'Vaccin X': { delaiLait: 0, delaiViande: 0 } }); carnetSanitaireEtat = Object.assign(carnetEtatInitial(), { type: 'Vaccin', produit: 'Vaccin X', dose: '2', voie: VOIES_ADMINISTRATION_TEST(), dureeJours: '1', delaiLait: '0', delaiViande: '0', faitPar: 'Éleveur', dateDebut: d }); render('sanitaire'); }, d); };
   await p.evaluate(() => { window.VOIES_ADMINISTRATION_TEST = () => 'Sous-cutanée'; });
   const ecran = () => p.evaluate(() => carnetSanitaireEtat.ecran);
-  for (const [d, motif] of [['2031-01-01', /postérieure à aujourd'hui.*délai d'attente/], ['2015-03-02', /il y a plus d'un an/]]) { await soin(d); await question(await clic('#cs-suivant'), motif, ecran, 1, 2, '#cs-suivant', 'soin du ' + d); }
+  const nbSoins = () => p.evaluate(() => DB.brebis[1].sanitaire.length);
+  for (const [d, motif] of [['2031-01-01', /postérieure à aujourd'hui.*délai d'attente/], ['2015-03-02', /il y a plus d'un an/]]) {   // une seule question en tout : à l'enregistrement
+    const pret = async () => { await soin(d); const r = await clic('#cs-suivant'); check(!r.question, nom + ' · soin du ' + d + ' : pas de question à la 1re étape'); eq(await ecran(), 2, nom + ' · soin : étape suivante'); await p.evaluate(() => { carnetSanitaireEtat.selection.add(DB.brebis[1].eid); ecranCarnetAnimaux(); }); return clic('#cs-enregistrer'); };
+    let r = await pret(); const b0 = boites; check(motif.test(r.question) && /Enregistrer quand même \?/.test(r.question), nom + ' · soin du ' + d + ' : question : ' + r.question); eq(await nbSoins(), 0, nom + ' · soin : rien avant la réponse');
+    await clic('#qc-non'); eq([await nbSoins(), await ecran()], [0, 1], nom + ' · « Corriger la date » : rien d\'écrit, retour à la date');
+    r = await pret(); await clic('#qc-oui'); await p.waitForTimeout(120); eq([await nbSoins(), (await etat()).question, boites - b0], [1, '', 0], nom + ' · soin du ' + d + ' : enregistré, une seule question');
+  }
   await base(); await p.evaluate(() => { carnetSanitaireEtat = null; render('sanitaire'); }); eq(await p.evaluate(() => carnetSanitaireEtat.dateDebut), '2026-12-27', nom + ' · soin : date du jour déjà remplie');
   await soin('2026-01-15'); { const r = await clic('#cs-suivant'); check(!r.question, nom + ' · soin de janvier : aucune question'); eq(await ecran(), 2, nom + ' · soin de janvier : étape suivante'); }
   // ---- 7. Relevé du tank

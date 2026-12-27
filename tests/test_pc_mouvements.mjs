@@ -3,6 +3,7 @@
    jamais bloquantes, confirmation récapitulative, écriture identique à l'écran mobile, aucun bip en série sur PC), puis mouvements passés (tableau
    unique, filtres, Annuler / Annuler le lot / Modifier, export Excel). saveData est REMPLACÉ par un compteur ; jeu synthétique ; les exports réels,
    s'ils sont présents (OVILOG_EXPORT_*), sont chargés en LECTURE SEULE (section finale). */
+import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP, EXPORT_CORRIGE, EXPORT_ORIGINAL, exportPresent, lireExport } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -134,12 +135,12 @@ await ouvrir();
 await page.click('.mv-type[data-val="Vente"]'); await page.selectOption('#mv-acheteur', 'Acheteur A');
 await page.click('tr.clic[data-id="F"]'); await page.click('tr.clic[data-id="B"]'); await page.click('tr.clic[data-id="D"]');   // 00005, 00059, 00152
 check(await $t('#mv-resume') === 'Vente · 3 brebis · Acheteur A · 03\/10\/2026' && await $t('#mv-valider') === 'Valider 3 mouvements', 'barre de validation : ' + await $t('#mv-resume'));
-reponse = false; confirms.length = 0;
+confirms.length = 0;
 await page.click('#mv-valider');
-check(confirms.length === 1 && /Vente · 3 brebis · Acheteur A · 03\/10\/2026/.test(confirms[0]) && /N° : 00005, 00059, 00152/.test(confirms[0]) && /encore sous délai d'attente viande/.test(confirms[0]), 'confirmation récapitulative (type, nombre, acheteur, date, n°, information de délai) : ' + confirms[0]);
-check(await page.evaluate(() => window.__saves === 0 && JSON.stringify(DB) === window.__avant), 'confirmation refusée : rien écrit');
-reponse = true;
-await page.click('#mv-valider');
+const q6 = await repondreQuestion(page, false);
+check(confirms.length === 0 && /Vendre 3 brebis à Acheteur A le 03\/10\/2026/.test(q6) && /Encore sous délai d'attente viande : n°/.test(q6), 'une seule question qui résume (nombre, acheteur, date), délai d\'attente en rouge : ' + q6);
+check(await page.evaluate(() => window.__saves === 0 && JSON.stringify(DB) === window.__avant), '« Revenir » : rien écrit');
+await page.click('#mv-valider'); await repondreQuestion(page);
 await page.waitForSelector('#mv-message');
 const w = await page.evaluate(() => ({ b: ['B', 'F', 'D'].map(id => { const s = DB.brebis.find(x => x.id === id); const m = s.mouvements[s.mouvements.length - 1]; return [s.statut, m.type, m.acheteur, m.date, m.cause, !!m.collectifId]; }), lot: JSON.parse(JSON.stringify(DB.mouvementsCollectifs)), saves: window.__saves, autres: DB.brebis.filter(s => s.statut !== 'active').map(s => s.id).sort().join() }));
 check(JSON.stringify(w.b) === JSON.stringify([['vendue', 'Vente', 'Acheteur A', '2026-10-03', null, true], ['vendue', 'Vente', 'Acheteur A', '2026-10-03', null, true], ['vendue', 'Vente', 'Acheteur A', '2026-10-03', null, true]]), 'les 3 brebis : statut vendue, mouvement Vente / acheteur / date / collectifId : ' + JSON.stringify(w.b));
@@ -152,22 +153,22 @@ console.log('OK 6 écriture (brebis) : confirmation récapitulative ; refus = ri
 await jeu(); await ouvrir();
 await page.click('.mv-cat[data-cat="beliers"]'); await page.click('.mv-type[data-val="Mort"]'); await page.selectOption('#mv-cause', 'Boiterie');
 await page.click('#mv-table tr.clic >> nth=0'); confirms.length = 0;
-await page.click('#mv-valider'); await page.waitForSelector('#mv-message');
+await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForSelector('#mv-message');
 const bel = await page.evaluate(() => { const b = DB.beliers.find(x => x.id === 'bel1' || x.id === 'bel2' && false); const x = DB.beliers.filter(y => y.statut === 'mort').map(y => [y.id, y.mouvements[y.mouvements.length - 1].cause, y.mouvements[y.mouvements.length - 1].type]); return x; });
 check(bel.length === 1 && bel[0][1] === 'Boiterie' && bel[0][2] === 'Mort', 'bélier : Mort + cause : ' + JSON.stringify(bel));
 await page.click('.mv-cat[data-cat="agnelles"]'); await page.click('.mv-type[data-val="Vente"]'); await page.selectOption('#mv-acheteur', 'Acheteur B');
 await page.click('#mv-table tr.clic >> nth=0'); confirms.length = 0;
-await page.click('#mv-valider'); await page.waitForSelector('#mv-message');
-check(/annulation automatique ne sera pas possible/.test(confirms[0]), 'agnelles : la confirmation prévient que l\'annulation n\'est pas possible');
+await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForSelector('#mv-message');
+check(confirms.length === 0 && await page.evaluate(() => !!document.querySelector('.sup-snack')), 'une agnelle : aucune question, bandeau « Annuler »');
 check(await page.evaluate(() => DB.agnelles.length === 0 && Object.keys(DB.registre.agnelles).length === 1 && DB.mouvementsCollectifs[DB.mouvementsCollectifs.length - 1].annulable === false), 'agnelle archivée au registre et retirée du roster ; lot non annulable (comme l\'écran mobile)');
 await page.click('.mv-cat[data-cat="agneaux"]');
 check(await page.evaluate(() => [...document.querySelectorAll('#mv-table tr.clic')].length) === 2, 'agneaux actifs : 2 (le vendu n\'est pas proposé)');
 await page.click('.mv-type[data-val="Vente"]'); await page.selectOption('#mv-acheteur', 'Acheteur A');
-await page.click('#mv-tout'); await page.click('#mv-valider'); await page.waitForSelector('#mv-message');
+await page.click('#mv-tout'); await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForSelector('#mv-message');
 const ag = await page.evaluate(() => DB.brebis[0].agnelages[0].lambs.map(l => [l.statutFinal, l.mouvements.length, l.id]));
 check(JSON.stringify(ag.map(x => x.slice(0, 2))) === '[["vendu",2],["vendu",2],["vendu",2]]' && await page.evaluate(() => DB.mouvementsCollectifs[DB.mouvementsCollectifs.length - 1].annulable === true && DB.mouvementsCollectifs[DB.mouvementsCollectifs.length - 1].categorie === 'agneaux'), 'agneaux : vendus, lot annulable : ' + JSON.stringify(ag));
 await ouvrir();
-await page.click('.mv-type[data-val="Autoconsommation"]'); await page.click('#mv-table tr.clic >> nth=0'); await page.click('#mv-valider'); await page.waitForSelector('#mv-message');
+await page.click('.mv-type[data-val="Autoconsommation"]'); await page.click('#mv-table tr.clic >> nth=0'); await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForSelector('#mv-message');
 const ac = await page.evaluate(() => { const s = DB.brebis.filter(x => x.statut === 'autoconsommée')[0]; const m = s.mouvements[s.mouvements.length - 1]; return [m.type, m.cause, m.acheteur]; });
 check(JSON.stringify(ac) === '["Autoconsommation",null,null]', 'Autoconsommation : ni cause ni acheteur : ' + JSON.stringify(ac));
 console.log('OK 7 écriture : béliers (Mort + cause), agnelles (archivées, lot non annulable, avertissement), agneaux (« Vente », lot annulable), Autoconsommation sans cause ni acheteur.');
@@ -211,11 +212,11 @@ console.log('OK 10 passés : tableau unique, colonnes de la maquette, ni onglets
 // ================================================================ 11. lot : libellé, annulation avec confirmation (refus puis accord)
 await jeu(); await ouvrir();
 await page.click('.mv-type[data-val="Vente"]'); await page.selectOption('#mv-acheteur', 'Acheteur A');
-await page.click('tr.clic[data-id="B"]'); await page.click('tr.clic[data-id="C"]'); await page.click('#mv-valider'); await page.waitForSelector('#mv-message');
+await page.click('tr.clic[data-id="B"]'); await page.click('tr.clic[data-id="C"]'); await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForSelector('#mv-message');
 await page.click('.mv-type[data-val="Vente"]'); await page.selectOption('#mv-acheteur', 'Acheteur B');
-await page.click('tr.clic[data-id="E"]'); await page.click('#mv-valider'); await page.waitForTimeout(100);
+await page.click('tr.clic[data-id="E"]'); await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForTimeout(100);
 await page.click('.mv-type[data-val="Mort"]'); await page.selectOption('#mv-cause', 'Mammite');
-await page.click('tr.clic[data-id="F"]'); await page.click('tr.clic[data-id="A"]'); await page.click('#mv-valider'); await page.waitForTimeout(100);
+await page.click('tr.clic[data-id="F"]'); await page.click('tr.clic[data-id="A"]'); await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForTimeout(100);
 const libs = await page.evaluate(() => [...new Set([...document.querySelectorAll('#mvp-table tr[data-eid] td:nth-child(6) .pc-pill')].map(p => p.textContent.trim()))].sort());
 check(JSON.stringify(libs) === JSON.stringify(['Lot du 03/10 · 1 brebis · Acheteur B', 'Lot du 03/10 · 2 brebis · Acheteur A', 'Lot du 03/10 · 2 brebis · Mammite']), 'libellés de lot (jour/mois · effectif · acheteur ou cause) : ' + JSON.stringify(libs));
 check(await page.evaluate(() => document.querySelectorAll('.mv-annuler-lot').length) === 5 && await page.evaluate(() => document.querySelectorAll('.mv-annuler').length) === 1, 'les 5 lignes d\'un lot portent « Annuler le lot » ; seul l\'agneau vendu seul (sans lot) a « Annuler »');
@@ -256,9 +257,9 @@ console.log('OK 12 individuel : Annuler (confirmation, refus = rien, accord = «
 // ================================================================ 13. agnelles archivées, agneaux (lot annulable), lots système « Mise à jour inventaire »
 await jeu(); await ouvrir();
 await page.click('.mv-cat[data-cat="agnelles"]'); await page.click('.mv-type[data-val="Vente"]'); await page.selectOption('#mv-acheteur', 'Acheteur B');
-await page.click('#mv-table tr.clic >> nth=0'); await page.click('#mv-valider'); await page.waitForSelector('#mv-message');
+await page.click('#mv-table tr.clic >> nth=0'); await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForSelector('#mv-message');
 await page.click('.mv-cat[data-cat="agneaux"]'); await page.click('.mv-type[data-val="Vente"]'); await page.selectOption('#mv-acheteur', 'Acheteur A');
-await page.click('#mv-tout'); await page.click('#mv-valider'); await page.waitForTimeout(100);
+await page.click('#mv-tout'); await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForTimeout(100);
 const rowsAg = await page.evaluate(() => [...document.querySelectorAll('#mvp-table tr[data-eid]')].map(r => r.children[2].textContent + '|' + r.children[6].textContent.replace(/\s+/g, ' ').trim()));
 const ag1 = rowsAg.find(r => r.startsWith('Agnelle'));
 check(ag1 && !/Annuler/.test(ag1) && !/Modifier(?! le lot)/.test(ag1) && /Modifier le lot/.test(ag1) && /agnelle archivée : non annulable/.test(ag1), 'agnelle archivée d\'un lot : « Modifier le lot » seulement, mention « archivée » : ' + ag1);
@@ -381,7 +382,7 @@ if (exportPresent(EXPORT_CORRIGE)) {
   await page.fill('#mv-q', '1'); await page.click('#mv-tout'); await page.fill('#mv-q', '');
   const nSel = await page.evaluate(() => document.querySelectorAll('#mv-table tr.sel').length);
   check(nSel > 5, 'sélection d\'un lot de vraies brebis : ' + nSel);
-  await page.click('#mv-valider'); await page.waitForSelector('#mv-message');
+  await page.click('#mv-valider'); await repondreQuestion(page); await page.waitForSelector('#mv-message');
   check(await page.evaluate(n => DB.brebis.filter(s => s.statut === 'vendue').length === n + 4, nSel), 'après la vente : ' + nSel + ' brebis de plus « vendue »');
   const lotNouveau = await page.evaluate(() => DB.mouvementsCollectifs[DB.mouvementsCollectifs.length - 1].id);
   confirms.length = 0;

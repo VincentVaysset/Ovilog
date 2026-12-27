@@ -7,6 +7,8 @@ Où : Mobile
   « Autoconsommation ».
 - Une vente ou une mort ne se saisit jamais à l'avance : une date future, une date vide ou une date d'avant la naissance est refusée.
   « Date à vérifier » : une mort ou une vente datée d'avant la mise bas de la brebis est signalée ; vous choisissez.
+- Un seul animal : enregistré tout de suite, avec un bandeau « Annuler ». Plusieurs : une seule question qui résume, puis « Annuler ».
+  Un délai d'attente viande ou une date douteuse est toujours signalé avant d'enregistrer.
 - La naissance n'est pas à saisir : elle s'inscrit seule après la mise bas.
 - Liste des mouvements : « Campagne en cours » ou « Toutes les campagnes », « Tous types », « Export Excel ».
 - « Annuler » défait un mouvement (avec confirmation), « Modifier » corrige la date, l'acheteur ou la cause.
