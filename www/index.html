@@ -711,6 +711,9 @@
   .fbp-id { display: flex; gap: 16px; align-items: center; min-width: 0; }
   .fbp-eid { font-size: 17px; font-weight: 700; color: var(--ch-texte); font-variant-numeric: tabular-nums; }
   .fbp-sous { font-size: 14px; color: var(--ch-texte2); margin-top: 2px; }
+  .ca-effets { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .ca-effets td { padding: 7px 0; border-top: 1px solid var(--ch-separateur, var(--border)); vertical-align: top; }
+  .ca-effets td:last-child { text-align: right; padding-left: 12px; font-variant-numeric: tabular-nums; }
   .fbp-pastilles { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
   .fbp-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; position: relative; }
   .fbp-actions > .btn { width: auto; margin: 0; min-height: 40px; padding: 8px 16px; }
@@ -6565,18 +6568,33 @@ function entreeDateInconnue(a) {
   }
   return false;
 }
+/* INVENTAIRE DE DÉPART (27/12, décision du propriétaire) : l'animal était là avant Ovilog. Si la date de son entrée est celle de son IMPORT (ou une date de
+   saisie marquée inconnue), il compte présent depuis le DÉBUT DE LA CAMPAGNE de cet import : rend ce jour (AAAA-MM-JJ), sinon null (une vraie date
+   d'entrée reste la règle). Seulement sur réponse de l'éleveur (reponseMotifEntree). Lecture seule : la date enregistrée n'est jamais réécrite.
+   Accepte une fiche ou une entrée de effectifEntriesFor. */
+function debutPresenceInventaire(a) {
+  const e = ((a && a.mouvements) || []).find(m => m && m.type === TYPE_MVT.ENTREE);
+  if (!e || !e.date || reponseMotifEntree(e) !== 'inventaire') return null;
+  const date = String(e.date).slice(0, 10), creee = a.createdAt || a.createdAtFallback, importee = !!fichierNouveauxAnimaux(e.cause);
+  const jourImport = importee && (!(a.dateEntree || a.dateEntreeFallback) || (creee && formatISOLocal(new Date(creee)) === date));
+  if (e.dateInconnue !== true && !jourImport) return null;
+  const N = campagneDeDateRegistre(date);
+  if (N === null) return null;
+  const debut = N === DB.campagneDebut && campagneDateDebutISO() ? campagneDateDebutISO() : formatISOLocal(new Date(N, campagneMoisDebutConfig() - 1, campagneJourDebutConfig()));
+  return debut < date ? debut : null;
+}
 // Date d'ENTRÉE RÉELLE (AAAA-MM-JJ) d'une bête, null si inconnue (entreeDateInconnue) ou absente
 function dateEntreeConnue(a) {
   if (!a || entreeDateInconnue(a)) return null;
   const e = (a.mouvements || []).find(m => m && m.type === 'Entrée');
-  const d = (e && e.date) || a.dateEntree || null;
+  const d = debutPresenceInventaire(a) || (e && e.date) || a.dateEntree || null;
   return d ? String(d).slice(0, 10) : null;
 }
 function estBrebisPresenteALaDate(s, refDate) {
   const mouvements = s.mouvements || [];
   if (!entreeDateInconnue(s)) {   // date d'entrée inconnue (saisie en cours de campagne) : présente depuis toujours
     const entreeMvt = mouvements.find(m => m.type === 'Entrée');
-    const entreeDateStr = (entreeMvt && entreeMvt.date) || s.dateEntree || null;
+    const entreeDateStr = debutPresenceInventaire(s) || (entreeMvt && entreeMvt.date) || s.dateEntree || null;
     const entreeDate = entreeDateStr ? dateLocaleDepuisISO(entreeDateStr) : (s.createdAt ? new Date(s.createdAt) : null);
     if (!entreeDate || isNaN(entreeDate.getTime()) || entreeDate > refDate) return false; // entrée après la date de référence : pas présente
   }
@@ -7919,7 +7937,7 @@ function bilanReproductionCampagne(N) {
 
   // ---- hors bilan
   const entreesTardives = toutes.filter(s => {
-    if (idCohort.has(s.eid)) return false;
+    if (idCohort.has(s.eid) || debutPresenceInventaire(s)) return false;
     const mv = (s.mouvements || []).find(m => m.type === 'Entrée');
     const d = (mv && mv.date) || s.dateEntree || null;
     return !!d && dateLocaleDepuisISO(d) > refDate && dansFenetre(d);
@@ -7938,7 +7956,7 @@ function bilanReproductionCampagne(N) {
   effectifEntriesFor('brebis').forEach(e => {
     const m = mvBrebis[groupeDe(e.eid)];
     sansDoublons(e.mouvements).forEach(x => {
-      if (!x || !dansFenetre(x.date)) return;
+      if (!x || !dansFenetre(x.date) || (x.type === 'Entrée' && reponseMotifEntree(x) === 'inventaire')) return;   // inventaire de départ : pas une entrée de la campagne
       if (x.type === 'Entrée') {
         m.entrees.total++;
         if (/^Renouvellement/.test(x.cause || '')) m.entrees.renouvellement++;
@@ -7958,7 +7976,7 @@ function bilanReproductionCampagne(N) {
   const mvAgnelles = mvVide();
   effectifEntriesFor('agnelles').forEach(e => {
     sansDoublons(e.mouvements).forEach(x => {
-      if (!x || !dansFenetre(x.date)) return;
+      if (!x || !dansFenetre(x.date) || (x.type === 'Entrée' && reponseMotifEntree(x) === 'inventaire')) return;   // inventaire de départ : pas une entrée de la campagne
       if (x.type === 'Entrée') {
         mvAgnelles.entrees.total++;
         if (x.cause === 'Naissance') mvAgnelles.entrees.naissance++;
@@ -12085,7 +12103,7 @@ function recapCampagneData(N) {
   };
 }
 // Pourcentage d'affichage, 1 décimale, virgule (les calculs restent sur les entiers)
-function pctRecap(n, d) { return d > 0 ? fmtDecimal(Math.round(n / d * 1000) / 10, 1) + ' %' : '—'; }
+function pctRecap(n, d) { return d > 0 && n !== null ? fmtDecimal(Math.round(n / d * 1000) / 10, 1) + ' %' : '—'; }
 // Textes partagés écran / PDF
 function texteRecapPasMB(R) {
   return [['Vides définitives présentes', R.pas.vdPresentes], ['Vides définitives sorties', R.pas.vdSorties], ['Autres sorties sans mise bas', R.pas.autresSorties], ['Présentes sans information', R.pas.sansInfo]];
@@ -12153,13 +12171,14 @@ function bilanTechniqueData() {
   const mv = br.mouvements.brebis.total, G = bilanARegulariserData().groupes, sr = sortiesARegulariserData();
   const restes = { aRegulariser: G.aRegulariser.length, attente: G.allaitantes.length + G.attendues.length, incoherences: G.incoherentes.length, sorties: sr.vide.length + sr.nonTraite.length };
   const agneaux = { nes: t.nes.total, mortNes: t.nes.mortNes, morts: t.nes.mortNes + t.mortsApres, prolificite: t.prolificite, mortaliteTotale: t.mortaliteTotale, mortinatalite: t.mortinatalite };
-  const renouv = { date: eff.date, effectif: eff.liste.length, renouvelees: mv.entrees.renouvellement, sorties: mv.sorties.total, mortes: mv.sorties.mortes };
+  const renouvelees = premiereCampagneOvilog() && !mv.entrees.renouvellement ? null : mv.entrees.renouvellement;   // 1re campagne dans Ovilog : inconnu (« — »), jamais 0 %
+  const renouv = { date: eff.date, effectif: eff.liste.length, renouvelees: renouvelees, sorties: mv.sorties.total, mortes: mv.sorties.mortes };
   // Troupeau : effectif au début réel, sorties = mouvements du bilan (mêmes que le renouvellement), effectif à date = brebis présentes aujourd'hui ;
   // base des sorties, ventes, mortes = baseSortiesBrebisCampagne (effectif de départ + entrées), mortes = mortaliteBrebisCampagne (mêmes fonctions que l'Accueil PC)
   const B = baseSortiesBrebisCampagne(eff), M = mortaliteBrebisCampagne(br, B);
   const aujourdhui = B.aujourdhui, dansDebut = B.dansDebut, toutes = B.toutes, presentesADate = B.presentesADate, sortieDepuisDebut = B.sortieDepuisDebut, entreesApres = B.entrees;
   const agnellesEntrees = eff.liste.filter(x => (x.mouvements || []).some(m => m && m.type === 'Entrée' && /^Renouvellement/.test(m.cause || '') && m.date && String(m.date).slice(0, 10) >= eff.date)).length;
-  const troupeau = { date: eff.date, effectif: eff.liste.length, agnellesEntrees, renouvelees: mv.entrees.renouvellement, sorties: mv.sorties.total,
+  const troupeau = { date: eff.date, effectif: eff.liste.length, agnellesEntrees, renouvelees, sorties: mv.sorties.total,
     ventes: mv.sorties.ventes + mv.sorties.ventesReproduction, mortes: M.mortes, autres: mv.sorties.pertes + mv.sorties.autoconsommation + (mv.sorties.autres || 0),
     entreesApres: entreesApres.length, baseSorties: B.base, aDate: presentesADate.length, dateADate: aujourdhui };
   const P = t.portees, portees = { simples: P.simples, doubles: P.doubles, triples: P.triples + P.quatreEtPlus, sansAgneau: t.sansAgneau || 0 };
@@ -12438,7 +12457,7 @@ function bandeauRegularisationFicheHtml(sheep) {
   const D = sortiesARegulariserData(), it = D.vide.concat(D.nonTraite).find(x => x.id === sheep.id);
   if (!it) return '';
   const actions = it.groupe === 'vide' ? ['vide', 'inconnu'] : ['nonTraite'];
-  return `<div class="msg-charte alerte" id="bandeau-regul-fiche"><b>Sortie le ${formatDateFr(it.dateSortie)} · à régulariser</b><span>${it.groupe === 'vide' ? 'Ni mise bas, ni écho, ni vide définitive cette campagne.' : 'Mise bas de la campagne, traite non renseignée.'}</span>
+  return `<div class="msg-charte alerte" id="bandeau-regul-fiche"><b>Sortie le ${formatDateFr(it.dateSortie)}${precisionAutreSortie(sheep) ? ' (' + echapperHtml(precisionAutreSortie(sheep)) + ')' : ''} · à régulariser</b><span>${it.groupe === 'vide' ? 'Ni mise bas, ni écho, ni vide définitive cette campagne.' : 'Mise bas de la campagne, traite non renseignée.'}</span>
     <span class="sr-boutons" style="justify-content:flex-start;">${actions.map(a => `<button type="button" class="btn btn-secondary" data-regul="${a}">${ACTIONS_SORTIE[a].lib}</button>`).join('')}</span></div>`;
 }
 function brancherBandeauRegularisationFiche(sheep, redessiner) {
@@ -14647,32 +14666,39 @@ function renderMajInventaireValidation() {
 
 /* Création à la main d'une brebis ou d'un bélier, chantier EDE activé : origine « née ici | achetée » (sans réponse par défaut, comme l'agnelle) ;
    achetée : date d'entrée et provenance (liste des Partenaires) ; le mouvement d'entrée devient un « Achat » (entrée à notifier). Désactivé : rien. */
+/* Création à la main (brebis, bélier). PREMIÈRE campagne dans Ovilog : « Inventaire de départ | Achat | Né ici, oublié » pour tous les comptes, rien d'office,
+   facultatif (sans réponse, l'entrée se classe plus tard dans le registre) ; ensuite, et chantier EDE activé : « née ici | achetée », réponse obligatoire. */
 function blocOrigineCreationHtml(male) {
-  if (!chantierEdeActif()) return '';
-  return `<div id="cr-origine-bloc"><label>Origine</label>
-    <div class="pc-seg2" style="margin-bottom:12px;"><button type="button" class="opt-btn cr-origine" data-val="née">${male ? 'Né ici' : 'Née ici'}</button><button type="button" class="opt-btn cr-origine" data-val="achetée">Acheté</button></div>
+  const ede = chantierEdeActif(), premiere = premiereCampagneOvilog();
+  if (!ede && !premiere) return '';
+  const choix = premiere ? REPONSES_MOTIF_ENTREE.filter(([k]) => k !== 'autre') : [['naissance', male ? 'Né ici' : 'Née ici'], ['achat', 'Acheté']];
+  return `<div id="cr-origine-bloc" data-obligatoire="${ede ? 1 : ''}"><label>${premiere ? 'Motif de l\'entrée' + (ede ? '' : ' (facultatif)') : 'Origine'}</label>
+    <div class="pc-seg2" style="margin-bottom:${premiere ? 6 : 12}px;flex-wrap:wrap;">${choix.map(([k, l]) => `<button type="button" class="opt-btn cr-origine" data-val="${k}">${l}</button>`).join('')}</div>
+    ${premiere ? `<div class="prm-note" id="cr-note" style="margin:0 0 12px;">Inventaire de départ : l'animal était déjà là quand vous avez commencé Ovilog ; laissez la date vide si vous ne la connaissez pas.${ede ? '' : ' Sans réponse, vous pourrez classer l\'entrée plus tard dans le registre.'}</div>` : ''}
     <div id="cr-achat" class="hidden"><label for="cr-provenance">Provenance (vendeur)</label><select id="cr-provenance"></select></div></div>`;
 }
 function brancherOrigineCreation() {
   const bloc = document.getElementById('cr-origine-bloc');
   if (!bloc) return { lire: () => ({ ok: true }) };
-  let origine = null;
-  const select = document.getElementById('cr-provenance');
+  let motif = null;
+  const select = document.getElementById('cr-provenance'), premiere = premiereCampagneOvilog(), ede = !!bloc.dataset.obligatoire;
   const remplir = choisi => { select.innerHTML = `<option value="">— à choisir —</option>${(DB.acheteurs || []).slice().sort((a, b) => a.localeCompare(b, 'fr')).map(n => `<option value="${echapperHtml(n)}"${n === choisi ? ' selected' : ''}>${echapperHtml(n)}</option>`).join('')}<option value="${OPTION_AJOUTER}">Ajouter…</option>`; };
   remplir('');
   select.onchange = () => { if (select.value === OPTION_AJOUTER) ouvrirAjoutValeurListe('acheteurs', v => remplir(v), () => remplir('')); };
   bloc.querySelectorAll('.cr-origine').forEach(b => b.onclick = () => {
-    origine = b.dataset.val;
+    motif = b.dataset.val;
     bloc.querySelectorAll('.cr-origine').forEach(x => x.classList.toggle('selected', x === b));
-    document.getElementById('cr-achat').classList.toggle('hidden', origine !== 'achetée');
+    document.getElementById('cr-achat').classList.toggle('hidden', !ede || motif !== 'achat');
   });
-  return { lire: () => origine ? { ok: true, origine, provenance: origine === 'achetée' && select.value && select.value !== OPTION_AJOUTER ? select.value : '' } : { ok: false } };
+  return { lire: () => !motif ? { ok: !ede }
+    : { ok: true, motif: premiere && motif !== 'achat' ? motif : null, origine: motif === 'achat' ? 'achetée' : motif === 'naissance' ? 'née' : null,
+      provenance: ede && motif === 'achat' && select.value && select.value !== OPTION_AJOUTER ? select.value : '' } };
 }
-// Mouvement d'entrée d'une création à la main : « Achat » (avec provenance) si l'origine dit achetée, sinon comme avant
+// Mouvement d'entrée d'une création à la main : « Achat » (avec provenance) si l'origine dit achetée ; réponse de la première campagne gardée (`motifEntree`) ; sinon comme avant
 function mouvementEntreeCreation(dateEntree, o) {
   const base = o && o.origine === 'achetée' ? Object.assign({ type: 'Entrée', cause: 'Achat', date: dateEntree || jourAujourdhuiISO() }, o.provenance ? { provenance: o.provenance } : {})
     : { type: 'Entrée', cause: 'Création (ajout manuel)', date: dateEntree || jourAujourdhuiISO() };
-  return Object.assign(base, dateEntree ? {} : { dateInconnue: true });
+  return Object.assign(base, dateEntree ? {} : { dateInconnue: true }, o && o.motif ? { motifEntree: o.motif } : {});
 }
 /* ---------- Ajout brebis ---------- */
 function renderAddSheep() {
@@ -14724,7 +14750,7 @@ function renderAddSheep() {
       return;
     }
     const o = origineCreation.lire();
-    if (!o.ok) { err.textContent = "Choisissez l'origine : née ici ou achetée."; err.classList.remove('hidden'); return; }
+    if (!o.ok) { err.textContent = premiereCampagneOvilog() ? "Choisissez le motif de l'entrée." : "Choisissez l'origine : née ici ou achetée."; err.classList.remove('hidden'); return; }
     const dateEntree = document.getElementById('input-date-entree').value || null;
     const pere = document.getElementById('f-pere').value.trim();
     const mere = document.getElementById('f-mere').value.trim();
@@ -16022,15 +16048,15 @@ const texteAgeAnimal = eid => { const a = age(eid); return a === null || a === u
 function origineEntreeAnimal(a) {
   if (a.origine === 'achetée') return 'achat';
   if (a.origine === 'née') return 'ici';
-  const e = (a.mouvements || []).find(m => m && m.type === TYPE_MVT.ENTREE), motif = e ? motifEntree(e, a) : null;   // même règle que le registre
-  return motif === 'Achat' ? 'achat' : motif === 'Naissance' ? 'ici' : null;
+  const e = (a.mouvements || []).find(m => m && m.type === TYPE_MVT.ENTREE);   // même règle que le registre ; « Inventaire de départ » ne change pas l'origine
+  return e ? origineEntree(e, a) : null;
 }
 /* Origine AFFICHÉE d'une agnelle : 'née' | 'achetée' | '' (inconnue). Champ de la fiche ; classée ou reconnue « Achat » (motifEntree) = achetée ;
    origine jamais renseignée (import sans origine, n° d'un autre élevage) = dite inconnue, jamais « Acheté ». */
 const LIBELLE_ORIGINE_AGNELLE = { 'née': 'Née sur l\'exploitation', 'achetée': 'Acheté', '': 'Origine inconnue' };   // « Acheté » : invariable, mâles et femelles (la donnée reste « achetée »)
 function origineAgnelle(ag) {
-  const e = (ag.mouvements || []).find(m => m && m.type === TYPE_MVT.ENTREE), motif = e ? motifEntree(e, ag) : null;
-  return motif === 'Achat' ? 'achetée' : ag.origine || (motif === 'Naissance' ? 'née' : '');
+  const e = (ag.mouvements || []).find(m => m && m.type === TYPE_MVT.ENTREE), o = e ? origineEntree(e, ag) : null;
+  return o === 'achat' ? 'achetée' : ag.origine || (o === 'ici' && motifEntree(e, ag) !== CAUSES_ENTREE_RENOUVELLEMENT['tri (renouvellement)'] ? 'née' : '');
 }
 const provenanceEntree = a => { const m = (a.mouvements || []).find(x => x && x.provenance); return m ? m.provenance : null; };
 // Données communes à l'écran et au PDF du BÉLIER
@@ -22256,11 +22282,11 @@ function renderAddAgnelle() {
   const origineFixe = existing ? existing.origine : null;
 
   const origineBlock = editing
-    ? `<div style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Origine : <strong>${origineFixe === 'née' ? 'Née sur l\'exploitation' : 'Acheté'}</strong> (non modifiable)</div>`
+    ? `<div style="font-size:13px;color:var(--text-muted);margin-bottom:14px;">Origine : <strong>${LIBELLE_ORIGINE_AGNELLE[origineAgnelle(existing)]}</strong> (non modifiable)</div>`
     : `<label>Origine</label>
        <div class="grid2" style="margin-bottom:10px;">
          <button type="button" class="opt-btn origine-opt warn" data-val="née">Née sur l'exploitation</button>
-         <button type="button" class="opt-btn origine-opt warn" data-val="achetée">Acheté</button>
+         <button type="button" class="opt-btn origine-opt warn" data-val="achetée">Acheté</button>${premiereCampagneOvilog() ? `<button type="button" class="opt-btn origine-opt warn" data-val="inventaire" style="grid-column:span 2;">${INVENTAIRE_DEPART}</button>` : ''}
        </div>`;
 
   // En modification, l'EID n'est jamais modifiable ici : seule « Corriger l'EID » (fiche, agnelle achetée sans historique) le change, avec tous ses liens
@@ -22295,7 +22321,7 @@ function renderAddAgnelle() {
       origine = btn.dataset.val;
       document.querySelectorAll('.origine-opt').forEach(b => b.classList.remove('selected'));
       btn.classList.add('selected');
-      parentsBlock.style.display = origine === 'achetée' ? 'block' : 'none';
+      parentsBlock.style.display = origine === 'née' ? 'none' : 'block';
       document.getElementById('err').classList.add('hidden');
     };
   });
@@ -22336,7 +22362,7 @@ function renderAddAgnelle() {
     }
 
     if (!origine) {
-      err.textContent = "Choisissez l'origine (née ou achetée).";
+      err.textContent = premiereCampagneOvilog() ? "Choisissez : née ici, achetée ou inventaire de départ." : "Choisissez l'origine (née ou achetée).";
       err.classList.remove('hidden');
       return;
     }
@@ -22358,8 +22384,10 @@ function renderAddAgnelle() {
 
     {
       DB.agnelles.push({
-        id: nouvelIdFiche(), eid, origine: origine, dateEntree: date, pere: pere, mere: mere, sanitaire: [],
-        mouvements: origine === 'achetée' ? [{ type: 'Entrée', cause: 'Achat', date: date }] : []
+        id: nouvelIdFiche(), eid, origine: origine === 'inventaire' ? '' : origine, dateEntree: date, pere: pere, mere: mere, sanitaire: [],
+        // inventaire de départ : date du jour laissée telle quelle = date de saisie (vraie date inconnue)
+        mouvements: origine === 'achetée' ? [{ type: 'Entrée', cause: 'Achat', date: date }]
+          : origine === 'inventaire' ? [Object.assign({ type: 'Entrée', cause: 'Création (ajout manuel)', date: date, motifEntree: 'inventaire' }, date === jourAujourdhuiISO() ? { dateInconnue: true } : {})] : []
       });
     }
     saveData(DB);
@@ -23259,7 +23287,7 @@ function renderAddBelier() {
     const conflit = conflitEidToutesFormes(eid);
     if (conflit) { err.textContent = messageEidDejaUtilise(conflit); err.classList.remove('hidden'); return; }
     const o = origineCreation.lire();
-    if (!o.ok) { err.textContent = "Choisissez l'origine : né ici ou acheté."; err.classList.remove('hidden'); return; }
+    if (!o.ok) { err.textContent = premiereCampagneOvilog() ? "Choisissez le motif de l'entrée." : "Choisissez l'origine : né ici ou acheté."; err.classList.remove('hidden'); return; }
     err.classList.add('hidden');
     const dateEntree = document.getElementById('input-date-entree').value || null;
     const belier = Object.assign({ id: nouvelIdFiche(), eid, createdAt: Date.now(), dateEntree, sanitaire: [], mouvements: [], statut: 'actif' }, o.origine ? { origine: o.origine } : {});
@@ -29660,7 +29688,8 @@ function effectifEntriesFor(categorie) {
    donnée antérieure à un correctif de traçabilité) : exclue proprement du
    calcul plutôt que de deviner. */
 function animalDateEntree(entry) {
-  return toDateOuNull(premierMouvementDate(entry.mouvements, ['Entrée']))
+  return toDateOuNull(debutPresenceInventaire(entry))
+    || toDateOuNull(premierMouvementDate(entry.mouvements, ['Entrée']))
     || toDateOuNull(entry.dateEntreeFallback)
     || toDateOuNull(entry.createdAtFallback);
 }
@@ -29697,6 +29726,12 @@ function effectifADate(typeAnimal, dateCible) {
     if (dateSortie && dateSortie <= dateCibleObj) return;
     if (typeAnimal === 'agnelle') {
       const dateRef = agnelleDateReference(entry);
+      if (debutPresenceInventaire(entry)) {   // inventaire de départ : naissance connue = plus de 6 mois, sinon campagne de naissance terminée (jamais la date de l'import)
+        const ne = toDateOuNull(premierMouvementDate(entry.mouvements, ['Naissance'])) || toDateOuNull(dateNaissanceConnue(entry.eid)), an = anneeNaissance(entry.eid || '');
+        const limite = ne ? new Date(ne.getFullYear(), ne.getMonth() + 6, ne.getDate()) : an ? new Date(an, campagneMoisDebutConfig() - 1, campagneJourDebutConfig()) : null;
+        if (limite && limite <= dateCibleObj) count++;
+        return;
+      }
       if (!dateRef) return; // pas de date de naissance/achat reconstituable -> exclue, jamais une erreur
       const seuilAge = new Date(dateCibleObj.getTime());
       seuilAge.setMonth(seuilAge.getMonth() - 6);
@@ -29830,24 +29865,48 @@ function onzeChiffres(v) {
   return /^\d{11}$/.test(c) ? c : /^2500\d{11}$/.test(c) ? c.slice(4) : null;
 }
 /* MOTIF D'UNE ENTRÉE, une seule règle (PC et mobile, écrans, PDF, Excel, Accueil), lecture seule, sans rapport avec l'interrupteur « Notification EDE ».
-   Dans l'ordre : 1. classée à la main « Achat » (carte « Classer en achat » : champ `motifEntree`, la cause n'est jamais réécrite) ou cause « Achat… » ;
-   2. tri et changement de campagne (causes exactes) ; 3. origine ÉCRITE (fichier « Nouveaux animaux » ou création à la main) : achetée = « Achat » ;
-   née = « Naissance » si le n° porte l'indicatif de l'élevage ou si aucun indicatif n'est réglé, sinon « Autre entrée » ; 4. import sans origine, réponse
-   « Achat » ; 5. origine inconnue et n° portant l'indicatif de l'élevage = « Naissance » ; 6. sinon « Autre entrée ». Jamais deux naissances pour un animal : s'il a
-   déjà sa propre ligne « Naissance », une 2e entrée « née ici » s'affiche « Gardée (renouvellement) ». L'indicatif dit où l'animal est NÉ, pas à qui il est. */
-function motifEntree(m, animal) {
-  const cause = String((m && m.cause) || '').trim(), a = animal || {};
-  if (m.motifEntree === 'achat' || /achat/i.test(cause)) return 'Achat';
-  if (CAUSES_ENTREE_RENOUVELLEMENT[cause.toLowerCase()]) return CAUSES_ENTREE_RENOUVELLEMENT[cause.toLowerCase()];
-  const fichier = /^import nouveaux animaux \(([^)]*)\)/i.exec(cause);
-  const ecrite = (fichier ? fichier[1] : a.origine || '').trim().toLowerCase();
+   Dans l'ordre : 1. RÉPONSE de l'éleveur (reponseMotifEntree : carte « Classer les entrées », question de l'import ou de la création), jamais devinée :
+   « Inventaire de départ », « Achat », « Né ici, oublié » (= « Naissance », détail « oubli ») ou « Autre entrée » ; 2. cause « Achat… », tri, changement de campagne ;
+   3. origine (origineEntree) : achetée = « Achat » ; née ici = « Naissance » SEULEMENT si la date du mouvement tombe dans la campagne de naissance de l'animal
+   (27/12 : une brebis de 2022 entrée en 2026 n'est pas une naissance), sinon « Autre entrée », proposée dans la carte ; 4. sinon « Autre entrée ».
+   Jamais deux naissances pour un animal : s'il a déjà sa propre ligne « Naissance », une 2e entrée « née ici » s'affiche « Gardée (renouvellement) ».
+   L'indicatif dit où l'animal est NÉ, pas à qui il est. */
+const INVENTAIRE_DEPART = 'Inventaire de départ', AUTRE_ENTREE = 'Autre entrée';
+const REPONSES_MOTIF_ENTREE = [['inventaire', INVENTAIRE_DEPART], ['achat', 'Achat'], ['naissance', 'Né ici, oublié'], ['autre', AUTRE_ENTREE]];
+// Réponse de l'éleveur portée par un mouvement d'entrée, null s'il n'y en a pas : `motifEntree` (carte, import, création), sinon un ancien import classé en inventaire (Documents de circulation)
+function reponseMotifEntree(m) {
+  if (m && REPONSES_MOTIF_ENTREE.some(([k]) => k === m.motifEntree)) return m.motifEntree;
+  return m && m.importNature === 'inventaire' ? 'inventaire' : null;
+}
+// Première campagne dans Ovilog (aucun changement de campagne fait) : le seul moment où « Inventaire de départ » est proposé à l'import et à la création
+function premiereCampagneOvilog() { return !(DB && DB.campagneInitialisee); }
+const fichierNouveauxAnimaux = cause => /^import nouveaux animaux \(([^)]*)\)/i.exec(String(cause || '').trim());
+// D'où vient l'animal d'après cette entrée : 'achat', 'ici', ou null (inconnu, jamais deviné). Le motif « Inventaire de départ » ne la change pas.
+function origineEntree(m, animal) {
+  const cause = String((m && m.cause) || '').trim(), a = animal || {}, rep = reponseMotifEntree(m);
+  if (rep === 'achat') return 'achat';
+  if (rep === 'naissance') return 'ici';
+  if (/achat/i.test(cause)) return 'achat';
+  if (CAUSES_ENTREE_RENOUVELLEMENT[cause.toLowerCase()]) return null;
+  const f = fichierNouveauxAnimaux(cause), ecrite = (f ? f[1] : a.origine || '').trim().toLowerCase();
   const ind = indicatifMarquageElevage(), n = onzeChiffres(a.eid), sien = !!ind && !!n && n.slice(0, 6) === ind;
-  if (ecrite === 'achetée') return 'Achat';
-  const naissance = () => (a.mouvements || []).some(x => x && x !== m && (x.type === TYPE_MVT.NAISSANCE || (x.type === TYPE_MVT.ENTREE && /^naissance/i.test(String(x.cause || ''))))) ? CAUSES_ENTREE_RENOUVELLEMENT['tri (renouvellement)'] : 'Naissance';
-  if (ecrite === 'née') return !ind || sien ? naissance() : 'Autre entrée';
-  if (m.importNature === 'achat') return 'Achat';
-  if (sien) return naissance();
-  return 'Autre entrée';
+  if (ecrite === 'achetée') return 'achat';
+  if (ecrite === 'née') return !ind || sien ? 'ici' : null;
+  if (m.importNature === 'achat') return 'achat';
+  return sien ? 'ici' : null;
+}
+function motifEntree(m, animal) {
+  const cause = String((m && m.cause) || '').trim(), a = animal || {}, rep = reponseMotifEntree(m);
+  if (rep === 'inventaire') return INVENTAIRE_DEPART;
+  if (rep === 'autre') return AUTRE_ENTREE;
+  if (!rep && !/achat/i.test(cause) && CAUSES_ENTREE_RENOUVELLEMENT[cause.toLowerCase()]) return CAUSES_ENTREE_RENOUVELLEMENT[cause.toLowerCase()];
+  const o = origineEntree(m, a);
+  if (o === 'achat') return 'Achat';
+  if (o !== 'ici') return AUTRE_ENTREE;
+  if ((a.mouvements || []).some(x => x && x !== m && (x.type === TYPE_MVT.NAISSANCE || (x.type === TYPE_MVT.ENTREE && /^naissance/i.test(String(x.cause || '')))))) return CAUSES_ENTREE_RENOUVELLEMENT['tri (renouvellement)'];
+  if (rep === 'naissance' || (!fichierNouveauxAnimaux(cause) && a.origine === 'née')) return 'Naissance';   // dit par l'éleveur (carte, création à la main)
+  const c = campagneDeDateRegistre(m.date);
+  return c !== null && anneeNaissance(a.eid || '') === c + 1 ? 'Naissance' : AUTRE_ENTREE;
 }
 const estEntreeAchat = (m, animal) => !!m && m.type === TYPE_MVT.ENTREE && motifEntree(m, animal) === 'Achat';
 function typeMouvementRegistre(m, animal) {
@@ -29883,6 +29942,7 @@ function ligneMouvementRegistre(eid, categorie, m, sexe, animal) {
   const a = animal || { eid, mouvements: [m] }, t = String(m.type || ''), type = typeMouvementRegistre(m, a);
   let detail = m.cause || m.acheteur || '';
   if (causeRepeteLibelle(detail, m, a)) detail = '';   // « Naissance », « Achat », tri, passage en brebis : le type le dit déjà (même règle que les fiches)
+  if (t === 'Entrée' && reponseMotifEntree(m) === 'naissance') detail = (detail ? detail + ' · ' : '') + 'oubli';   // « Né ici, oublié »
   // entrée d'un animal dont la naissance est connue : dite dans le détail, sans jamais la confondre avec la date de la ligne (date du mouvement)
   const naissance = t === 'Entrée' && !/^naissance/i.test(String(m.cause || '')) ? dateNaissanceConnue(eid) : null;
   if (naissance) detail = (detail ? detail + ' · ' : '') + (categorie === 'Bélier' ? 'né le ' : 'née le ') + formatDateFr(naissance);
@@ -30094,83 +30154,166 @@ function registreCampagneLabelTexte(r) {
   return r.campagne === null ? '—' : 'Campagne ' + (r.campagne + 1);
 }
 
-/* ---------- Carte « Classer en achat » (Registre › Mouvements, PC et mobile) ----------
-   Toutes les entrées affichées « Autre entrée » (création à la main, import, ancien import ; fiches et registre), groupées par cause et par date. Rien de
-   coché d'office ; confirmation (questionCharte), écriture vérifiée, bandeau « Annuler ». Un seul champ AJOUTÉ sur le mouvement d'entrée,
-   `motifEntree: 'achat'` (lu par motifEntree) : cause, date et origine jamais réécrites, et aucune entrée à notifier (causeEntreeEde ne le lit pas). */
-function entreesAClasser() {
-  const out = [];
-  REGISTRE_CATEGORIES.forEach(c => registreEntriesFor(c.key).forEach(entry => {
-    const animal = { eid: entry.eid, mouvements: entry.mouvements, origine: (((c.key === 'brebis' ? DB.brebis : c.key === 'beliers' ? DB.beliers : DB.agnelles) || []).find(a => a.eid === entry.eid) || ((DB.registre || {})[c.key] || {})[entry.eid] || {}).origine };
-    entry.mouvements.forEach((m, i) => { if (m && m.type === TYPE_MVT.ENTREE && typeMouvementRegistre(m, animal) === 'Autre entrée') out.push({ cle: [c.key, entry.eid, m.id || '', m.cause || '', m.date || '', i].join('|'), cat: c.key, categorie: c.label, eid: entry.eid, m }); });
-  }));
+/* ---------- Carte « Classer les entrées » (Registre › Mouvements, PC et mobile ; 27/12, remplace « Classer en achat ») ----------
+   À classer = les entrées affichées « Autre entrée » sans réponse (création à la main, import, ancien import ; fiches et registre), par lot (cause, date, motif
+   d'aujourd'hui) ; « Déjà classées », replié : achats, naissances, inventaires et réponses, modifiables plus tard. L'éleveur coche, choisit le motif (rien d'office),
+   voit CE QUE ÇA CHANGE dans ses chiffres (apercuClassementEntrees, essai remis aussitôt), confirme ; écriture vérifiée, bandeau « Annuler » = champs exacts
+   d'avant. Un seul champ écrit sur le mouvement d'entrée, `motifEntree` (lu par reponseMotifEntree) : cause, date et origine jamais réécrites, et aucune
+   entrée à notifier créée (causeEntreeEde ne lit que « Inventaire de départ », pour ne jamais le notifier). */
+function entreesDuRegistre() {
+  const out = [], motifs = [AUTRE_ENTREE, INVENTAIRE_DEPART, 'Achat', 'Naissance'];
+  REGISTRE_CATEGORIES.forEach(c => {
+    const fiches = new Map(((c.key === 'brebis' ? DB.brebis : c.key === 'beliers' ? DB.beliers : DB.agnelles) || []).map(a => [a.eid, a]));
+    registreEntriesFor(c.key).forEach(entry => {
+      const animal = { eid: entry.eid, mouvements: entry.mouvements, origine: (fiches.get(entry.eid) || ((DB.registre || {})[c.key] || {})[entry.eid] || {}).origine };
+      entry.mouvements.forEach((m, i) => {
+        if (!m || m.type !== TYPE_MVT.ENTREE || /^naissance/i.test(String(m.cause || ''))) return;
+        const motif = motifEntree(m, animal);
+        if (motifs.includes(motif)) out.push({ cle: [c.key, entry.eid, m.id || '', m.cause || '', m.date || '', i].join('|'), cat: c.key, categorie: c.label, eid: entry.eid, m, motif });
+      });
+    });
+  });
   return out;
 }
+const entreeAClasser = x => x.motif === AUTRE_ENTREE && reponseMotifEntree(x.m) !== 'autre';
+function entreesAClasser() { return entreesDuRegistre().filter(entreeAClasser); }
 function groupesAClasser(liste) {
   const g = new Map();
   liste.forEach(x => {
-    const cause = String(x.m.cause || ''), k = cause + '|' + (x.m.date || '');
+    const cause = String(x.m.cause || ''), k = [cause, x.m.date || '', x.motif].join('|');
     if (!g.has(k)) {
-      const f = /^import nouveaux animaux \(([^)]*)\)/i.exec(cause), o = f ? f[1].trim() : '';
-      g.set(k, { cle: k, date: x.m.date || '', titre: f ? 'Import « Nouveaux animaux », ' + (o && o !== '?' ? '« ' + o + ' » dans le fichier' : 'origine vide') : cause || 'Sans cause', items: [] });
+      const f = fichierNouveauxAnimaux(cause), o = f ? f[1].trim() : '';
+      g.set(k, { cle: k, date: x.m.date || '', motif: x.motif, titre: f ? 'Import « Nouveaux animaux », ' + (o && o !== '?' ? '« ' + o + ' » dans le fichier' : 'origine vide') : cause || 'Sans cause', items: [] });
     }
     g.get(k).items.push(x);
   });
   return [...g.values()].sort((a, b) => b.date.localeCompare(a.date) || a.titre.localeCompare(b.titre, 'fr'));
 }
-function classerEntreesEnAchat(cles, ensuite) {
-  const voulus = new Set(cles), faits = entreesAClasser().filter(x => voulus.has(x.cle));   // relues au moment du geste
-  if (!faits.length) return;
-  faits.forEach(x => { x.m.motifEntree = 'achat'; });
-  const compter = d => (JSON.stringify(d).match(/"motifEntree":"achat"/g) || []).length, attendu = compter(DB), n = faits.length;
+// Chiffres qui dépendent des entrées : photo avant / après un classement (lecture seule)
+function photoChiffresEntrees() {
+  const premiere = new Date().getFullYear() + 1, B = baseSortiesBrebisCampagne(), M = mortaliteBrebisCampagne(null, B), N = DB.campagneDebut, configuree = N !== null && N !== undefined;
+  const br = configuree ? bilanReproductionCampagne(N) : null, mv = br && br.mouvements, tot = br && br.groupes.total, renouv = mv ? mv.brebis.total.entrees.renouvellement : 0, decl = {}, lait = configuree ? bilanLactationIndicateurs(N, optsLactationEcran()) : null;
+  for (let y = premiere; y >= premiere - 2; y--) { const c = declarationAnnuelleChiffres(y).recensement; decl[y] = c.brebis + ' brebis, ' + c.beliers + ' béliers, ' + c.agnelles + ' agnelles'; }
+  const out = [
+    ['Brebis au début de la campagne' + (B.date ? ' (' + formatDateFr(B.date) + ')' : ''), String(B.effectif)],
+    ['Brebis entrées en cours de campagne', String(B.nbEntrees)],
+    ['Mortalité des brebis', M ? M.mortes + ' sur ' + M.base + ' (' + pctRecap(M.mortes, M.base) + ')' : '—'],
+    ['Renouvellement', premiereCampagneOvilog() && !renouv ? '—' : renouv + ' sur ' + B.effectif + ' (' + pctRecap(renouv, B.effectif) + ')'],
+    ['Brebis présentes à la mise bas (PMB)', tot ? String(tot.presentes) : '—'],
+    ['Mises bas / PMB', tot ? pctRecap(tot.misesBas, tot.presentes) : '—'],
+    ['Reproduction, « Entrées » (brebis et agnelles)', mv ? String(mv.brebis.total.entrees.total + mv.agnelles.entrees.total) : '—'],
+    ['Lait par brebis présente', lait && lait.litrageParPresente !== null && lait.litrageParPresente !== undefined ? fmtDecimal(lait.litrageParPresente, 1) + ' L' : '—']];
+  return out.concat(Object.keys(decl).sort().reverse().map(y => ['Déclaration ' + y + ', présents au 1er janvier', decl[y]]));
+}
+// Pose le motif sur les entrées `cibles` ; rend les valeurs d'avant (null = champ absent), pour les remettre à l'identique
+function poserMotifEntrees(cibles, motif) {
+  return cibles.map(x => { const avant = 'motifEntree' in x.m ? x.m.motifEntree : null; x.m.motifEntree = motif; return { cle: x.cle, avant }; });
+}
+function remettreMotifEntree(m, avant) { if (avant === null) delete m.motifEntree; else m.motifEntree = avant; }
+// Ce que le classement changerait : { change: [[libellé, avant, après]], pareil: [libellés], presentes: { n, debut }, dates: n } ; tout est remis aussitôt
+function apercuClassementEntrees(cles, motif) {
+  const voulus = new Set(cles), cibles = entreesDuRegistre().filter(x => voulus.has(x.cle));
+  const avant = photoChiffresEntrees(), remises = poserMotifEntrees(cibles, motif);
+  let apres, debuts = [], vraies = 0;
+  try {
+    apres = photoChiffresEntrees();
+    if (motif === 'inventaire') {
+      const fiches = new Map(REGISTRE_CATEGORIES.flatMap(c => effectifEntriesFor(c.key).map(e => [c.key + '|' + e.eid, e])));
+      cibles.forEach(x => { const f = fiches.get(x.cat + '|' + x.eid), d = f && debutPresenceInventaire(f); if (d) debuts.push(d); else vraies++; });
+    }
+  } finally { cibles.forEach((x, i) => remettreMotifEntree(x.m, remises[i].avant)); }
+  const change = [], pareil = [];
+  apres.forEach(([l, v], i) => { if (avant[i][1] === v) pareil.push(l); else change.push([l, avant[i][1], v]); });
+  return { n: cibles.length, change, pareil, presentes: { n: debuts.length, debut: debuts.sort()[0] || null }, vraies };
+}
+function classerEntrees(cles, motif, ensuite) {
+  const voulus = new Set(cles), faits = entreesDuRegistre().filter(x => voulus.has(x.cle));   // relues au moment du geste
+  if (!faits.length || !REPONSES_MOTIF_ENTREE.some(([k]) => k === motif)) return;
+  const compter = d => (JSON.stringify(d).match(/"motifEntree":"[a-z]+"/g) || []).sort().join();
+  const avant = compter(DB), remises = poserMotifEntrees(faits, motif), attendu = compter(DB), n = faits.length;
   const redessiner = () => { if (currentView === 'registre') render('registre'); };
   enregistrerVerifie(() => {
     if (ensuite) ensuite();
     redessiner();
-    afficherSnackAnnuler(n + ' entrée' + (n > 1 ? 's' : '') + ' classée' + (n > 1 ? 's' : '') + ' en achat', () => {
-      // mouvements relus : une synchro a pu remplacer les objets
-      const cible = new Set(faits.map(x => x.cle));
-      REGISTRE_CATEGORIES.forEach(c => registreEntriesFor(c.key).forEach(e => e.mouvements.forEach((m, i) => { if (m && m.motifEntree === 'achat' && cible.has([c.key, e.eid, m.id || '', m.cause || '', m.date || '', i].join('|'))) delete m.motifEntree; })));
-      enregistrerVerifie(redessiner, 'Annulation', d => compter(d) === attendu - n);
+    afficherSnackAnnuler(n + ' entrée' + (n > 1 ? 's' : '') + ' classée' + (n > 1 ? 's' : '') + ' en « ' + REPONSES_MOTIF_ENTREE.find(([k]) => k === motif)[1] + ' »', () => {
+      const parCle = new Map(remises.map(x => [x.cle, x.avant]));   // mouvements relus : une synchro a pu remplacer les objets
+      entreesDuRegistre().forEach(x => { if (parCle.has(x.cle) && x.m.motifEntree === motif) remettreMotifEntree(x.m, parCle.get(x.cle)); });
+      enregistrerVerifie(redessiner, 'Annulation', d => compter(d) === avant);
     });
-  }, 'Classement en achat', d => compter(d) === attendu);
+  }, 'Classement des entrées', d => compter(d) === attendu);
 }
-function carteClasserAchatHtml() {
-  const n = entreesAClasser().length;
-  return n ? `<div class="card" id="carte-classer-achat" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;"><div><b>${n} « Autre entrée »</b>${infoLigneHtml('Entrées dont l\'origine n\'est pas connue. Si ce sont des achats, classez-les : l\'affichage seul change.')}</div><button type="button" class="btn btn-secondary" id="btn-classer-achat" style="width:auto;">Classer en achat</button></div>` : '';
+function carteClasserEntreesHtml() {
+  const tous = entreesDuRegistre(), n = tous.filter(entreeAClasser).length;
+  // rien à classer : la carte reste seulement si un motif peut avoir besoin d'être changé (réponse déjà donnée, import, création à la main)
+  if (!n && !tous.some(x => reponseMotifEntree(x.m) || /^(création|import)/i.test(String(x.m.cause || '')))) return '';
+  return `<div class="card" id="carte-classer-entrees" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;"><div style="flex:1;min-width:220px;"><b>${n ? n + ' « Autre entrée » à classer' : 'Motifs des entrées'}</b>${infoLigneHtml(n ? 'Ovilog ne sait pas d\'où viennent ces animaux : inventaire de départ, achat ou né ici ? Rien n\'est classé sans vous.' : 'Tout est classé. Vous pouvez encore changer un motif.')}</div><button type="button" class="btn btn-secondary" id="btn-classer-entrees" style="width:auto;">Classer les entrées</button></div>`;
 }
-function brancherCarteClasserAchat() { const b = document.getElementById('btn-classer-achat'); if (b) b.onclick = ouvrirClasserAchat; }
-function ouvrirClasserAchat() {
-  const groupes = groupesAClasser(entreesAClasser()), sel = new Set(), ouverts = new Set(), esc = echapperHtml;
-  if (!groupes.length) return;
+function brancherCarteClasserEntrees() { const b = document.getElementById('btn-classer-entrees'); if (b) b.onclick = ouvrirClasserEntrees; }
+const EXPLICATION_MOTIF_ENTREE = {
+  inventaire: 'L\'animal était déjà là quand vous avez commencé Ovilog. Jamais une entrée à notifier.',
+  achat: 'L\'animal a été acheté. Aucune entrée à notifier n\'est créée ici.',
+  naissance: 'Né chez vous, mais sa naissance n\'a pas été saisie : motif « Naissance », détail « oubli ». Il n\'est pas ajouté aux agneaux nés.',
+  autre: 'Ni inventaire, ni achat, ni naissance : l\'entrée ne vous sera plus proposée.' };
+function ouvrirClasserEntrees() {
+  const tous = entreesDuRegistre(), aClasser = groupesAClasser(tous.filter(entreeAClasser)), classees = groupesAClasser(tous.filter(x => !entreeAClasser(x)));
+  const sel = new Set(), ouverts = new Set(), esc = echapperHtml, nClassees = classees.reduce((n, g) => n + g.items.length, 0);
+  if (!tous.length) return;
+  let motif = null, voirClassees = !aClasser.length;
+  document.getElementById('classer-entrees')?.remove();
   const ov = document.createElement('div');
-  ov.className = 'sheet-overlay'; ov.id = 'classer-achat';
+  ov.className = 'sheet-overlay'; ov.id = 'classer-entrees';
   document.body.appendChild(ov);
-  const fermer = () => ov.remove();
+  const fermer = () => ov.remove(), $ = q => ov.querySelector(q), s = n => n > 1 ? 's' : '';
   const noms = { brebis: ['brebis', 'brebis'], beliers: ['bélier', 'béliers'], agnelles: ['agnelle', 'agnelles'] };
   const compte = items => Object.keys(noms).map(k => { const n = items.filter(x => x.cat === k).length; return n ? n + ' ' + noms[k][n > 1 ? 1 : 0] : ''; }).filter(Boolean).join(', ');
+  const groupes = aClasser.concat(classees);
+  const cadre = corps => { const haut = $('.sheet-card') ? $('.sheet-card').scrollTop : 0; ov.innerHTML = `<div class="sheet-card" role="dialog" aria-labelledby="ca-titre">${corps}</div>`; return haut; };
+  const groupeHtml = (g, i) => {
+    const coches = g.items.filter(x => sel.has(x.cle)).length;
+    return `<div class="ca-groupe" style="border-top:1px solid var(--border);padding:10px 0;">
+      <div style="display:flex;align-items:center;gap:10px;"><label style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;margin:0;font-size:14px;color:var(--ch-texte);"><input type="checkbox" class="ca-groupe-chk" data-i="${i}"${coches === g.items.length ? ' checked' : ''} style="width:20px;height:20px;margin:0;flex-shrink:0;"><span><b>${esc(g.titre)}</b><br><span style="font-size:13px;color:var(--ch-texte2);">${g.date ? formatDateFr(g.date) : 'sans date'} · ${compte(g.items)}${coches ? ' · ' + coches + ' coché' + s(coches) : ''}</span></span></label>
+      ${g.motif !== AUTRE_ENTREE || !aClasser.includes(g) ? `<span class="reg-pastille ${g.motif === AUTRE_ENTREE ? 'gris' : 'vert'}">${esc(g.motif)}</span>` : ''}
+      <button type="button" class="btn btn-secondary ca-voir" data-i="${i}" style="width:auto;padding:4px 14px;font-size:13px;">${ouverts.has(i) ? 'Masquer' : 'Voir les n°'}</button></div>
+      ${ouverts.has(i) ? `<div style="padding:6px 0 0 30px;">${g.items.map(x => `<label style="display:flex;align-items:center;gap:10px;margin:0;padding:6px 0;font-size:14px;color:var(--ch-texte);"><input type="checkbox" class="ca-chk" data-cle="${esc(x.cle)}"${sel.has(x.cle) ? ' checked' : ''} style="width:18px;height:18px;margin:0;flex-shrink:0;">${esc(numeroOfficielTexte(x.eid) || '')}<span style="color:var(--ch-texte2);font-size:13px;">${esc(x.categorie)}</span></label>`).join('')}</div>` : ''}</div>`;
+  };
   const dessiner = () => {
-    const haut = ov.querySelector('.sheet-card') ? ov.querySelector('.sheet-card').scrollTop : 0;
-    ov.innerHTML = `<div class="sheet-card" role="dialog" aria-labelledby="ca-titre">
-      <button type="button" class="sheet-close-btn" id="ca-fermer" aria-label="Fermer">✕</button>
-      <div id="ca-titre" style="font-weight:700;font-size:16px;margin-bottom:4px;">Classer en achat</div>
-      ${infoLigneHtml('Cochez les achats. Seul l\'affichage du motif change : la cause et la date enregistrées restent, et aucune entrée à notifier n\'est créée.')}
-      ${groupes.map((g, i) => {
-        const coches = g.items.filter(x => sel.has(x.cle)).length;
-        return `<div class="ca-groupe" style="border-top:1px solid var(--border);padding:10px 0;">
-          <div style="display:flex;align-items:center;gap:10px;"><label style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;margin:0;font-size:14px;color:var(--ch-texte);"><input type="checkbox" class="ca-groupe-chk" data-i="${i}"${coches === g.items.length ? ' checked' : ''} style="width:20px;height:20px;margin:0;flex-shrink:0;"><span><b>${esc(g.titre)}</b><br><span style="font-size:13px;color:var(--ch-texte2);">${g.date ? formatDateFr(g.date) : 'sans date'} · ${compte(g.items)}${coches ? ' · ' + coches + ' coché' + (coches > 1 ? 's' : '') : ''}</span></span></label>
-          <button type="button" class="btn btn-secondary ca-voir" data-i="${i}" style="width:auto;padding:4px 14px;font-size:13px;">${ouverts.has(i) ? 'Masquer' : 'Voir les n°'}</button></div>
-          ${ouverts.has(i) ? `<div style="padding:6px 0 0 30px;">${g.items.map(x => `<label style="display:flex;align-items:center;gap:10px;margin:0;padding:6px 0;font-size:14px;color:var(--ch-texte);"><input type="checkbox" class="ca-chk" data-cle="${esc(x.cle)}"${sel.has(x.cle) ? ' checked' : ''} style="width:18px;height:18px;margin:0;flex-shrink:0;">${esc(numeroOfficielTexte(x.eid) || '')}<span style="color:var(--ch-texte2);font-size:13px;">${esc(x.categorie)}</span></label>`).join('')}</div>` : ''}</div>`;
-      }).join('')}
-      <button type="button" class="btn btn-primary" id="ca-valider" style="margin-top:12px;"${sel.size ? '' : ' disabled'}>Classer ${sel.size} entrée${sel.size > 1 ? 's' : ''} en achat</button>
-      <button type="button" class="btn btn-secondary" id="ca-annuler" style="margin-top:8px;">Annuler</button></div>`;
-    ov.querySelector('.sheet-card').scrollTop = haut;
-    ov.querySelector('#ca-fermer').onclick = fermer;
-    ov.querySelector('#ca-annuler').onclick = fermer;
+    const pret = sel.size && motif;
+    const haut = cadre(`<button type="button" class="sheet-close-btn" id="ca-fermer" aria-label="Fermer">✕</button>
+      <div id="ca-titre" style="font-weight:700;font-size:16px;margin-bottom:4px;">Classer les entrées</div>
+      ${infoLigneHtml('Cochez un lot ou des animaux, puis choisissez leur motif. La cause et la date enregistrées ne changent jamais.')}
+      ${aClasser.length ? aClasser.map((g, i) => groupeHtml(g, i)).join('') : '<div class="cl-aucun" style="padding:10px 0;">Aucune entrée à classer.</div>'}
+      ${classees.length ? `<div style="border-top:1px solid var(--border);padding-top:10px;"><button type="button" class="btn btn-secondary" id="ca-classees">${voirClassees ? 'Masquer les entrées déjà classées' : 'Voir les entrées déjà classées (' + nClassees + ')'}</button></div>${voirClassees ? classees.map((g, i) => groupeHtml(g, aClasser.length + i)).join('') : ''}` : ''}
+      <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:12px;">
+        <div style="font-weight:600;font-size:14px;margin-bottom:8px;">${sel.size ? 'Motif pour ' + (sel.size > 1 ? 'les ' + sel.size + ' entrées cochées' : 'l\'entrée cochée') : 'Motif'}</div>
+        <div class="grid2" id="ca-motifs" style="margin-bottom:8px;">${REPONSES_MOTIF_ENTREE.map(([k, l]) => `<button type="button" class="opt-btn ca-motif${motif === k ? ' selected' : ''}" data-val="${k}">${l}</button>`).join('')}</div>
+        ${motif ? infoLigneHtml(EXPLICATION_MOTIF_ENTREE[motif]) : ''}
+        <button type="button" class="btn btn-primary" id="ca-valider" style="margin-top:8px;"${pret ? '' : ' disabled'}>${sel.size ? 'Classer ' + sel.size + ' entrée' + s(sel.size) : 'Classer'}</button>
+        <button type="button" class="btn btn-secondary" id="ca-annuler" style="margin-top:8px;">Annuler</button></div>`);
+    $('.sheet-card').scrollTop = haut;
+    $('#ca-fermer').onclick = fermer;
+    $('#ca-annuler').onclick = fermer;
+    if ($('#ca-classees')) $('#ca-classees').onclick = () => { voirClassees = !voirClassees; if (!voirClassees) classees.forEach(g => g.items.forEach(x => sel.delete(x.cle))); dessiner(); };
+    ov.querySelectorAll('.ca-motif').forEach(b => { b.onclick = () => { motif = b.dataset.val; dessiner(); }; });
     ov.querySelectorAll('.ca-groupe-chk').forEach(c => { c.onchange = () => { groupes[+c.dataset.i].items.forEach(x => { if (c.checked) sel.add(x.cle); else sel.delete(x.cle); }); dessiner(); }; });
     ov.querySelectorAll('.ca-chk').forEach(c => { c.onchange = () => { if (c.checked) sel.add(c.dataset.cle); else sel.delete(c.dataset.cle); dessiner(); }; });
     ov.querySelectorAll('.ca-voir').forEach(b => { b.onclick = () => { const i = +b.dataset.i; if (ouverts.has(i)) ouverts.delete(i); else ouverts.add(i); dessiner(); }; });
-    ov.querySelector('#ca-valider').onclick = () => questionCharte('Classer ' + sel.size + ' entrée' + (sel.size > 1 ? 's' : '') + ' en achat ?', 'Le motif affiché devient « Achat » partout. Rien d\'autre ne change dans les fiches ni le registre.', 'Classer en achat', 'Revenir', () => classerEntreesEnAchat([...sel], fermer));
+    $('#ca-valider').onclick = confirmer;
+  };
+  const confirmer = () => {
+    const cles = [...sel], A = apercuClassementEntrees(cles, motif), lib = REPONSES_MOTIF_ENTREE.find(([k]) => k === motif)[1], choisis = tous.filter(x => sel.has(x.cle));
+    const presents = A.presentes.n ? blocApercuMvHtml('ok', { titre: A.presentes.n + (A.presentes.n > 1 ? ' animaux comptés présents' : ' animal compté présent') + ' depuis le début de la campagne (' + formatDateFr(A.presentes.debut) + ')',
+      lignes: ['Leur date d\'entrée est celle de l\'import. Elle reste enregistrée et affichée telle quelle.'] }) : '';
+    const autres = motif === 'inventaire' && A.vraies ? blocApercuMvHtml('neutre', { titre: A.vraies + (A.vraies > 1 ? ' animaux gardent leur date d\'entrée' : ' animal garde sa date d\'entrée'), lignes: ['Ce n\'est pas la date d\'un import : leur présence ne change pas.'] }) : '';
+    cadre(`<div id="ca-titre" style="font-weight:700;font-size:16px;margin-bottom:4px;">Classer en « ${esc(lib)} » ?</div>
+      <div id="ca-recap" style="font-size:15px;font-weight:700;color:var(--ch-vert-fonce);margin-bottom:12px;">${esc(compte(choisis))}</div>
+      ${presents}${autres}
+      <div id="ca-effets">${A.change.length ? `<div style="font-weight:700;font-size:14px;margin:10px 0 4px;">Ce qui change dans vos chiffres</div><table class="ca-effets" data-tri-non><tbody>${A.change.map(([l, a, b]) => `<tr><td>${esc(l)}</td><td>${esc(a)} → <b>${esc(b)}</b></td></tr>`).join('')}</tbody></table>${A.pareil.length ? infoLigneHtml('Ne changent pas : ' + esc(A.pareil.map(x => x.charAt(0).toLowerCase() + x.slice(1)).join(' ; ')) + '.') : ''}` : infoLigneHtml('Aucun chiffre ne change : effectifs, mortalité, renouvellement, bilans et Déclaration restent les mêmes.')}</div>
+      ${infoLigneHtml('Le motif change partout (registre, fiches, exports). La cause et la date enregistrées restent. « Annuler » reste possible juste après, et vous pourrez changer le motif plus tard.')}
+      <button type="button" class="btn btn-primary" id="ca-oui" style="margin-top:12px;">Classer ${cles.length} entrée${s(cles.length)}</button>
+      <button type="button" class="btn btn-secondary" id="ca-non" style="margin-top:8px;">Revenir</button>`);
+    $('.sheet-card').scrollTop = 0;
+    $('#ca-non').onclick = dessiner;
+    $('#ca-oui').onclick = () => classerEntrees(cles, motif, fermer);
   };
   ov.addEventListener('click', e => { if (e.target === ov) fermer(); });
   dessiner();
@@ -30183,7 +30326,7 @@ function registreCarteHtml(num, cat, pastille, date, ligne2, campagneHtml) {
   return `<div class="reg-ligne"><div class="reg-l1"><span class="reg-num">${num}</span>${cat ? `<span class="reg-cat">${cat}</span>` : ''}${pastille}<span class="reg-date">${date}</span></div>${ligne2 ? `<div class="reg-l2">${ligne2}</div>` : ''}<div class="reg-l3">${campagneHtml}</div></div>`;
 }
 const TYPES_MORT_PERTE_REGISTRE = [TYPE_MVT.MORT, TYPE_MVT.PERTE, SORTIE_INVENTAIRE];   // tuile « Morts et pertes »
-const TYPES_ENTREE_REGISTRE = ['Naissance', 'Achat', 'Gardée (renouvellement)', "Passage d'agnelle à brebis", 'Autre entrée'];
+const TYPES_ENTREE_REGISTRE = ['Naissance', 'Achat', INVENTAIRE_DEPART, 'Gardée (renouvellement)', "Passage d'agnelle à brebis", 'Autre entrée'];
 function registreTeinteMouvement(type) { return type === SORTIE_INVENTAIRE || (estAutreSortie(type) && !TYPES_ENTREE_REGISTRE.includes(type)) ? 'gris' : type === 'Entrée' || TYPES_ENTREE_REGISTRE.includes(type) ? 'vert' : /^Vent/.test(type) ? 'bleu' : typeMvt(type) === TYPE_MVT.MORT ? 'rouge' : 'ambre'; }
 function registreTeinteSoin(type) { const t0 = String(type || '').split(' · ')[0]; return t0 === 'Vaccin' ? 'vert' : t0 === 'Traitement' ? 'bleu' : 'ambre'; }
 function registreMobileVue(view, filtreNumero, colFiltres) {
@@ -32420,7 +32563,7 @@ function renderRegistrePc() {
     </div>
     ${tabBarHtml}
     <div class="pc-kpis" id="pc-registre-kpis">${kpis}</div>
-    ${registreView === 'mouvements' ? carteClasserAchatHtml() : ''}
+    ${registreView === 'mouvements' ? carteClasserEntreesHtml() : ''}
     <div class="card">
       <div class="pc-filtres-ligne">
         <div class="pc-grand"><label for="registre-filtre">Rechercher un numéro</label><input type="text" id="registre-filtre" placeholder="Rechercher un numéro…" value="${echapperHtml(registreFiltre)}" autocomplete="off"></div>
@@ -32464,7 +32607,7 @@ function renderRegistrePc() {
     btn.disabled = true; const original = btn.textContent; btn.textContent = 'Export en cours...';
     Promise.resolve(exportRegistrePdf()).finally(() => { btn.disabled = false; btn.textContent = original; });
   };
-  brancherCarteClasserAchat();
+  brancherCarteClasserEntrees();
   dessiner();
 }
 
@@ -32486,7 +32629,7 @@ function renderRegistre() {
     <div class="reg-sous">Traçabilité complète des animaux · conditionnalité PAC</div>
     ${tabBarHtml}
     <div class="reg-tuiles" id="registre-tuiles">${tuilesHtml}</div>
-    ${registreView === 'mouvements' ? carteClasserAchatHtml() : ''}
+    ${registreView === 'mouvements' ? carteClasserEntreesHtml() : ''}
     <div class="card reg-carte-filtres">
       <input type="text" id="registre-filtre" placeholder="Rechercher un numéro…" value="${echapperHtml(registreFiltre)}" autocomplete="off">
       <div class="reg-selects" id="registre-filtres"></div>
@@ -32521,7 +32664,7 @@ function renderRegistre() {
     btn.textContent = 'Export en cours...';
     Promise.resolve(exportRegistrePdf()).finally(() => { btn.disabled = false; btn.textContent = original; });
   };
-  brancherCarteClasserAchat();
+  brancherCarteClasserEntrees();
   renderRegistreBody();
 }
 
@@ -32539,15 +32682,26 @@ function declarationAnnuelleChiffres(annee) {
     agnelles: effectifADate('agnelle', annee + '-01-01'),
     agneauxNes: agneauxNesAnneeCivile(anneePrecedente)
   };
+  // animaux de l'inventaire de départ importés APRÈS ce 1er janvier : comptés présents depuis le début de leur campagne (dit à l'écran et dans le PDF)
+  const jour = annee + '-01-01', inventaireDebut = [];
+  ['brebis', 'beliers', 'agnelles'].forEach(c => effectifEntriesFor(c).forEach(e => {
+    const d = debutPresenceInventaire(e), enr = premierMouvementDate(e.mouvements, ['Entrée']), so = derniereSortieDate(e.mouvements);
+    if (d && d <= jour && enr > jour && !(so && so <= jour)) inventaireDebut.push(d);
+  }));
   const ratioDonneesInsuffisantes = anneePrecedente < premiereAnnee;
   let ratio = null;
   const brebisRatio = ratioDonneesInsuffisantes ? null : effectifADate('brebis', anneePrecedente + '-01-01');
   const agneauxNesRatio = ratioDonneesInsuffisantes ? null : agneauxNesAnneeCivile(anneePrecedente);
   const agneauxVendusRatio = ratioDonneesInsuffisantes ? null : agneauxVendusAnneeCivile(anneePrecedente);
   if (!ratioDonneesInsuffisantes && brebisRatio > 0) ratio = Math.round((agneauxVendusRatio / brebisRatio) * 1000) / 1000;
-  return { premiereAnnee, recensement, ratioDonneesInsuffisantes, brebisRatio, agneauxNesRatio, agneauxVendusRatio, ratio };
+  return { premiereAnnee, recensement, inventaireDebut: { nb: inventaireDebut.length, date: inventaireDebut.sort()[0] || null }, ratioDonneesInsuffisantes, brebisRatio, agneauxNesRatio, agneauxVendusRatio, ratio };
 }
 
+// Ligne « N animaux de l'inventaire de départ… » de la Déclaration (écran et PDF) ; '' s'il n'y en a pas
+function texteInventaireDeclaration(c) {
+  const i = c.inventaireDebut || { nb: 0 };
+  return i.nb ? i.nb + ' anima' + (i.nb > 1 ? 'ux' : 'l') + ' de l\'inventaire de départ, sans vraie date d\'entrée : compté' + (i.nb > 1 ? 's présents' : ' présent') + ' depuis le début de la campagne (' + formatDateFr(i.date) + ').' : '';
+}
 // Ratio affiché à 2 décimales, virgule française, sur l'écran ET dans le PDF (affichage seul : la valeur calculée par declarationAnnuelleChiffres n'est pas modifiée) ; null si non calculable
 function ratioDeclarationTexte(c) { return c.ratio === null || c.ratio === undefined ? null : c.ratio.toFixed(2).replace('.', ','); }
 /* Seuil réglementaire indicatif de l'aide ovine (ratio agneaux vendus ÷ brebis présentes) : repère de couleur, jamais une alerte */
@@ -32589,6 +32743,7 @@ function renderDeclarationAnnuelle() {
         ${tuile('Agnelles &gt;6 mois présentes', c.recensement.agnelles, tonDeclarationTuile('agnelles', c))}
         ${tuile('Agneaux nés en ' + (an - 1), c.recensement.agneauxNes, tonDeclarationTuile('agneauxNes', c))}
       </div>
+      ${texteInventaireDeclaration(c) ? `<div class="prm-note" id="decl-inventaire" style="margin:10px 0 0;">${texteInventaireDeclaration(c)}</div>` : ''}
     </div>`;
   const carteRatio = `
     <div class="card" id="decl-ratio">
@@ -32643,6 +32798,7 @@ function buildDeclarationAnnuellePdfBytes(annee, c) {
     pdfTuile(tonDeclarationTuile('agnelles', c), 'Agnelles >6 mois présentes', c.recensement.agnelles),
     pdfTuile(tonDeclarationTuile('agneauxNes', c), 'Agneaux nés en ' + (annee - 1), c.recensement.agneauxNes)
   ]);
+  if (texteInventaireDeclaration(c)) doc.note(texteInventaireDeclaration(c), 8.5);
   doc.section('Ratio PAC (aide ovine) · ' + (annee - 1), 'Calculé sur l\'année précédente');
   if (c.ratioDonneesInsuffisantes) {
     doc.note('Données insuffisantes (aucune donnée dans l\'appli avant ' + c.premiereAnnee + ').', 10);
@@ -34349,10 +34505,13 @@ const NOUVEAUX_ANIMAUX_ORIGINES_VALIDES = new Set(['née', 'achetée']);
 const NOUVEAUX_ANIMAUX_STATUT_BREBIS = { '': 'active', actif: 'active', mort: 'morte', vendu: 'vendue' };
 const NOUVEAUX_ANIMAUX_STATUT_BELIER = { '': 'actif', actif: 'actif', mort: 'mort', vendu: 'vendu' };
 
-/* Chantier EDE (interrupteur activé) : l'import répond à « Ce fichier est : Inventaire de départ | Achat » (sans réponse par défaut). Seules les lignes
-   « achetée » (ou sans origine, réponse Achat) sont marquées sur leur mouvement d'entrée (`importNature`, ajout seul) ; Achat : la provenance du fichier (`provenance`) est gardée et
-   ajoutée aux Partenaires. Inventaire de départ = jamais une entrée à notifier. Interrupteur désactivé : rien de marqué, provenance ignorée. */
+/* Réponse de l'éleveur à l'import « Nouveaux animaux », gardée sur le mouvement d'entrée (ajout seul), sans réponse d'office (27/12) :
+   - PREMIÈRE campagne dans Ovilog : « Ce fichier est : Inventaire de départ | Achat », pour tous les comptes. Inventaire de départ = toutes les lignes, même « achetée »
+     (jamais une entrée à notifier) ; l'origine du fichier reste dans la cause ;
+   - ensuite : la colonne Origine décide ; les lignes sans origine demandent « Achat | Né ici, oublié | Autre entrée ». Ces réponses : `motifEntree`, le même champ que la carte ;
+   - lignes « achetée », chantier EDE activé : `importNature: 'achat'` et la provenance du fichier, ajoutée aux Partenaires ; désactivé : rien de marqué, provenance ignorée. */
 function marqueNatureImport(champs) {
+  if (champs && champs.motifReponse) return { motifEntree: champs.motifReponse };
   if (!champs || !champs.importNature || String(champs.origine || '').toLowerCase() !== 'achetée') return {};
   const m = { importNature: champs.importNature };
   if (champs.importNature === 'achat' && champs.provenanceVal) m.provenance = champs.provenanceVal;
@@ -34573,7 +34732,7 @@ function creerAgnelleImport(champs, validation) {
   const dateEntree = validation.dateParsee || null;
   const dateMouvement = dateEntree || jourAujourdhuiISO();
   const ag = {
-    id: nouvelIdAnimalImporte(), eid: champs.eidVal, origine: champs.origine.toLowerCase() || (validation.sien ? 'née' : ''), dateEntree,   // origine inconnue : née ici si le n° porte notre indicatif, sinon rien de deviné
+    id: nouvelIdAnimalImporte(), eid: champs.eidVal, origine: champs.origine.toLowerCase() || (validation.sien || champs.motifReponse === 'naissance' ? 'née' : ''), dateEntree, createdAt: Date.now(),   // origine inconnue : née ici si le n° porte notre indicatif, sinon rien de deviné
     pere: champs.pereVal || '', mere: champs.mereVal || '', sanitaire: [], mouvements: []
   };
   ag.mouvements.push(Object.assign({ type: 'Entrée', cause: 'Import Nouveaux animaux (' + (champs.origine || '?') + ')', date: dateMouvement }, dateEntree ? {} : { dateInconnue: true }, marqueNatureImport(champs)));
@@ -34752,6 +34911,7 @@ function renderSectionNouveauxAnimaux(categorie, lignes) {
 
 function renderImportNouveauxAnimaux() {
   pageTitle.textContent = 'Import Nouveaux animaux';
+  const premiere = premiereCampagneOvilog();
   let lignesParCategorie = null; // { brebis: [...], belier: [...], agnelle: [...] }
 
   app.innerHTML = `
@@ -34762,16 +34922,17 @@ function renderImportNouveauxAnimaux() {
     </div>
     <div id="import-nouveaux-animaux-preview"></div>
     <div class="card hidden" id="import-na-nature" style="margin-top:14px;">
-      <div style="font-weight:600;margin-bottom:8px;">Ce fichier est :</div>
-      <div class="pc-seg2" style="max-width:420px;"><button type="button" class="opt-btn na-nature" data-val="inventaire">Inventaire de départ</button><button type="button" class="opt-btn na-nature" data-val="achat">Achat</button></div>
-      ${chantierEdeActif() ? '<div class="prm-note" style="margin:8px 0 0;">Inventaire de départ : aucune entrée à notifier. Achat : les animaux achetés deviennent des entrées à notifier à l\'EDE.</div>' : ''}
+      <div style="font-weight:600;margin-bottom:8px;">${premiere ? 'Ce fichier est :' : 'Lignes sans origine dans le fichier :'}</div>
+      <div class="pc-seg2" style="max-width:520px;">${REPONSES_MOTIF_ENTREE.filter(([k]) => premiere ? k === 'inventaire' || k === 'achat' : k !== 'inventaire').map(([k, l]) => `<button type="button" class="opt-btn na-nature" data-val="${k}">${l}</button>`).join('')}</div>
+      ${premiere ? `<div class="prm-note" style="margin:8px 0 0;">Inventaire de départ : votre troupeau, déjà là quand vous commencez Ovilog${chantierEdeActif() ? ' ; aucune entrée à notifier' : ''}. Achat : des animaux achetés${chantierEdeActif() ? ', entrées à notifier à l\'EDE' : ''}.</div>` : ''}
+      <div class="prm-note hidden" id="import-na-dates" style="margin:8px 0 0;"></div>
       <div class="prm-note hidden" id="import-na-vides" style="margin:8px 0 0;"></div>
       <div class="prm-alerte hidden" id="import-na-contradiction" style="margin:8px 0 0;"></div>
-      <div id="import-na-nature-err" class="error-box hidden" style="margin:8px 0 0;">Répondez d'abord : inventaire de départ ou achat.</div>
+      <div id="import-na-nature-err" class="error-box hidden" style="margin:8px 0 0;">Répondez d'abord : ${premiere ? 'inventaire de départ ou achat' : 'achat, né ici ou autre entrée'}.</div>
     </div>
     <button class="btn btn-primary hidden" id="btn-confirm-import-nouveaux-animaux" style="margin-top:14px;">Confirmer l'import</button>
   `;
-  let natureImport = null;   // « Inventaire de départ » | « Achat », jamais choisi d'office
+  let natureImport = null;   // réponse de l'éleveur (REPONSES_MOTIF_ENTREE), jamais choisie d'office
   document.querySelectorAll('.na-nature').forEach(b => b.onclick = () => {
     natureImport = b.dataset.val;
     document.querySelectorAll('.na-nature').forEach(x => x.classList.toggle('selected', x === b));
@@ -34779,18 +34940,24 @@ function renderImportNouveauxAnimaux() {
     majNature();
   });
   const lignesACreer = () => lignesParCategorie ? ['brebis', 'belier', 'agnelle'].flatMap(c => lignesParCategorie[c].filter(l => l.type === 'nouvelle' && l.validation.valide)) : [];
-  // La question est posée quand la réponse sert : chantier EDE activé, ou au moins une ligne sans origine (interrupteur désactivé compris)
-  const questionNature = () => chantierEdeActif() || lignesACreer().some(l => l.validation.origineVide);
-  // Origines vides, et contradictions entre le fichier et la réponse : dites AVANT l'import ; la ligne du fichier prime toujours
+  // Première campagne : la question vaut pour tout le fichier ; ensuite, seulement pour les lignes sans origine
+  const questionNature = () => premiere ? lignesACreer().length > 0 : lignesACreer().some(l => l.validation.origineVide);
+  // Origines vides, contradictions entre le fichier et la réponse, dates d'un inventaire : dites AVANT l'import
   function majNature() {
-    const L = lignesACreer(), nb = o => L.filter(l => l.champs.origine.toLowerCase() === o).length, vides = nb(''), lignes = n => n + ' ligne' + (n > 1 ? 's' : '');
-    const v = document.getElementById('import-na-vides'), c = document.getElementById('import-na-contradiction');
-    v.textContent = vides ? lignes(vides) + ' sans origine dans le fichier : « Achat » = motif « Achat » ; « Inventaire de départ » = « Naissance » si le n° porte votre indicatif, sinon « Autre entrée ».' : '';
-    v.classList.toggle('hidden', !vides);
-    const texte = natureImport === 'achat' && nb('née') ? lignes(nb('née')) + ' du fichier porte' + (nb('née') > 1 ? 'nt' : '') + ' « née » alors que vous répondez « Achat » : la ligne du fichier prime, le motif ne sera pas « Achat ».'
-      : natureImport === 'inventaire' && nb('achetée') ? lignes(nb('achetée')) + ' du fichier porte' + (nb('achetée') > 1 ? 'nt' : '') + ' « achetée » alors que vous répondez « Inventaire de départ » : la ligne du fichier prime, le motif sera « Achat », sans entrée à notifier.' : '';
-    c.textContent = texte;
-    c.classList.toggle('hidden', !texte);
+    const L = lignesACreer(), nb = o => L.filter(l => l.champs.origine.toLowerCase() === o).length, vides = nb(''), lignes = n => n + ' ligne' + (n > 1 ? 's' : ''), nt = n => n > 1 ? 'nt' : '';
+    const v = document.getElementById('import-na-vides'), c = document.getElementById('import-na-contradiction'), d = document.getElementById('import-na-dates');
+    v.textContent = premiere ? '' : vides ? lignes(vides) + ' sans origine. ' + ({ achat: 'Motif « Achat ».', naissance: 'Motif « Naissance », détail « oubli ».', autre: 'Motif « Autre entrée ».' }[natureImport] || 'Les autres lignes suivent la colonne Origine du fichier.') : '';
+    v.classList.toggle('hidden', !v.textContent);
+    const texte = natureImport === 'achat' && nb('née') ? lignes(nb('née')) + ' du fichier porte' + nt(nb('née')) + ' « née » alors que vous répondez « Achat » : la ligne du fichier prime, le motif ne sera pas « Achat ».'
+      : natureImport === 'inventaire' && nb('achetée') ? lignes(nb('achetée')) + ' du fichier porte' + nt(nb('achetée')) + ' « achetée » : l\'origine « Acheté » reste sur la fiche, le motif d\'entrée est « Inventaire de départ ».' : '';
+    c.textContent = premiere ? texte : '';
+    c.classList.toggle('hidden', !c.textContent);
+    // inventaire : un animal sans date, ou daté du jour de l'import, compte depuis le début de la campagne ; une autre date tombée pendant la campagne compte telle quelle
+    const debut = campagneDateDebutISO(), auj = jourAujourdhuiISO();
+    const tardifs = natureImport === 'inventaire' && debut ? L.filter(l => l.validation.dateParsee && l.validation.dateParsee > debut && l.validation.dateParsee !== auj).length : 0;
+    d.textContent = natureImport !== 'inventaire' || !debut ? '' : 'Sans date d\'entrée, ou avec la date d\'aujourd\'hui, un animal compte présent depuis le début de la campagne (' + formatDateFr(debut) + ').'
+      + (tardifs ? ' ' + lignes(tardifs) + ' porte' + nt(tardifs) + ' une autre date de la campagne : ' + (tardifs > 1 ? 'ces animaux comptent' : 'cet animal compte') + ' à partir de cette date. S\'' + (tardifs > 1 ? 'ils étaient' : 'il était') + ' déjà là, laissez la date vide dans le fichier.' : '');
+    d.classList.toggle('hidden', !d.textContent);
   }
 
   function renderPreview() {
@@ -34883,9 +35050,11 @@ function renderImportNouveauxAnimaux() {
           // onglet) aurait déjà créé cet EID -- jamais une création en
           // double silencieuse.
           if (resoudreDoublonNouvelAnimal(ligne.champs.eidVal)) return;
-          if (ligne.validation.origineVide && natureImport === 'achat') ligne.champs.origine = 'achetée';   // origine vide + réponse « Achat » : acheté
-          if (chantierEdeActif() && natureImport) {
-            ligne.champs.importNature = natureImport;
+          if (premiere && natureImport === 'inventaire') ligne.champs.motifReponse = 'inventaire';   // toutes les lignes ; l'origine du fichier reste dans la cause
+          else if (ligne.validation.origineVide && natureImport === 'achat') ligne.champs.origine = 'achetée';   // origine vide + réponse « Achat » : acheté
+          else if (ligne.validation.origineVide && !premiere) ligne.champs.motifReponse = natureImport;   // « Né ici, oublié » | « Autre entrée »
+          if (chantierEdeActif()) {
+            ligne.champs.importNature = 'achat';   // seules les lignes « achetée » sont marquées (marqueNatureImport)
             const connu = ligne.champs.provenanceVal ? (DB.acheteurs || []).find(x => x.toLowerCase() === ligne.champs.provenanceVal.toLowerCase()) : null;
             if (connu) ligne.champs.provenanceVal = connu;   // même partenaire, même orthographe que la liste
             const m = marqueNatureImport(ligne.champs);
@@ -37363,6 +37532,7 @@ function causeSortieEde(mv, categorie) {
 function causeEntreeEde(mv) {
   if (!mv || typeof mv !== 'object') return null;
   if (mv.retourPret === true) return causeEde('P');
+  if (reponseMotifEntree(mv) === 'inventaire') return null;   // inventaire de départ : jamais une entrée à notifier
   if (mv.type === 'Entrée' && (/^achat/i.test(String(mv.cause || '')) || mv.importNature === 'achat')) return causeEde('A');   // import « Nouveaux animaux » marqué Achat (jamais l'inventaire de départ)
   return null;
 }
@@ -37583,7 +37753,7 @@ function mouvementsEde() {
 function importsAClasserEde() {
   const out = [];
   [['brebis', DB.brebis || []], ['beliers', DB.beliers || []], ['agnelles', DB.agnelles || []]].forEach(([k, arr]) => arr.forEach(a => (a.mouvements || []).forEach(m => {
-    if (!m || m.type !== 'Entrée' || m.importNature || !/^Import Nouveaux animaux \(achet/i.test(String(m.cause || ''))) return;
+    if (!m || m.type !== 'Entrée' || m.importNature || reponseMotifEntree(m) === 'inventaire' || !/^Import Nouveaux animaux \(achet/i.test(String(m.cause || ''))) return;
     if (!m.date || horsPerimetreEde(m.date)) return;
     out.push({ cat: k, animal: a, m });
   })));
@@ -39038,8 +39208,8 @@ function contenuModeEmploi(cle) {
     { titre: 'À l\'import dans Ovilog', textes: ['Ce fichier ne crée jamais d\'animal : il complète des fiches déjà dans Ovilog. Un n° déjà rempli n\'est jamais remplacé, et deux n° qui ne correspondent pas vous sont montrés : rien n\'est corrigé tout seul. Les béliers ne sont pas concernés (leur n° de travail est libre).', 'Rien n\'est enregistré avant la confirmation de l\'import.'] }] };
   if (cle === 'nouveaux-animaux') return { titre: 'Nouveaux animaux', fichier: 'Modele_Nouveaux_Animaux.xlsx', sections: [
     { titre: 'À quoi sert ce fichier', textes: ['Entrer beaucoup d\'animaux d\'un coup : démarrage avec le troupeau existant, ou gros achat. Un onglet par catégorie : Brebis, Béliers, Agnelles (les agnelles restent à part des brebis jusqu\'au changement de campagne).'] },
-    colonnes([['Origine', '« née » (ici) ou « achetée » ; vide : Ovilog demande « Inventaire de départ » ou « Achat »'], ['N° officiel (ou EID)', 'FR + 11 chiffres, ou EID de 15 chiffres : obligatoire'], ['Date d\'entrée', 'JJ-MM-AAAA (agnelles : date du tri ou d\'entrée)'], ['Statut', '« actif » (« mort », « vendu » rarement) ; pas pour les agnelles'], ['Père / Mère', 'Facultatif, le n° officiel (FR + 11 chiffres) ; un n° court est à confirmer à l\'import'], ['N° de travail', 'Brebis, agnelles : n° ou n° complet, l\'un suffit'], ['Béliers', 'Un seul n° de travail, écrit librement'], ['Provenance', 'Facultatif : le vendeur d\'un animal acheté']]),
-    { titre: 'À l\'import dans Ovilog', textes: ['Une ligne sans n° officiel n\'est pas lue. Un n° officiel déjà dans Ovilog n\'est jamais créé en double : la ligne peut seulement compléter le n° de travail ou les parents de la fiche (un n° déjà rempli n\'est jamais remplacé). Si un parent est déjà dans Ovilog, les fiches sont reliées.', 'Rien n\'est enregistré avant la confirmation de l\'import.'] }] };
+    colonnes([['Origine', '« née » (ici) ou « achetée » ; vide : Ovilog vous demande le motif'], ['N° officiel (ou EID)', 'FR + 11 chiffres, ou EID de 15 chiffres : obligatoire'], ['Date d\'entrée', 'JJ-MM-AAAA. Troupeau de départ : laissez vide si vous ne la connaissez pas'], ['Statut', '« actif » (« mort », « vendu » rarement) ; pas pour les agnelles'], ['Père / Mère', 'Facultatif, le n° officiel (FR + 11 chiffres) ; un n° court est à confirmer à l\'import'], ['N° de travail', 'Brebis, agnelles : n° ou n° complet, l\'un suffit'], ['Béliers', 'Un seul n° de travail, écrit librement'], ['Provenance', 'Facultatif : le vendeur d\'un animal acheté']]),
+    { titre: 'À l\'import dans Ovilog', textes: ['La première campagne, Ovilog demande « Inventaire de départ » (votre troupeau, déjà là) ou « Achat ». Sans date d\'entrée, un animal de l\'inventaire compte présent depuis le début de la campagne. Un oubli se corrige : Registre, « Classer les entrées ».', 'Une ligne sans n° officiel n\'est pas lue. Un n° officiel déjà dans Ovilog n\'est jamais créé en double : la ligne peut seulement compléter le n° de travail ou les parents de la fiche (un n° déjà rempli n\'est jamais remplacé). Si un parent est déjà dans Ovilog, les fiches sont reliées.', 'Rien n\'est enregistré avant la confirmation de l\'import.'] }] };
   if (cle === 'cellules') return { titre: 'Cellules par brebis', fichier: 'Modele_Cellules.xlsx', sections: [
     { titre: 'À quoi sert ce fichier', textes: ['Recopier le comptage cellulaire de chaque brebis (papier du contrôle, suivi CLS). Plusieurs échantillons par campagne sont possibles, jamais deux le même jour pour une brebis.'] },
     colonnes([['N° brebis', 'N° de travail, n° de travail complet, n° d\'ordre ou n° officiel'], ['N° d\'échantillon', 'Facultatif : le n° du papier'], ['Cellules', 'Le chiffre du papier, tel quel']]),

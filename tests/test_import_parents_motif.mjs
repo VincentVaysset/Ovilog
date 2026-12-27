@@ -4,7 +4,7 @@
       d'un import « Achat » (chantier activé) sont à notifier. 2. Parents reliés sur 11 chiffres seulement (jamais 5), mère parmi les femelles, père parmi les
       béliers, présents, sortis ou archivés ; parent extérieur en 11 chiffres sans lien ; n° court du fichier confirmé dans l'aperçu. 3. Copie fictive d'un lot de
       23 agnelles achetées. 4. Agnelle achetée devenue brebis comme les autres (mise bas, bilan, traite, lots) ; deux brebis de même n° d'ordre : choix en
-      11 chiffres. 5. Carte « Classer en achat » : rien de coché, confirmation, cause jamais réécrite, aucune entrée à notifier, Annuler = données exactes.
+      11 chiffres. 5. Carte « Classer les entrées » : rien de coché, confirmation, cause jamais réécrite, aucune entrée à notifier, Annuler = données exactes.
       6. Libellés des sorties, statuts, filtre « Toutes les ventes ». Échoue avec l'ancien code. Indicatifs fictifs 000456 (élevage) et 000789 (vendeur). */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
@@ -13,9 +13,9 @@ const canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' 
 const eq = (a, b, msg) => check(JSON.stringify(canon(a)) === JSON.stringify(canon(b)), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
 
-const prep = ({ ind, ede }) => {
+const prep = ({ ind, ede, premiere }) => {
   DB = migrateData({}); saveData = () => true; saveData.ecritStockage = false;
-  DB.campagneDebut = 2026; DB.campagneDateDemarrage = '2026-10-01'; DB.campagneInitialisee = true;
+  DB.campagneDebut = 2026; DB.campagneDateDemarrage = premiere ? null : '2026-10-01'; DB.campagneInitialisee = !premiere;
   DB.exploitation = Object.assign(DB.exploitation || {}, { indicatifMarquage: ind, prefixeEid: '' });
   DB.registre = { brebis: {}, beliers: {}, agnelles: {} }; DB.lots = []; DB.mouvementsCollectifs = []; DB.brebis = []; DB.beliers = []; DB.agnelles = [];
   window.OvilogSync = window.OvilogSync || {};
@@ -48,25 +48,28 @@ for (const pc of [true, false]) {
   // ---------- 1. motif d'entrée
   // clé : origine écrite + élevage de naissance ; n° différents par catégorie
   const CAS = [['achetée', '000789'], ['achetée', '000456'], ['née', '000456'], ['née', '000789'], ['', '000456'], ['', '000789']];
-  for (const ede of [false, true]) for (const ind of ['000456', '']) for (const reponse of ['achat', 'inventaire']) {
-    const N = T + ' · EDE ' + (ede ? 'activé' : 'désactivé') + ' · indicatif ' + (ind || 'vide') + ' · réponse ' + reponse;
-    await page.evaluate(prep, { ind, ede });
+  for (const ede of [false, true]) for (const ind of ['000456', '']) for (const [premiere, reponse] of [[true, 'inventaire'], [true, 'achat'], [false, 'achat'], [false, 'naissance'], [false, 'autre']]) {
+    const N = T + (premiere ? ' · 1re campagne' : ' · campagnes suivantes') + ' · EDE ' + (ede ? 'activé' : 'désactivé') + ' · indicatif ' + (ind || 'vide') + ' · réponse ' + reponse;
+    await page.evaluate(prep, { ind, ede, premiere });
     const L = (c, i0) => CAS.map(([o, i], k) => c === 'agnelles' ? [o, i + '7' + i0 + '00' + k, '15-12-2026'] : [o, i + '5' + i0 + '00' + k, '15-12-2026', 'actif']);
     await charger({ brebis: L('brebis', 1), beliers: L('beliers', 2), agnelles: L('agnelles', 3) });
     check(await visible('#import-na-nature'), N + ' : des origines vides : la question est posée, interrupteur activé ou non');
-    check(await visible('#import-na-vides'), N + ' : les lignes sans origine sont annoncées');
+    eq(await visible('#import-na-vides'), !premiere, N + ' : campagnes suivantes : les lignes sans origine sont annoncées');
+    eq(await page.evaluate(() => [...document.querySelectorAll('.na-nature')].map(b => b.textContent)), premiere ? ['Inventaire de départ', 'Achat'] : ['Achat', 'Né ici, oublié', 'Autre entrée'], N + ' : réponses proposées');
     eq(await page.evaluate(() => document.querySelectorAll('.na-nature.selected').length), 0, N + ' : aucune réponse d\'office');
     await page.click('#btn-confirm-import-nouveaux-animaux');
     eq(await page.evaluate(() => DB.brebis.length + DB.beliers.length + DB.agnelles.length), 0, N + ' : sans réponse, rien d\'importé');
     await page.click('.na-nature[data-val="' + reponse + '"]');
-    check(await visible('#import-na-contradiction'), N + ' : contradiction entre le fichier et la réponse signalée avant l\'import');
-    check((await texte('#import-na-contradiction')).includes(reponse === 'achat' ? '« née »' : '« achetée »'), N + ' : elle nomme les lignes : ' + await texte('#import-na-contradiction'));
+    eq(await visible('#import-na-contradiction'), premiere, N + ' : contradiction entre le fichier et la réponse signalée avant l\'import');
+    if (premiere) check((await texte('#import-na-contradiction')).includes(reponse === 'achat' ? '« née »' : '« achetée »'), N + ' : elle nomme les lignes : ' + await texte('#import-na-contradiction'));
     eq([await page.evaluate(() => !!document.getElementById('import-avertissement-indicatif')), await page.evaluate(() => !!document.getElementById('import-avertissement-achetee-ici'))], ind ? [true, true] : [false, false], N + ' : « née » d\'un autre indicatif et « achetée » avec le nôtre signalées');
     await page.click('#btn-confirm-import-nouveaux-animaux'); await page.waitForTimeout(100);
-    const attendu = ['Achat', 'Achat', 'Naissance', ind ? 'Autre entrée' : 'Naissance', reponse === 'achat' ? 'Achat' : ind ? 'Naissance' : 'Autre entrée', reponse === 'achat' ? 'Achat' : 'Autre entrée'];
+    // née (fichier) : « Naissance » seulement si la date tombe dans la campagne de naissance : boucles 7 des agnelles, jamais les 5 des brebis et béliers
+    const attendu = k => { const nee = k === 'agnelles' ? 'Naissance' : 'Autre entrée', vide = { achat: 'Achat', naissance: 'Naissance', autre: 'Autre entrée' }[reponse];
+      return reponse === 'inventaire' ? CAS.map(() => 'Inventaire de départ') : ['Achat', 'Achat', nee, ind ? 'Autre entrée' : nee, vide, vide]; };
     const r = await page.evaluate(() => { const o = {}; for (const k of ['brebis', 'beliers', 'agnelles']) o[k] = DB[k].map(a => [libelleTypeMouvement(a.mouvements[0], a), registreMouvementsRows().find(x => x.eid === a.eid).type, causeEntreeEde(a.mouvements[0]) ? 'à notifier' : '-', a.mouvements[0].date]); return o; });
-    const notif = ede && reponse === 'achat' ? ['à notifier', 'à notifier', '-', '-', 'à notifier', 'à notifier'] : ['-', '-', '-', '-', '-', '-'];
-    for (const k of ['brebis', 'beliers', 'agnelles']) eq(r[k], attendu.map((m, i) => [m, m, notif[i], '2026-12-15']), N + ' · ' + k);
+    const v = ede && reponse !== 'inventaire' ? 'à notifier' : '-', w = reponse === 'achat' ? v : '-', notif = [v, v, '-', '-', w, w];
+    for (const k of ['brebis', 'beliers', 'agnelles']) eq(r[k], attendu(k).map((m, i) => [m, m, notif[i], '2026-12-15']), N + ' · ' + k);
     if (!ede) eq(await page.evaluate(() => JSON.stringify(DB).includes('importNature')), false, N + ' : interrupteur désactivé, aucune donnée du chantier');
   }
   // pas d'origine vide et interrupteur désactivé : aucune question (comme avant) ; texte inconnu : ligne invalide
@@ -83,7 +86,7 @@ for (const pc of [true, false]) {
     return [t('00078951001', m('Achat')), t('00078951001', m('Achat (import fichier vendeur)')), t('00045671001', m('Tri (renouvellement)'), [nais]), t('00078951001', m('Renouvellement (agnelle devenue brebis)')),
       t('00045671001', m('Import (fichier généalogie UNOTEC)')), t('00045671001', m('Import (fichier généalogie UNOTEC)'), [nais]), t('00045671001', m('Import (fichier généalogie UNOTEC)'), [nais], { origine: 'née' }), t('00078971001', m('Import (fichier généalogie UNOTEC)')),
       t('00045651001', m('Création (ajout manuel)')), t('00078951001', m('Création (ajout manuel)')), t('00078951001', m('Création (ajout manuel)'), [], { origine: 'née' }), t('51001', m('')), t('00078951001', m('Création (ajout manuel)', { motifEntree: 'achat' }))];
-  }), ['Achat', 'Achat', 'Gardée (renouvellement)', "Passage d'agnelle à brebis", 'Naissance', 'Gardée (renouvellement)', 'Gardée (renouvellement)', 'Autre entrée', 'Naissance', 'Autre entrée', 'Autre entrée', 'Autre entrée', 'Achat'], T + ' : motifs des autres entrées');
+  }), ['Achat', 'Achat', 'Gardée (renouvellement)', "Passage d'agnelle à brebis", 'Autre entrée', 'Gardée (renouvellement)', 'Gardée (renouvellement)', 'Autre entrée', 'Autre entrée', 'Autre entrée', 'Autre entrée', 'Autre entrée', 'Achat'], T + ' : motifs des autres entrées');
 
   // ---------- 2 et 3. parents : 23 agnelles achetées (copie fictive), mères et pères du vendeur, avec NOS bêtes de même n° d'ordre dans l'inventaire
   await page.evaluate(prep, { ind: '000456', ede: true });
@@ -94,7 +97,7 @@ for (const pc of [true, false]) {
   });
   const lot = Array.from({ length: 23 }, (_, i) => ['achetée', '000789' + (71191 + i), '15-12-2026', i === 22 ? '' : '00012341041', '0007896' + String(1005 + i)]);
   await charger({ agnelles: lot });
-  await page.click('.na-nature[data-val="achat"]'); await page.click('#btn-confirm-import-nouveaux-animaux'); await page.waitForTimeout(100);
+  await page.click('#btn-confirm-import-nouveaux-animaux'); await page.waitForTimeout(100);
   const q = await page.evaluate(() => DB.agnelles.map(a => { const h = document.createElement('div'); h.innerHTML = genealogieNaissanceHtml(a, null, null, null); return [registreMouvementsRows().find(r => r.eid === a.eid).type, [...h.querySelectorAll('.gen-parent')].map(x => x.textContent.replace(/\s+/g, ' ').trim()), h.querySelectorAll('button').length, 'mereLien' in a || 'pereLien' in a]; }));
   eq(q.length, 23, T + ' : 23 agnelles créées');
   q.forEach((x, i) => eq(x, ['Achat', ['Mère : FR 000789 6' + (1005 + i)].concat(i === 22 ? [] : ['Père : FR 000123 41041']), 0, false], T + ' : agnelle achetée n° ' + (i + 1) + ' : Achat, mère puis père en 11 chiffres, aucun lien'));
@@ -170,7 +173,7 @@ for (const pc of [true, false]) {
   eq(await page.evaluate(() => { const r = retrouverAnimalImport('71191', [f('u', '00045651001', { numeroCourtTravailSieol: '71191' }), f('v', '00045671191')]); return [r.type, (r.candidats || []).map(c => c.id)]; }), ['choix', ['u', 'v']], T + ' : import : n° de travail de l\'une et n° d\'ordre de l\'autre : à choisir');
   eq(await page.evaluate(() => { const r = verifierMereAgneau(resoudreAnimalMereAgneau('71191', []), groupeMereAgneau([], []), []); return [r.titre, r.candidats.length]; }), ['Plusieurs animaux', 2], T + ' : Vérifier mères et agneaux : liste de choix');
 
-  // ---------- 5. carte « Classer en achat »
+  // ---------- 5. carte « Classer les entrées »
   await page.clock.setFixedTime(new Date('2026-12-24T09:00:00'));
   await page.evaluate(prep, { ind: '000456', ede: true });
   await page.evaluate(() => {
@@ -180,17 +183,17 @@ for (const pc of [true, false]) {
     DB.registre.brebis['250000078959001'] = { mouvements: e('m5', 'Création (ajout manuel)', '2026-11-02') };
     window.__avant = JSON.stringify(DB); registreView = 'mouvements'; render('registre');
   });
-  check(/4 « Autre entrée »/.test(await texte('#carte-classer-achat')), T + ' : carte : 4 entrées, ajout manuel compris : ' + await texte('#carte-classer-achat'));
-  await page.click('#btn-classer-achat');
+  check(/5 « Autre entrée » à classer/.test(await texte('#carte-classer-entrees')), T + ' : carte : 5 entrées, ajout manuel compris : ' + await texte('#carte-classer-entrees'));
+  await page.click('#btn-classer-entrees');
   eq(await page.evaluate(() => [...document.querySelectorAll('.ca-groupe label b')].map(x => x.textContent)), ['Import « Nouveaux animaux », « née » dans le fichier', 'Création (ajout manuel)', 'Création (ajout manuel)'], T + ' : groupées par import et par date');
-  eq(await page.evaluate(() => [document.querySelectorAll('#classer-achat input:checked').length, document.getElementById('ca-valider').disabled]), [0, true], T + ' : rien de coché d\'office');
+  eq(await page.evaluate(() => [document.querySelectorAll('#classer-entrees input:checked').length, document.getElementById('ca-valider').disabled]), [0, true], T + ' : rien de coché d\'office');
   await page.locator('.ca-groupe-chk').nth(2).check(); await page.locator('.ca-groupe-chk').nth(1).check();
-  await page.click('#ca-valider');
+  await page.click('.ca-motif[data-val="achat"]'); await page.click('#ca-valider');
   eq(await page.evaluate(() => JSON.stringify(DB) === window.__avant), true, T + ' : rien d\'écrit avant la confirmation');
-  await page.click('#qc-oui'); await page.waitForTimeout(100);
+  await page.click('#ca-oui'); await page.waitForTimeout(100);
   eq(await page.evaluate(() => ({ types: registreMouvementsRows().map(r => r.eid.slice(-5) + ' ' + r.type).sort(), causes: DB.beliers.map(b => b.mouvements[0].cause), notif: DB.beliers.concat(DB.agnelles).some(b => causeEntreeEde(b.mouvements[0])) || causeEntreeEde(DB.registre.brebis['250000078959001'].mouvements[0]) || false, classer: importsAClasserEde().length, sansMarque: JSON.stringify(DB).replace(/,"motifEntree":"achat"/g, '') === window.__avant })),
-    { types: ['42001 Achat', '42002 Achat', '42003 Naissance', '59001 Achat', '71001 Autre entrée'], causes: ['Création (ajout manuel)', 'Création (ajout manuel)', 'Création (ajout manuel)'], notif: false, classer: 0, sansMarque: true }, T + ' : classées : Achat affiché, cause intacte, aucune entrée à notifier, rien d\'autre écrit');
-  check(/1 « Autre entrée »/.test(await texte('#carte-classer-achat')), T + ' : reste 1 entrée');
+    { types: ['42001 Achat', '42002 Achat', '42003 Achat', '59001 Achat', '71001 Autre entrée'], causes: ['Création (ajout manuel)', 'Création (ajout manuel)', 'Création (ajout manuel)'], notif: false, classer: 0, sansMarque: true }, T + ' : classées : Achat affiché, cause intacte, aucune entrée à notifier, rien d\'autre écrit');
+  check(/1 « Autre entrée »/.test(await texte('#carte-classer-entrees')), T + ' : reste 1 entrée');
   await page.click('#sup-snack-annuler'); await page.waitForTimeout(80);
   eq(await page.evaluate(() => JSON.stringify(DB) === window.__avant), true, T + ' : Annuler = données exactes d\'avant');
 

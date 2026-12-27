@@ -7,3 +7,4 @@ Où : Mobile
 - « Recensement » : brebis, béliers, agnelles de plus de 6 mois présents au 1er janvier, et agneaux nés dans l'année.
 - « Ratio PAC » : agneaux vendus ÷ brebis présentes au 1er janvier.
 - Choisissez l'année, puis « Export PDF ».
+- Animaux de l'inventaire de départ importés après ce 1er janvier : comptés présents depuis le début de la campagne ; une ligne le dit.

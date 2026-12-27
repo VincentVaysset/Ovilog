@@ -9,7 +9,7 @@ Où : Mobile
 - Ordre : les plus âgées d'abord, puis par n°.
 - Tapez un n° pour filtrer ; un bip ouvre directement la fiche.
 - Rond « + » en bas : écran « Nouvelle brebis » (« Scanner ou saisir le n° »). Sans date d'entrée, la fiche indique
-  « Date d'entrée : inconnue ».
+  « Date d'entrée : inconnue ». La première campagne, dites si c'est « Inventaire de départ », « Achat » ou « Né ici, oublié » (facultatif).
 
 ## La fiche
 
