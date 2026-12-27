@@ -89,7 +89,7 @@ check(await $t('#lt-creer') === 'Créer le lot de réforme' && await page.evalua
 await page.click('#lt-creer'); await page.waitForSelector('#lt-table');
 check(await page.evaluate(() => { const l = DB.lots[DB.lots.length - 1]; return l.type === 'reforme' && l.membres.length === 0; }), 'lot de réforme créé vide');
 await jeu(); await page.fill('#lt-nom', ''); await page.click('#lt-creer');
-check(/Donne un nom au lot/.test(await $t('#lt-erreurs')) && await page.evaluate(() => DB.lots.length) === 1, 'nom obligatoire, rien créé');
+check(/Donnez un nom au lot/.test(await $t('#lt-erreurs')) && await page.evaluate(() => DB.lots.length) === 1, 'nom obligatoire, rien créé');
 console.log('OK 2 éponge (pose + 16 j), recherche, réforme, validation du nom : lots créés vides.');
 
 // ================================================================ 3. étape 2 : groupe Mises bas, colonnes, tri, filtres d'entonnoir
