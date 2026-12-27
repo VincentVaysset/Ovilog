@@ -12,3 +12,6 @@ Où : PC
   quelques secondes pour revenir en arrière. Si un agneau est bouclé, soigné ou sorti : « Suppression impossible ».
 - « Modifier l'agnelage », puis « Retirer » un agneau bouclé : une confirmation donne son n°. Il n'est effacé qu'à l'enregistrement, et
   « Annuler » reste possible quelques secondes.
+- Corriger la date dans « Modifier l'agnelage » : la naissance des agneaux, leurs soins au bouclage et la mise à la traite suivent. Ovilog le
+  dit dans une seule question, et « Annuler » remet tout comme avant. Une date changée à la main ne bouge pas.
+- Des agneaux n'ont pas la date de leur mise bas (ancienne correction) : une carte les montre, « Corriger » les règle tous d'un coup.

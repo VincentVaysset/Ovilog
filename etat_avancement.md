@@ -14,7 +14,8 @@ Plan validé par le propriétaire le 27/12, un commit par lot. Ordre : 1, 3, 2, 
 - **Lot Imports (fait, validé)** : onglet absent jamais remplacé, colonnes reconnues à leur titre, lignes vides sautées, cahier SIEOL sans date signalé, contenu d'une sauvegarde dit avant de remplacer (`test_imports_fichiers_faux`). Écrans non refaits.
 - **Lot 4 (fait, validé)** : vente ou mort future, sortie sans date ou avant la naissance refusées ; date douteuse = UNE question « Date à vérifier », jamais deux de suite (`test_dates_impossibles`).
 - **Écran « Changement de campagne » (codé, à montrer avant de pousser)** : « Voir la fiche » et « C'est vu » seulement ; la saisie vue reste archivée sur l'appareil, avec Annuler. « Prendre la saisie hors réseau » : abandonné par le propriétaire.
-- **Lots 5 et 7** : pas validés, ne pas coder. Plans simplifiés demandés le 27/12 : lot 5 = une seule question puis Annuler ; lot 7 = une carte seulement s'il y a un doublon, une phrase, deux boutons.
+- **Ordre validé le 27/12** : raccourcis, lot 5, lot 7, « Confirmer ? » (lot à part), lot 8. Rien de cela n'est poussé avant d'avoir été montré au propriétaire. Lot 6 (textes non échappés) absent de cet ordre : à lui rappeler.
+- **Lot 5 (codé, à montrer)** : la date de mise bas corrigée fait suivre naissance, soins au bouclage et mise à la traite, en une question ; carte des naissances déjà décalées.
 - **Raccourcis des lots 2 et Imports (codés, à montrer avant de pousser)** : bandeau au lieu du message, écran sans « Reportées », « Vos autres appareils » seulement s'il y en a, une phrase pour restaurer, moins de messages à l'import.
 - **Lot 8** : aussi le mot « roster » et le libellé « Vendre » d'une agnelle.
 - **Pour plus tard, sans coder** : simplifier les imports pour les éleveurs peu à l'aise en informatique. Un seul bouton « Importer » qui reconnaît le fichier, démarrage sans Excel (bip en série ou saisie dans Ovilog), aperçu en mots simples, Annuler.

@@ -14877,6 +14877,91 @@ function ensureLambEntreeMouvement(l, dateNaissance) {
   }
 }
 
+/* ---------- Date d'une mise bas corrigée (lot 5, 27/12/2026) ----------
+   Ce qui en venait suit, sur toutes les fiches du même animal (agneau, agnelle gardée, brebis, registre ; reliées par les 11 chiffres) : la naissance et
+   les soins au bouclage encore datés de l'ancienne date, et la mise à la traite calculée (traiteSuivieMv). Une date changée à la main ne bouge jamais.
+   suivreDateMiseBas écrit en mémoire et rend le journal (remettreJournal = état d'avant) : sert à la question (essai remis aussitôt) comme à l'écriture. */
+const estNaissanceMv = m => !!m && (m.type === TYPE_MVT.NAISSANCE || (m.type === TYPE_MVT.ENTREE && /^naissance/i.test(String(m.cause || ''))));
+const remettreJournal = j => j.slice().reverse().forEach(([o, v]) => { o.date = v; });
+function fichesParNumeroOfficiel() {
+  const idx = new Map(), noter = (eid, x) => { const n = onzeChiffres(eid); if (n && x.fiche) idx.set(n, (idx.get(n) || []).concat([x])); };
+  ['brebis', 'beliers', 'agnelles'].forEach(c => {
+    (DB[c] || []).forEach((f, i) => { if (f) noter(f.eid, { liste: c, place: i, fiche: f }); });
+    Object.entries((DB.registre && DB.registre[c]) || {}).forEach(([eid, f]) => noter(eid, { registre: c, eid, fiche: f }));
+  });
+  return idx;
+}
+// Copies des fiches touchées (mère, mères adoptives, fiches de l'agneau) : « Annuler » les remet telles quelles
+function photoFiches(fiches) { return fiches.map(x => Object.assign({}, x, { fiche: copieProfonde(x.fiche) })); }
+function remettrePhoto(photo) { photo.forEach(x => { if (x.liste) remettreFiche(x.liste, x.fiche, x.place); else { DB.registre[x.registre] = DB.registre[x.registre] || {}; DB.registre[x.registre][x.eid] = x.fiche; } }); }
+/* mbs : [{ mere, ag, lambs, ancienne, neuve }] ; ancienne null = toute naissance d'une autre date (carte de réparation). changer() écrit la date de la
+   mise bas elle-même, entre le relevé des mises à la traite calculées et leur mise à jour. */
+function suivreDateMiseBas(mbs, changer) {
+  const idx = fichesParNumeroOfficiel(), journal = [], R = { journal, naissances: 0, soins: 0, finDelai: null, traites: [] };
+  const poser = (o, v) => { if (o.date !== v) { journal.push([o, o.date]); o.date = v; } };
+  const suivies = [...new Set(mbs.flatMap(x => [x.mere, ...x.lambs.map(l => mereQuiEleve(l, x.mere))]))].map(s => [s, traiteSuivieMv(s)]).filter(x => x[1]);
+  if (changer) changer(poser);
+  mbs.forEach(x => x.lambs.forEach(l => {
+    if (!l || l.sexe === 'Mort-né') return;
+    let ne = false, soin = false; const jour = d => String(d || '').slice(0, 10);
+    [{ fiche: l }].concat(idx.get(onzeChiffres(l.eid)) || []).forEach(({ fiche: f }) => {
+      const dates = new Set(x.ancienne ? [x.ancienne] : []);
+      (f.mouvements || []).filter(estNaissanceMv).forEach(m => { if (jour(m.date) && jour(m.date) !== x.neuve && (!x.ancienne || jour(m.date) === x.ancienne)) { dates.add(jour(m.date)); poser(m, x.neuve); ne = true; } });
+      (f.sanitaire || []).forEach(z => { if (!z || z.bouclage !== true || !dates.has(jour(z.date)) || jour(z.date) === x.neuve) return;
+        const av = delaiViandeDernierJourSoin(z); poser(z, x.neuve); soin = true;
+        const ap = delaiViandeDernierJourSoin(z), t = jourAujourdhuiISO(); if (av !== ap && !agneauSorti(l) && (av >= t || ap >= t) && (!R.finDelai || ap > R.finDelai)) R.finDelai = ap; });
+    });
+    if (ne) R.naissances++; if (soin) R.soins++;
+  }));
+  suivies.forEach(([s, marque]) => { const fa = dateFinAllaitement(s); if (fa && fa.date && !fa.sousMere && fa.date !== marque.date) { poser(marque, fa.date); R.traites.push(s); } });
+  return R;
+}
+// La phrase de la question (une seule, délai d'attente compris) ; [] si rien ne suit
+function phraseSuiteMiseBas(R, date) {
+  const n = Math.max(R.naissances, R.soins), d = formatDateFr(date), qui = n > 1 ? 'des ' + n + ' agneaux' : 'de l\'agneau', t = [];
+  if (n) t.push((R.naissances && R.soins ? 'La naissance et les soins au bouclage ' + qui + ' passent' : R.naissances ? 'La naissance ' + qui + ' passe' : 'Les soins au bouclage ' + qui + ' passent') + ' aussi au ' + d + (R.finDelai ? ' (délai d\'attente viande jusqu\'au ' + formatDateFr(R.finDelai) + ')' : '') + '.');
+  if (R.traites.length) t.push('La mise à la traite passe' + (n ? ' aussi' : '') + ' au ' + formatDateFr(marqueMiseTraite(R.traites[0]).date) + '.');
+  return t;
+}
+/* Agneaux dont la naissance n'a pas la date de leur mise bas (date corrigée avant le lot 5) : une carte sur l'écran Mises bas, seulement s'il y en a.
+   La mise bas fait foi. Agneau sorti avant la mise bas, ou n° porté par deux agneaux : laissé de côté (doute). */
+function naissancesDecalees() {
+  const idx = fichesParNumeroOfficiel(), vus = new Map(), out = [];
+  (DB.brebis || []).forEach(s => (s.agnelages || []).forEach(ag => ((ag && ag.lambs) || []).forEach(l => {
+    const n = l && l.sexe !== 'Mort-né' && onzeChiffres(l.eid); if (!n || !estDateISO(ag.date)) return;
+    vus.set(n, (vus.get(n) || 0) + 1);
+    const fiches = [l].concat((idx.get(n) || []).map(x => x.fiche)), mvts = fiches.flatMap(f => f.mouvements || []);
+    const m = mvts.find(x => estNaissanceMv(x) && x.date && String(x.date).slice(0, 10) !== ag.date);
+    if (m && !mvts.some(x => estTypeSortie(x.type) && x.date && String(x.date).slice(0, 10) < ag.date)) out.push({ n, mere: s, ag, l, avant: String(m.date).slice(0, 10) });
+  })));
+  return out.filter(x => vus.get(x.n) === 1);
+}
+function carteNaissancesDecaleesHtml() {
+  const L = naissancesDecalees(), n = L.length; if (!n) return '';
+  return `<div class="card" id="carte-naissances-decalees"><b>${n > 1 ? n + ' agneaux n\'ont pas la date de leur mise bas' : '1 agneau n\'a pas la date de sa mise bas'}</b>
+    ${L.slice(0, 10).map(x => `<div class="cf-ligne"><span>n°${echapperHtml(numeroVisuel(x.l.eid))}, naissance ${formatDateFr(x.avant)}</span><b>mise bas ${formatDateFr(x.ag.date)}</b></div>`).join('')}${n > 10 ? `<div class="cf-ligne-grise">et ${n - 10} autres</div>` : ''}
+    <button type="button" class="btn btn-primary" id="btn-naissances-decalees" style="margin-top:10px;">Corriger</button></div>`;
+}
+function brancherCarteNaissancesDecalees(redessiner) {
+  const b = document.getElementById('btn-naissances-decalees'); if (!b) return;
+  const lire = () => { const L = naissancesDecalees(), parMb = new Map(); L.forEach(x => { const k = x.ag; if (!parMb.has(k)) parMb.set(k, { mere: x.mere, ag: x.ag, lambs: [], ancienne: null, neuve: x.ag.date }); parMb.get(k).lambs.push(x.l); }); return [...parMb.values()]; };
+  b.onclick = () => {
+    const essai = suivreDateMiseBas(lire()), n = essai.naissances; remettreJournal(essai.journal); if (!n) { redessiner(); return; }
+    questionCharte('Corriger ' + (n > 1 ? 'les naissances ?' : 'la naissance ?'), (n > 1 ? 'La naissance des ' + n + ' agneaux prend la date de leur mise bas' : 'La naissance de l\'agneau prend la date de sa mise bas') + (essai.soins ? ', leurs soins au bouclage aussi' : '')
+      + (essai.finDelai ? ' (délai d\'attente viande jusqu\'au ' + formatDateFr(essai.finDelai) + ')' : '') + '.', 'Corriger', 'Revenir', () => {
+      const mbs = lire(), photo = photoSuiteMiseBas(mbs), R = suivreDateMiseBas(mbs);
+      enregistrerVerifie(() => { redessiner(); afficherSnackAnnuler(R.naissances + (R.naissances > 1 ? ' naissances corrigées' : ' naissance corrigée'), () => { remettrePhoto(photo); enregistrerVerifie(redessiner, 'Annulation'); }); }, 'Correction');
+    });
+  };
+}
+// Fiches à remettre par « Annuler » : la mère, celle qui élève, et les fiches de chaque agneau
+function photoSuiteMiseBas(mbs) {
+  const idx = fichesParNumeroOfficiel(), vus = new Set(), res = [];
+  const prendre = x => { if (!vus.has(x.fiche)) { vus.add(x.fiche); res.push(x); } }, brebis = s => prendre({ liste: 'brebis', place: (DB.brebis || []).indexOf(s), fiche: s });
+  mbs.forEach(x => { brebis(x.mere); x.lambs.forEach(l => { if (!l) return; brebis(mereQuiEleve(l, x.mere)); (idx.get(onzeChiffres(l.eid)) || []).forEach(prendre); }); });
+  return photoFiches(res);
+}
+
 /* Affiche le formulaire de sortie (Vendu : date + acheteur ; Mort : date
    seule), avec confirmation, puis trace le mouvement sur l'agneau. */
 function showLambSortieModal(lamb, type, onDone) {
@@ -17783,11 +17868,30 @@ function renderAddAgnelage(sheepId) {
     if (dateMiseBasConfirmee === date || (editing && date === existing.date)) return [];
     return doutesDateMiseBas(editing ? null : sheep, date, editing && typeof existing.campagne === 'number' ? existing.campagne : DB.campagneDebut).map(x => x.message);
   };
+  // Ce qui suit la date corrigée (naissance, soins au bouclage, mise à la traite) : essai remis aussitôt, dit dans la MÊME question
+  const agneauxGardes = () => (existing.lambs || []).filter(l => { const id = Object.keys(origines).find(k => origines[k] === l); return avortement || (id && lambs[id] && (lambs[id].sexe !== 'Mort-né' || l.sexe === 'Mort-né')); });
+  const suitesDate = () => {
+    const date = document.getElementById('f-date').value;
+    if (!editing || !estDateISO(date) || date === existing.date || dateMiseBasConfirmee === date) return [];
+    const gardes = agneauxGardes(), tot = gardes.filter(l => l.eid && (l.mouvements || []).some(m => m && estTypeSortie(m.type) && m.date && String(m.date).slice(0, 10) < date));
+    const R = suivreDateMiseBas([{ mere: sheep, ag: existing, lambs: gardes, ancienne: existing.date || 'aucune', neuve: date }], poser => poser(existing, date)), t = phraseSuiteMiseBas(R, date);
+    remettreJournal(R.journal);
+    return tot.map(l => 'L\'agneau ' + numeroAgneauTexte(l) + ' est sorti avant cette date.').concat(t);
+  };
   const demanderDateMiseBas = () => {
-    const date = document.getElementById('f-date').value, doutes = doutesDateSaisie();
-    if (!doutes.length) return false;
-    avecDateAVerifier(doutes, () => { dateMiseBasConfirmee = date; document.getElementById('btn-save-agnelage').click(); });
+    const date = document.getElementById('f-date').value, doutes = doutesDateSaisie(), suites = suitesDate();
+    if (!doutes.length && !suites.length) return false;
+    const oui = () => { dateMiseBasConfirmee = date; document.getElementById('btn-save-agnelage').click(); };
+    if (doutes.length) avecDateAVerifier(doutes.concat(suites), oui);
+    else questionCharte('Corriger la date ?', suites.join(' ') + ' OK ?', 'OK', 'Revenir', oui);
     return true;
+  };
+  // Écrit la mise bas modifiée (une seule porte, mise bas comme avortement) : ce qui suit la date avec elle ; rend de quoi « Annuler », ou null si rien ne suit
+  const remplacerMiseBas = (nouvelle, enAttente) => {
+    const mbs = [{ mere: sheep, ag: nouvelle, lambs: nouvelle.lambs, ancienne: existing.date || 'aucune', neuve: nouvelle.date }], change = estDateISO(nouvelle.date) && nouvelle.date !== existing.date;
+    const photo = photoSuiteMiseBas(mbs), poser = () => { sheep.agnelages[editContext.idx] = nouvelle; };
+    const R = change ? suivreDateMiseBas(mbs, poser) : (poser(), null);
+    return enAttente || (R && R.journal.length) ? photo : null;
   };
   document.getElementById('btn-save-agnelage').onclick = () => {
     const err = document.getElementById('err');
@@ -17797,10 +17901,11 @@ function renderAddAgnelage(sheepId) {
       if (r.erreur) { err.textContent = r.erreur; err.classList.remove('hidden'); return; }
       if (demanderDateMiseBas()) return;
       sheep.agnelages = sheep.agnelages || [];
+      let photoAvo = null;
       if (editing) {
         // modification : la mise bas garde ses autres champs (campagne, réponse de traite) ; la traite se règle ensuite par « Pas traite » / « Mise à la traite »
         const a = r.agnelage;
-        sheep.agnelages[editContext.idx] = Object.assign(JSON.parse(JSON.stringify(existing)), { date: a.date, lambs: a.lambs, codeRepro: a.codeRepro, codeSieolRepro: a.codeSieolRepro });
+        photoAvo = remplacerMiseBas(Object.assign(JSON.parse(JSON.stringify(existing)), { date: a.date, lambs: a.lambs, codeRepro: a.codeRepro, codeSieolRepro: a.codeSieolRepro }));
       } else {
         appliquerTraiteAvortement(sheep, r.agnelage);
         r.agnelage.saisieA = Date.now();
@@ -17809,7 +17914,9 @@ function renderAddAgnelage(sheepId) {
       const origineAvo = editContext && editContext.origine;
       editContext = null;
       saveData(DB);
-      render(origineAvo === 'misebas-rapide' ? 'misebas-rapide' : 'detail', sheep.id);
+      const revenirAvo = () => render(origineAvo === 'misebas-rapide' ? 'misebas-rapide' : 'detail', sheep.id);
+      revenirAvo();
+      if (photoAvo) afficherSnackAnnuler('Avortement au ' + formatDateFr(r.agnelage.date), () => { remettrePhoto(photoAvo); saveData(DB); revenirAvo(); });
       return;
     }
     if (!codeRepro) {
@@ -17903,7 +18010,7 @@ function renderAddAgnelage(sheepId) {
     const clePertes = pertes.join('|');
     if (pertes.length && pertesConfirmees !== clePertes) {
       const dateMontree = document.getElementById('f-date').value;   // une date douteuse est dite dans le même message : jamais deux questions de suite
-      zonePertes.innerHTML = `<div class="msg-charte alerte"><b>Des saisies seront effacées</b>${pertes.concat(doutesDateSaisie()).map(t => `<span>${echapperHtml(t)}</span>`).join('')}<button type="button" class="btn btn-secondary btn-supprimer" id="btn-pertes-confirmer" style="margin-top:6px;">Enregistrer quand même</button></div>`;
+      zonePertes.innerHTML = `<div class="msg-charte alerte"><b>Des saisies seront effacées</b>${pertes.concat(doutesDateSaisie(), suitesDate()).map(t => `<span>${echapperHtml(t)}</span>`).join('')}<button type="button" class="btn btn-secondary btn-supprimer" id="btn-pertes-confirmer" style="margin-top:6px;">Enregistrer quand même</button></div>`;
       document.getElementById('btn-pertes-confirmer').onclick = () => { pertesConfirmees = clePertes; dateMiseBasConfirmee = dateMontree; document.getElementById('btn-save-agnelage').click(); };
       zonePertes.scrollIntoView && zonePertes.scrollIntoView({ block: 'center' });
       return;
@@ -17918,15 +18025,16 @@ function renderAddAgnelage(sheepId) {
     appliquerSoinsBouclage(agnelage.lambs.filter((l, i) => { const o = origines[ids[i]]; return !(o && o.eid); }), agnelage.date);
     reporterPereIaSurAgneaux(sheep, agnelage);
     sheep.agnelages = sheep.agnelages || [];
-    const retires = Object.values(bouclesRetires), avant = retires.length ? copieProfonde(sheep) : null, place = (DB.brebis || []).findIndex(s => s && s.id === sheep.id);
-    if (editing) sheep.agnelages[editContext.idx] = agnelage;
+    const retires = Object.values(bouclesRetires);
+    let photo = null;
+    if (editing) photo = remplacerMiseBas(agnelage, retires.length > 0);
     else sheep.agnelages.push(agnelage);
     const origine = editContext && editContext.origine;
     editContext = null;
     saveData(DB);
     const revenir = () => render(origine === 'misebas-rapide' ? 'misebas-rapide' : 'detail', sheep.id);   // ouvert depuis l'écran Mises bas : retour sur cet écran
     revenir();
-    if (avant) afficherSnackAnnuler((retires.length > 1 ? 'Agneaux ' : 'Agneau ') + retires.join(', ') + ' retiré' + (retires.length > 1 ? 's' : ''), () => { remettreFiche('brebis', avant, place); saveData(DB); revenir(); });
+    if (photo) afficherSnackAnnuler(retires.length ? (retires.length > 1 ? 'Agneaux ' : 'Agneau ') + retires.join(', ') + ' retiré' + (retires.length > 1 ? 's' : '') : 'Mise bas au ' + formatDateFr(agnelage.date), () => { remettrePhoto(photo); saveData(DB); revenir(); });
   };
 }
 
@@ -19954,6 +20062,7 @@ function renderMiseBasRapide() {
           <div class="brd-actions"><button type="button" class="btn btn-contour-vert" id="btn-fin-session-mb">Terminer la session</button></div>
         </div>
         ${kpis}
+        ${carteNaissancesDecaleesHtml()}
         <div class="card" id="pc-nouvelle-misebas">
           <p class="brd-ttl">Nouvelle mise bas</p>
           ${confirmation}
@@ -19975,6 +20084,7 @@ function renderMiseBasRapide() {
         <div class="tuile-charte ambre"><div class="l">Restantes</div><div class="n">${st.cb.misesBasRestantes}</div></div>
       </div>
       ${nbSansNumero ? `<button type="button" class="tuile-charte ambre" id="mb-tuile-ident" style="width:100%;flex-direction:row;align-items:center;justify-content:space-between;border-top:0;border-right:0;border-bottom:0;font:inherit;text-align:left;margin-bottom:12px;"><span><span class="l" style="display:block;">Agneaux sans n°</span><span class="n" style="display:block;">${nbSansNumero}</span></span><b style="color:var(--ch-vert-fonce);">Identifier ›</b></button>` : ''}
+      ${currentSheep ? '' : carteNaissancesDecaleesHtml()}
       ${confirmation}
       <div class="card"><label>${currentSheep ? 'Autre brebis' : 'Brebis qui vient de mettre bas'}</label><input type="text" id="scan-misebas" placeholder="Scanner ou saisir le n°" autofocus style="margin-bottom:0;"></div>
       ${unknownHtml}${ambiguHtml}${blocage}${formulaire}${derniers}
@@ -19982,6 +20092,7 @@ function renderMiseBasRapide() {
       <button type="button" class="btn btn-secondary" id="btn-fin-session-mb" style="margin-top:14px;">Terminer la session</button>
     `;
     if (form && !bloc && currentSheep) renderLambs();
+    brancherCarteNaissancesDecalees(() => { if (currentView === 'misebas-rapide') render('misebas-rapide'); });
     const tuileIdent = document.getElementById('mb-tuile-ident');
     if (tuileIdent) tuileIdent.onclick = () => { identEtat = null; render('identifier-agneaux'); };
 
