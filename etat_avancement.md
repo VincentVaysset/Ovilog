@@ -1,6 +1,6 @@
 # État d'avancement — Ovilog (document de passation)
 
-*Mis à jour le 08/12/2026. Ce fichier sert de mémoire d'une session à l'autre : où en est le projet, ce qui attend une décision, comment on travaille. Les règles détaillées de l'appli sont dans `CLAUDE.md` (relu à chaque session) ; le rôle de chaque test dans `tests/README.md` ; les écrans restant à migrer vers la charte dans `docs/ecrans_a_migrer.md`. Le dépôt est PUBLIC : n'y écrire aucune adresse e-mail, aucun mot de passe ni aucune donnée d'élevage réelle.*
+*Mis à jour le 27/12/2026. Ce fichier sert de mémoire d'une session à l'autre : où en est le projet, ce qui attend une décision, comment on travaille. Les règles détaillées de l'appli sont dans `CLAUDE.md` (relu à chaque session) ; le rôle de chaque test dans `tests/README.md` ; les écrans restant à migrer vers la charte dans `docs/ecrans_a_migrer.md`. Le dépôt est PUBLIC : n'y écrire aucune adresse e-mail, aucun mot de passe ni aucune donnée d'élevage réelle.*
 
 ---
 
@@ -12,9 +12,7 @@
 - **Lecteur** : bâton Allflex LPR en Bluetooth (mobile seulement) ; sur PC on tape le n° ou l'EID.
 - **Logisol** : autre appli du propriétaire, dans son PROPRE projet Firebase depuis le 25/10/2026 (plus aucune collection ici). Son code n'est JAMAIS modifié depuis ce dépôt.
 - **Build et versions** : GitHub Actions (`.github/workflows/build-apk.yml`), dépôt `VincentVaysset/Ovilog`. Un push sur `main` crée une release (APK + installeur Windows) en pré-version ; elle n'est proposée aux appareils qu'une fois promue à la main (GitHub › Releases). Une branche ou un lancement manuel ne produit qu'un artefact. Le n° de run = n° de version (v267 = 1.0.267). Clé de signature et mots de passe : secrets GitHub, jamais dans le code.
-- **Tests** : `tests/run_all.sh` (batterie complète, passe de fuseaux UTC / Europe/Paris), faux serveur Firebase local pour la synchro ; exports réels de l'élevage seulement dans `tests
-
-/data/` (ignoré par git).
+- **Tests** : `tests/run_all.sh` (batterie complète, passe de fuseaux UTC / Europe/Paris), faux serveur Firebase local pour la synchro ; exports réels de l'élevage seulement dans `tests/data/` (ignoré par git).
 
 ## 2. Comptes et utilisateurs
 
@@ -23,7 +21,57 @@
 - Les e-mails Firebase (vérification, mot de passe) partent de `noreply@ovilog-15ef6.firebaseapp.com` et arrivent souvent dans les spams.
 - **Sécurité, état au 23/10** : règles Firestore actives vérifiées par le propriétaire (`request.auth.uid == uid`) ; protection contre l'énumération des e-mails activée ; stockage largement suffisant pour deux élevages. Pas de double authentification : décision de ne pas la faire (offre payante + SMS + écrans reCAPTCHA) ; conseil donné : validation en deux étapes sur les comptes Gmail, mot de passe propre à Ovilog, « Exporter mes données » régulier.
 
-## 3. Où on en est (11/12/2026)
+## 3. Où on en est (27/12/2026)
+
+*Synthèse à jour : elle fait foi. La section « 3 bis » garde l'historique tel qu'il a été écrit au fil des jours ; un point y est parfois dépassé.*
+
+### Version à auditer
+- **Stable candidate : 1.0.590**, `main` = `1ba8fea` (pull request 54, fusionnée le 27/12 sur accord du propriétaire, contenu identique à la version de test 1.0.589 qu'il a essayée sur PC et mobile). Elle naît en pre-release : c'est le PROPRIÉTAIRE qui la passe en « latest » (GitHub › Releases). Tant qu'il ne l'a pas fait, « latest » = 1.0.561.
+- **Branche de travail** : `claude/sheep-herd-android-app-7tlcq1`, repartie de `main` après la fusion ; elle ne porte en plus que des notes de passation, jamais un changement de l'appli.
+- **Lancer la batterie** : `cd tests`, `npm ci`, `npx playwright install chromium` (ou `export CHROMIUM_PATH=/opt/pw-browsers/chromium` s'il est déjà là), `pip install pymupdf`, puis `TZ=UTC bash run_all.sh` et `TZ=Europe/Paris bash run_all.sh` : vert = « BATTERIE : TOUT VERT » les deux fois. Un ou plusieurs tests : `bash run_all.sh test_xxx test_yyy`. En parallèle : `OVILOG_PART=k/n` (part k sur n) et `OVILOG_FUSEAUX=UTC` ou `Europe/Paris` (passe des dates seule). `www/` doit être servi une seule fois (port 8998). Ne pas modifier l'appli pendant qu'une batterie tourne. « SKIP » est normal sans les exports réels (jamais dans le dépôt).
+
+### Fait (depuis la 1.0.561)
+- Sevrage des agnelles et écran « Brebis attendues à la traite ».
+- Contrôle laitier : moyennes du troupeau d'après le résumé SIEOL, « du lait » = quantité supérieure à 0, codes d'anomalie (comptage, situation de traite, import).
+- Import « Nouveaux animaux » : motif d'entrée, parents reliés par les 11 chiffres seulement ; « Inventaire de départ » et carte « Classer les entrées ».
+- Âge en campagnes, naissance en date ou en campagne, libellés décidés figés par un test, vouvoiement complété.
+- Suppressions : une mise bas ou un agneau bouclé, soigné ou sorti ne s'efface plus d'un clic.
+- Mouvements : « Modifier le lot », même règle pour la sortie d'un seul animal ; « Autre sortie » et type inconnu LUS comme une sortie.
+- Effectif présent : une seule fonction (Registre, Réglementaire, Accueil, listes, Déclaration) ; tuiles du Registre expliquées.
+- Appareil bloqué : seulement « Mise à jour obligatoire », écran revenu aux données enregistrées.
+- Avant la 1.0.561 : voir « 3 bis » (double bascule, listes du compte jamais perdues, taille des lots envoyés, « Restauration en cours… », Synthèse par campagne, mise à jour en un clic, documentation, fiches PC, cahier de notes…).
+
+### En cours
+- Passage de la 1.0.590 en « latest » par le propriétaire, puis mise à jour des appareils de l'ami, TOUS le même jour, après synchro et « Exporter mes données » sur chacun. L'ami classe ensuite son troupeau importé dans Registre › Mouvements › « Classer les entrées » (rien n'est classé à sa place).
+- Audit complet dans une nouvelle session : RAPPORT SANS CODE. Le rapport de l'audit global de novembre 2026 n'est pas dans le dépôt ; ses points et leur suite sont résumés plus bas (« Suites de l'audit global »).
+
+### À tester
+- **Mise à jour en un clic sur PC, vrai essai Windows : jamais fait.** Le propriétaire l'avait reporté « avant la prochaine promotion » (19/12), donc avant de passer la 1.0.590 en « latest ». Un PC en 1.0.561 doit montrer « Nouvelle version disponible », ne rien télécharger sans clic et n'installer que par « Redémarrer et installer ».
+- PC : champs date en jj/mm/aaaa (Electron en français), à confirmer sur un vrai PC.
+- Module reproduction en conditions réelles : vrai lot IA et vrai lot Éponge, mises bas dans et hors fenêtre, correction du code Repro, lot créé avant une bascule.
+- Import des inséminations sur un vrai fichier du centre.
+- Changement de campagne au 1er août (compte dont la campagne ne commence pas en octobre) : le premier aura lieu en 2027.
+- Codes 06 et 11 AVEC du lait : aucun cas réel ; règle à confirmer avec SIEOL en février 2027.
+- Lecteur Bluetooth, installation Android et installation Windows : jamais couverts par la batterie, seulement par des essais réels.
+
+### Reporté, dans cet ordre
+1. **Déclaration : « Données insuffisantes »** avant le démarrage d'Ovilog (plan validé le 27/12, détail en « 3 bis »).
+2. **Plan B** des motifs d'entrée et de sortie (validé le 26/12, détail en « 3 bis ») : précision des « Autre entrée » et rappel EDE, saisie d'« Autre sortie » (seulement si le compte est verrouillé sur une version qui la connaît), création à la main après la première campagne, compte neuf au format 5 (AVANT tout nouveau compte), refus expliqué d'un animal sorti en prêt, puis « Retour de prêt ».
+3. **« Reconsidérer » une agnelle sans perdre ses soins** (accord du 24/12, détail en section 6).
+4. **Compte de l'ami** : verrou de version, puis conversion des libellés (« Morte » → « Mort »), puis nettoyage de l'outillage temporaire (section « Verrou de version… »).
+5. **Documentation** (accord du 09/12, un plan avant chaque étape) : page « Nouveautés » par version, affichée dans la fenêtre de mise à jour à la place du texte technique ; PDF des manuels produits à chaque version, numérotés comme l'appli ; bouton « Aide » qui ouvre le manuel embarqué, lisible hors réseau. Fiches pratiques 02 à 08 : ne pas les rédiger sans demande (fiches 01 et 09 faites).
+6. **Import du contrôle laitier en PDF** (22/12, chantier séparé) ; export Excel / CSV du Bilan brebis SIEOL à réception d'un vrai fichier.
+7. **Documents de circulation** : XML vérifié en local et compteur d'identifiant, mode bâton / main, envoi FTP.
+8. Plus tard : multi-compte par exploitation (patron et salarié), lot « Monte naturelle », rappel de l'écho à la mise bas, colonnes Unotec, laiterie et grilles de paiement, paternité des IA en CLO, « 3 bis », section 6 et `BACKLOG.md`.
+
+### Points relevés dans le code, à regarder pendant l'audit (rien n'est corrigé)
+- Boîtes natives `confirm()` encore présentes hors saisie en série : suppression d'une écho depuis l'Historique des échographies (« irréversible », sans bandeau « Annuler », alors que la fiche le propose), annulation d'un mouvement ou d'un lot, vente ou mort d'un agneau, vide définitive, relevé du tank, prélèvement, pénalité, évènement du calendrier, mise à jour de l'inventaire.
+- `readXlsxRows` : si l'onglet demandé manque ou a été renommé, la PREMIÈRE feuille du fichier est lue à la place (import « Nouveaux animaux » : des brebis pourraient être relues comme béliers ou agnelles). Signalé le 30/10, toujours vrai dans le code.
+- Pastille « Gardée au tri » de la fiche agnelle PC, alors que « Gardée (renouvellement) » a été décidé partout le 23/12.
+- Les pull requests Dependabot ouvertes (Electron, Capacitor, Playwright, Firebase…) n'ont été ni relues ni fusionnées.
+- `cahier_des_charges-1.md` et `guide_demarrage.md` datent du début du projet : en cas d'écart, `CLAUDE.md` fait foi.
+
+## 3 bis. Historique (du plus récent au plus ancien, non réécrit)
 
 - **26/12 — Version stable à préparer (rien publié, accord du propriétaire attendu après ses tests sur mobile)** : tout ce qui est sur la branche depuis la v561. `main` = v561, fusion sans conflit ; `firestore.rules`, Electron et Android inchangés ; aucun changement de format ni de `migrateData` (rien n'est réécrit à l'ouverture). Sur une copie de compte, mêmes chiffres qu'en v561, sauf la carte « Contrôle laitier » de l'Accueil (voulu). Pas à pas de publication : « Mises à jour (canal stable) » de `CLAUDE.md`.
 - **27/12 — Ajouté à la stable à préparer (en local, push et stable : accord attendu)** : 1. « Autre sortie » et type de sortie inconnu LUS partout comme une sortie (`estTypeSortie`), bandeau « Données peut-être incomplètes, mettez à jour » toujours visible ; pas d'écran plein (décision). 2. « Inventaire de départ » et carte « Classer les entrées ». Reste du plan B après la stable : précision des « Autre entrée » (prêt, don, échange, texte) avec le rappel EDE, création à la main après la 1re campagne, saisie d'« Autre sortie », ligne au registre d'une agnelle « Né ici », modèle et première configuration.
@@ -112,8 +160,8 @@ nfig`, `stades_config` et les 14 `lgs_*`) et l'ancien site d'hébergement `logis
 ## 4. En attente d'une décision du propriétaire
 
 - **Checklist de fusion dans `main` (à cocher le moment venu, jamais avant)** :
-  - [ ] Publier `firestore.rules` dans la console Firebase AVANT la fusion — fait par le propriétaire lui-même, à ce moment-là (règles `reglagesAdmin` écrites seulement par un compte `admins/<uid>`, `feedback`, `erreurs` ; vérifiées dans l'émulateur `tools/regles_firestore`).
-  - [ ] Règle du VERROU DE VERSION (`firestore.rules` : `verrouVersion`, jeton `ecritures/jeton`) publiée dans la console AVANT d'activer le verrou sur un compte ; sans verrou posé, elle ne change rien (vérifiée dans l'émulateur : 87 contrôles).
+  - [x] (publiées le 18/12, inchangées depuis) Publier `firestore.rules` dans la console Firebase AVANT la fusion — fait par le propriétaire lui-même, à ce moment-là (règles `reglagesAdmin` écrites seulement par un compte `admins/<uid>`, `feedback`, `erreurs` ; vérifiées dans l'émulateur `tools/regles_firestore`).
+  - [x] (publiée le 18/12) Règle du VERROU DE VERSION (`firestore.rules` : `verrouVersion`, jeton `ecritures/jeton`) publiée dans la console AVANT d'activer le verrou sur un compte ; sans verrou posé, elle ne change rien (vérifiée dans l'émulateur : 87 contrôles).
   - [x] Keystore vérifié (08/12 : v469 et v529, même certificat).
   - [x] Refaire le test « interrupteur Notification EDE désactivé = comportement identique à avant » sur une COPIE du compte de l'ami (jamais sur son compte réel) : fait le 18/12, voir plus haut.
   - [ ] Batterie complète verte (`tests/run_all.sh` en UTC puis Europe/Paris) sur le code à fusionner, puis check « Tests OK » vert sur la pull request.
@@ -144,11 +192,11 @@ ampagne, Listes, Imports sur PC, Sauvegarde ; Lecteur sur mobile), première con
 - Paternité des IA en suivi CLO : même principe que le CLS (import par lot, père qui suit l'agneau), mais avec l'index production et l'index ISOL des brebis à la place du seul ISOL (décision du propriétaire, 30/10/2026 : à faire plus tard). Index viande : plus tard aussi.
 - Tri des agnelles : filtres sur les colonnes — FAIT le 28/11 (filtre « entonnoir » du pré-tri).
 - Laiterie de l'élevage (décision du propriétaire, 30/10/2026) : choix de la laiterie dans Paramètres › Exploitation ; à terme, la grille de paiement de cette laiterie alimente le Bilan économique. Les grilles sont PRIVÉES (données aux producteurs) : jamais dans le dépôt public ; collection Firebase remplie par l'administrateur seul, lisible seulement par les comptes de cette laiterie ; l'éleveur garde ses propres prix si sa grille diffère ; accord des producteurs (et si possible de la laiterie) à obtenir avant. Rejoint la piste « multi-grilles ».
-- Rangement des Paramètres (en cours de maquette, 30/10/2026) : Exploitation = identité (dont type de suivi, bio, laiterie) ; Campagne = dates seulement ; nouvelle rubrique « Règles d'élevage » (une carte par métier : reproduction, mises bas, lait, sanitaire) ; Synchro et sauvegarde (avec « Aide et contact » : bulle, erreurs techniques) ; pas de rubrique « Cet appareil » : une ligne grise « propre à cet appareil » sur ces réglages ; mêmes rubriques sur mobile et PC.
+- Rangement des Paramètres : FAIT (`test_parametres_structure`). Décision du 30/10/2026 : Exploitation = identité (dont type de suivi, bio, laiterie) ; Campagne = dates seulement ; nouvelle rubrique « Règles d'élevage » (une carte par métier : reproduction, mises bas, lait, sanitaire) ; Synchro et sauvegarde (avec « Aide et contact » : bulle, erreurs techniques) ; pas de rubrique « Cet appareil » : une ligne grise « propre à cet appareil » sur ces réglages ; mêmes rubriques sur mobile et PC.
 - Imports Excel harmonisés (validé, à garder en tête, 30/10/2026) : une seule fabrication des modèles avec la présentation actuelle (titre et explication en haut, titres de colonnes vert foncé actuel texte blanc gras, ligne d'exemple grise, remarques jaune pâle, onglet mode d'emploi, colonnes de numéros en texte) pour TOUS les modèles (Contrôle laitier, Lactation CLS / CLO, Nouveaux animaux, Correspondance SIEOL, Inséminations, Résumé) ; lecture par les titres de colonnes partout (anciens fichiers lisibles) ; formats jamais bloquants (dates sous toutes formes, virgule ou point, numéros en texte ou en nombre). « Contrôle laitier · fichiers SIEOL » devient « Résumé du contrôle laitier » : résumé seul (modèle Excel + CSV SIEOL accepté), sans coefficient AC (calculé), le cahier sort de l'import (données déjà importées gardées). Modèle Lactation : colonne facultative « Rang de lactation » entre le n° court et la lactation totale ; rang de la mère au tri lu là, à défaut dans l'ancien cahier.
 - Échantillons de cellules en CLS (discuté le 30/10/2026 ; FAIT le 20/11/2026, voir plus bas) : comptage cellulaire par brebis (TP / TB non transmis à l'éleveur : non prévus). Plusieurs échantillons possibles par campagne, jamais deux le même jour pour une brebis. Import PC simple : modèle Excel (N° brebis, N° d'échantillon facultatif, Cellules), choix sur l'écran « pendant le contrôle C1 / C2 / C3 » (date du contrôle) ou « hors contrôle » (date saisie) ; brebis introuvable : on peut saisir un autre n° de brebis à la place dans l'aperçu ; même brebis même jour déjà présente : remplacée seulement sur case cochée. Unité du papier variable (ex. « 5 » = 5 000) : à trancher à l'import, valeur affichée en cellules. Affichage : fiche brebis › Contrôles (à côté du contrôle, sinon ligne « Échantillon du … ») et colonne « Cellules » de l'écran Contrôle laitier ; colonne « Cellules » ajoutée en fin des exports Contrôle laitier (Excel et PDF, accord du propriétaire). Seuil d'alerte réglable (Règles d'élevage › Lait, pastille ambre) puis tri des brebis au-dessus du seuil pour faire un lot (réforme, traitement, tarissement). Imports : aucune erreur tolérable, aperçu complet avant écriture.
-- CORRECTION À FAIRE (signalée le 30/10/2026) : import « Nouveaux animaux », les deux lignes d'exemple de chaque feuille du modèle (lignes 5 et 6, n° fictifs en 00000…, note « ↑ Exemple — à supprimer avant l'import ») sont lues comme de vrais animaux si l'éleveur ne les efface pas, même dans une feuille qu'il n'a pas remplie (vu avec la feuille Béliers). À corriger : lignes d'exemple du modèle reconnues et ignorées (mention grise dans l'aperçu), exemples sortis de la zone de saisie dans le futur modèle harmonisé. Risque voisin à corriger avec : `readXlsxRows` retombe sur la PREMIÈRE feuille si une feuille demandée manque ou est renommée (les brebis seraient relues comme béliers et agnelles) ; une feuille absente doit être lue comme vide, avec un message.
-- CORRECTION À FAIRE (signalée le 31/10/2026) : liste Agneaux (PC ET mobile, même liste `getAgneauxInventaire`) triée seulement par date de mise bas (`sortLambItemsByAge`) ; à date égale, l'ordre est celui des brebis dans la base, donc les n° paraissent dans le désordre. À trier « du premier au dernier » par n° CROISSANT UNIQUEMENT (décision du propriétaire, 31/10/2026). La même fonction sert aussi au chantier de tri (déjà suivi d'un tri par n°) : à vérifier sans rien changer ailleurs.
+- LIGNES D'EXEMPLE : FAIT (`test_exemples_modeles`) ; reste à vérifier le « risque voisin » décrit à la fin. Signalé le 30/10/2026 : import « Nouveaux animaux », les deux lignes d'exemple de chaque feuille du modèle (lignes 5 et 6, n° fictifs en 00000…, note « ↑ Exemple — à supprimer avant l'import ») sont lues comme de vrais animaux si l'éleveur ne les efface pas, même dans une feuille qu'il n'a pas remplie (vu avec la feuille Béliers). À corriger : lignes d'exemple du modèle reconnues et ignorées (mention grise dans l'aperçu), exemples sortis de la zone de saisie dans le futur modèle harmonisé. Risque voisin à corriger avec : `readXlsxRows` retombe sur la PREMIÈRE feuille si une feuille demandée manque ou est renommée (les brebis seraient relues comme béliers et agnelles) ; une feuille absente doit être lue comme vide, avec un message.
+- FAIT (`test_agneaux_ordre`) — signalé le 31/10/2026 : liste Agneaux (PC ET mobile, même liste `getAgneauxInventaire`) triée seulement par date de mise bas (`sortLambItemsByAge`) ; à date égale, l'ordre est celui des brebis dans la base, donc les n° paraissent dans le désordre. À trier « du premier au dernier » par n° CROISSANT UNIQUEMENT (décision du propriétaire, 31/10/2026). La même fonction sert aussi au chantier de tri (déjà suivi d'un tri par n°) : à vérifier sans rien changer ailleurs.
 - Audit complet du changement de campagne : partiellement couvert par les tests, à reprendre si un problème apparaît en vraie bascule.
 - Écrans restant à migrer
  vers la charte : `docs/ecrans_a_migrer.md`.
