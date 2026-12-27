@@ -54,7 +54,7 @@ await p.evaluate(() => { resetMisebasRapideSession(); render('misebas-rapide'); 
 check(await p.textContent('#mb-tuile-ident').then(t => /3/.test(t) && /sans n°/i.test(t)), 'tuile « Agneaux sans n° · 3 »');
 await p.click('#mb-tuile-ident');
 eq(await p.evaluate(() => currentView), 'identifier-agneaux', 'la tuile ouvre « Identifier les agneaux »');
-check(/function vueDeSaisieEnCours\(vue\) \{\s*return [^;]*'identifier-agneaux'/.test(readFileSync(new URL('../www/index.html', import.meta.url), 'utf8')), 'écran de saisie : jamais reconstruit par la synchro (vueDeSaisieEnCours)');
+check(/function vueDeSaisieEcran\(vue\) \{\s*return [^;]*'identifier-agneaux'/.test(readFileSync(new URL('../www/index.html', import.meta.url), 'utf8')), 'écran de saisie : jamais reconstruit par la synchro (vueDeSaisieEcran)');
 
 // 3. n° de la mère tapé + Entrée : une seule portée → ouverte ; deux agneaux : aucun choisi d'office
 await p.fill('#id-q', '69002'); await p.press('#id-q', 'Enter');

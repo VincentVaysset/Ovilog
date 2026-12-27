@@ -1719,6 +1719,7 @@
   .id-radio { flex: 0 0 22px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--ch-bord-champ); background: var(--ch-carte); }
   .id-agneau.sel .id-radio { border-color: var(--ch-vert); background: var(--ch-vert); box-shadow: inset 0 0 0 4px var(--ch-carte); }
   #id-liste .carte-liste { margin-bottom: 8px; }
+  body.ecritures-bloquees .tri-snack { display: none; }   /* appareil bloqué : jamais de bandeau « Annuler » */
   .tri-snack.id-snack-haut { position: static; margin: 0 0 12px; }   /* dans la page, juste au-dessus de la barre : ne cache jamais « Enregistrer et suivant » */
   /* Clavier Ovilog (mobile) : chiffres, compact (4 rangées), en bas de l'écran ; la barre fixe remonte au-dessus de lui, la bulle s'efface */
   #clavier-ovilog { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1500; display: none; padding: 8px 8px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--ch-onglets); border-top: 1px solid var(--ch-bord); }
@@ -2896,6 +2897,43 @@ function signalerMiseAJourObligatoire(force) {
     + (versionAppSync() ? '1.0.' + versionAppSync() : 'version inconnue') + ') peut consulter les données mais ne peut plus rien enregistrer.',
     'Mettre à jour', 'Plus tard', () => ouvrirMiseAJourObligatoire(), () => {});
 }
+/* Appareil bloqué, geste refusé (27/12) : seulement le message « Mise à jour obligatoire », jamais un bandeau « … · Annuler » ni une confirmation, et
+   l'écran revient aux données ENREGISTRÉES. Seul point de refus des trois portes d'écriture (les deux saveData, enregistrerVerifie) : tous les gestes y
+   passent. Le retour se fait à la fin du geste (jamais au milieu : le geste en cours garde les fiches qu'il tient) ; un formulaire ouvert garde ce qui
+   est tapé, seule la base revient. Le message s'affiche à chaque geste de l'éleveur, une seule fois pour une écriture faite par l'appli toute seule. */
+let retourEnregistrePrevu = false, retourEnregistreEnCours = false;
+function refuserEcritureBloquee(force) {
+  const geste = typeof window !== 'undefined' && window.event && /^(click|change|keydown|keyup|input|submit|pointerup|touchend|mouseup)$/.test(window.event.type);
+  signalerMiseAJourObligatoire(!!force || !!geste);
+  retirerBandeauxAnnuler();
+  if (retourEnregistrePrevu || retourEnregistreEnCours) return false;   // un écran qui écrit en se dessinant ne relance jamais le retour
+  retourEnregistrePrevu = true;
+  setTimeout(() => { retourEnregistrePrevu = false; revenirAuxDonneesEnregistrees(); }, 0);
+  return false;
+}
+// Confirmation d'un enregistrement (boîte de l'appareil) : jamais quand l'écriture vient d'être refusée
+function annoncerEnregistre(texte) { if (!ecrituresBloqueesVersion()) alert(texte); }
+// Longue opération (sauvegarde demandée, serveur interrogé…) : arrêtée au premier appui. Vrai si l'appareil est bloqué (message affiché)
+function operationBloquee() { if (!ecrituresBloqueesVersion()) return false; refuserEcritureBloquee(true); return true; }
+function revenirAuxDonneesEnregistrees() {
+  let texte = null;
+  try { texte = localStorage.getItem(DB_KEY); } catch (e) { /* stockage illisible : la mémoire reste telle quelle */ }
+  if (!texte || texte === JSON.stringify(DB)) return;
+  DB = loadData();
+  if (typeof currentView === 'undefined' || !currentView || vueDeSaisieEcran(currentView)) return;
+  retourEnregistreEnCours = true;
+  try { if (window.redessinerSurPlace) window.redessinerSurPlace(); else render(currentView); } finally { retourEnregistreEnCours = false; }
+}
+// Écrans dont le formulaire ne vit qu'à l'écran : jamais redessinés sous les doigts (même liste que la synchro)
+function vueDeSaisieEcran(vue) { return /^(add|edit)-/.test(vue || '') || vue === 'misebas-rapide' || vue === 'identifier-agneaux' || vue === 'echo-rapide'; }
+// Bandeaux « … · Annuler » : retirés de l'écran et de la mémoire des écrans qui les redessinent (la feuille de style les cache aussi : .ecritures-bloquees)
+function retirerBandeauxAnnuler() {
+  document.querySelectorAll('.tri-snack').forEach(el => el.remove());
+  if (triPcEtat) triPcEtat.toast = null;
+  triMobileToast = null; lotReproToast = null;
+  if (preTriMobile) preTriMobile.toast = null;
+  if (identEtat) identEtat.snack = null;
+}
 // Bouton « Mettre à jour » (bandeau, message) : la carte des mises à jour de Paramètres › Synchro et sauvegarde, vérification lancée
 function ouvrirMiseAJourObligatoire() {
   parametresTab = 'sauvegarde'; parametresRubrique = 'sauvegarde';
@@ -3607,7 +3645,7 @@ function controlerOctetsSauvegarde(bytes, data) {
    saisie si l'enregistrement a échoué) -- les appelants actuels ignorent
    cette valeur de retour, comportement inchangé pour eux. */
 function saveData(data, opts) {
-  if (ecrituresBloqueesVersion()) { signalerMiseAJourObligatoire(); return false; }   // verrou de version : consultation seule
+  if (ecrituresBloqueesVersion()) return refuserEcritureBloquee();   // verrou de version : consultation seule
   try {
     poserIdsElements(data, 'nouveau');   // lot 4 : un élément créé ici reçoit un id unique
     ecrireStockageVerifie(data);
@@ -4345,6 +4383,7 @@ function annulerCorrectionEid(changements) {
 }
 let ceSnackMinuterie = null;
 function afficherSnackCorrectionEid(texte, changements, redessiner) {
+  if (ecrituresBloqueesVersion()) return;   // appareil bloqué : rien n'a été enregistré, rien à annuler
   document.querySelectorAll('.ce-snack').forEach(el => el.remove());
   clearTimeout(ceSnackMinuterie);
   const el = document.createElement('div');
@@ -4364,6 +4403,7 @@ function afficherSnackCorrectionEid(texte, changements, redessiner) {
    dont un agneau est bouclé ou a des saisies ne se supprime jamais non plus (raisonsMiseBasNonSupprimable) : ses n° ne resservent pas. */
 let supSnackMinuterie = null;
 function afficherSnackAnnuler(texte, annuler) {
+  if (ecrituresBloqueesVersion()) return;   // appareil bloqué : rien n'a été enregistré, rien à annuler
   document.querySelectorAll('.sup-snack').forEach(el => el.remove());
   clearTimeout(supSnackMinuterie);
   const el = document.createElement('div');
@@ -10032,6 +10072,7 @@ function renderConflitsSynchro() {
     : `<div class="card"><div class="prm-note" style="margin:0;">Aucun conflit de synchro : tout est à jour.</div></div>`;
   app.appendChild(bloc);
   bloc.querySelectorAll('.cf-garder').forEach(b => b.onclick = () => {
+    if (operationBloquee()) return;   // ce choix part directement au serveur : arrêté ici
     const jeton = window.OvilogSync && window.OvilogSync.resoudreConflit(b.dataset.col, b.dataset.id, b.dataset.k, b.dataset.vid);
     if (!jeton) { messageCharte('Choix impossible pour le moment', 'Ce conflit vient de changer (réception d\'un autre appareil). Réessayez.'); render('conflits-synchro'); return; }
     render('conflits-synchro');
@@ -13356,7 +13397,7 @@ function renderSaisieResumeCampagne() {
   document.getElementById('rs-annuler').onclick = () => { if (E.enCours) return; saisieResumeEtat = null; bilanCampagneTab = 'reproduction'; bilanReproductionCampagneAffichee = E.N; render('bilan-campagne'); };
   const setStatus = (t, classe) => { E.message = t; const el = document.getElementById('rs-status'); if (el) { el.textContent = t; el.className = 'brd-alert ' + (classe || 'info'); el.style.display = t ? '' : 'none'; el.style.whiteSpace = 'pre-line'; } };
   document.getElementById('rs-valider').onclick = async () => {
-    if (E.enCours) return;
+    if (E.enCours || operationBloquee()) return;
     const manquants = erreursSaisieResume(E.valeurs);
     if (manquants.length) { setStatus(manquants.length + ' case(s) à renseigner (entier ≥ 0) : rien n\'est enregistré.', 'err'); return; }
     const ctl = controlesSaisieResume(E.valeurs, imprimees);
@@ -14665,7 +14706,7 @@ function renderMajInventaireValidation() {
 
       DB.majInventaireSession = { eids: [] };
       saveData(DB);
-      alert('Inventaire mis à jour : ' + aSortir.length + ' sortie(s), ' + aReactiver.length + ' réactivation(s), ' + aCreer.length + ' création(s).');
+      annoncerEnregistre('Inventaire mis à jour : ' + aSortir.length + ' sortie(s), ' + aReactiver.length + ' réactivation(s), ' + aCreer.length + ' création(s).');
       render('inventaire-actifs');
     };
   }
@@ -15204,6 +15245,7 @@ function brancherMotifNonTraite(select, sheep, apres) {
 /* Bandeau sombre après « Pas traite cette campagne » (6 s, prolongé tant qu'on choisit un motif) : motif facultatif + « Annuler » (retire la marque). */
 let ptSnackMinuterie = null;
 function afficherSnackPasTraite(sheep, redessiner) {
+  if (ecrituresBloqueesVersion()) return;   // appareil bloqué : rien n'a été enregistré, rien à annuler
   document.querySelectorAll('.pt-snack').forEach(el => el.remove());
   clearTimeout(ptSnackMinuterie);
   const el = document.createElement('div');
@@ -15221,6 +15263,7 @@ function afficherSnackPasTraite(sheep, redessiner) {
 }
 /* Bandeau après « Mise à la traite » (une brebis ou les trouvées d'un lot) : 6 s, « Annuler » retire les marques posées par ce geste. */
 function afficherSnackMiseTraite(brebisListe, redessiner) {
+  if (ecrituresBloqueesVersion()) return;   // appareil bloqué : rien n'a été enregistré, rien à annuler
   document.querySelectorAll('.pt-snack').forEach(el => el.remove());
   clearTimeout(ptSnackMinuterie);
   const el = document.createElement('div');
@@ -17908,7 +17951,7 @@ function compterIdDansTexte(texte, id, cle) {
   return n;
 }
 function enregistrerVerifie(ensuite, titre, attendus) {
-  if (ecrituresBloqueesVersion()) { signalerMiseAJourObligatoire(true); return false; }   // verrou de version : la saisie n'est pas enregistrée, message « Mise à jour obligatoire »
+  if (ecrituresBloqueesVersion()) return refuserEcritureBloquee(true);   // verrou de version : la saisie n'est pas enregistrée, message « Mise à jour obligatoire »
   const raison = (() => {
     if (saveData(DB, { silencieux: true }) === false) return 'enregistrement refusé par l\'appareil';
     if (!attendus || (Array.isArray(attendus) && !attendus.length)) return null;
@@ -17976,6 +18019,7 @@ function elementIntrouvableFiche(titre) {
 function vibrerConfirmation() { try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) { /* ignoré */ } }
 // Échec vérifié : message bloquant (rouge : vraie alerte), « Réessayer » en vert ; « Laisser de côté » ne ferme qu'en connaissance de cause
 function alerteSaisieNonEnregistree(titre, texte, reessayer, laisser) {
+  if (ecrituresBloqueesVersion()) { refuserEcritureBloquee(true); if (laisser) laisser(); return; }   // appareil bloqué : seulement « Mise à jour obligatoire » (réessayer ne servirait à rien)
   document.getElementById('saisie-non-enregistree')?.remove();
   const ov = document.createElement('div');
   ov.className = 'sheet-overlay'; ov.id = 'saisie-non-enregistree';
@@ -26108,7 +26152,7 @@ function renderEditLot(lotId) {
       saveData(DB);
 
       if (bloquesSet.size > 0) {
-        alert('Lot enregistré, mais pas pour n°' + [...bloquesSet].join(', n°') + " -- une mise bas est déjà rattachée à ce lot. Corrigez-les depuis leur fiche si besoin.");
+        annoncerEnregistre('Lot enregistré, mais pas pour n°' + [...bloquesSet].join(', n°') + " -- une mise bas est déjà rattachée à ce lot. Corrigez-les depuis leur fiche si besoin.");
       }
       render('lots');
     };
@@ -27269,6 +27313,7 @@ function soinModifie(ancien, construit) {
 // Bandeau 6 s après une suppression depuis le Carnet : « Annuler » remet les soins exacts.
 let csSnackMinuterie = null;
 function afficherSnackSoinSupprime(texte, avant) {
+  if (ecrituresBloqueesVersion()) return;   // appareil bloqué : rien n'a été enregistré, rien à annuler
   document.querySelectorAll('.cs-snack').forEach(el => el.remove());
   clearTimeout(csSnackMinuterie);
   const el = document.createElement('div');
@@ -28044,6 +28089,7 @@ function renderSoinsSansBio() {
   if ($('sb-tout')) { $('sb-tout').onclick = () => { rows.forEach((r, i) => sel.add(i)); dessiner(); }; $('sb-rien').onclick = () => { sel.clear(); dessiner(); }; }
   if ($('sb-appliquer')) $('sb-appliquer').onclick = async () => {
     if (sel.size === 0) { montrer('err', 'Cochez au moins un soin.'); return; }
+    if (operationBloquee()) return;
     if (!confirm('Appliquer le mode bio à ' + sel.size + ' soin(s) ? Une sauvegarde complète va d\'abord être exportée (fichier visible) ; les délais de ces soins seront doublés et figés. Vous pourrez annuler ensuite.')) return;
     // sauvegarde INTERNE + export VISIBLE avant toute écriture : en cas d'échec ou d'annulation, rien n'est modifié
     const backup = await sauvegardeVisibleAvantMutation(nomFichierBackupAuto(new Date()), DB);
@@ -33499,7 +33545,7 @@ function renderImportBilanLactation() {
     });
     completerSyntheseFigee(campagneImport, 'import du Bilan de lactation SIEOL');   // campagne terminée : traite et lait de sa Synthèse figée complétés
     saveData(DB);
-    alert(nbLactations + ' lactation(s) importée(s), ' + nbSansMiseBas + ' ligne(s) "sans mise-bas" transmise(s) au recoupement, pour la campagne ' + (campagneImport + 1) + '.');
+    annoncerEnregistre(nbLactations + ' lactation(s) importée(s), ' + nbSansMiseBas + ' ligne(s) "sans mise-bas" transmise(s) au recoupement, pour la campagne ' + (campagneImport + 1) + '.');
     bilanCampagneTab = 'lactation';
     bilanLactationCampagneAffichee = campagneImport;
     render('bilan-campagne');
@@ -34007,7 +34053,7 @@ function renderImportControleLaitierSieol() {
     });
     completerSyntheseFigee(campagneImport, 'import du contrôle laitier SIEOL');
     saveData(DB);
-    alert(nbControlesBrebis + ' valeur(s) de contrôle importée(s) pour ' + nbCahier + ' brebis, ' + nbResume + ' résumé(s) mis à jour, campagne ' + (campagneImport + 1) + '.'
+    annoncerEnregistre(nbControlesBrebis + ' valeur(s) de contrôle importée(s) pour ' + nbCahier + ' brebis, ' + nbResume + ' résumé(s) mis à jour, campagne ' + (campagneImport + 1) + '.'
       + (nbConflitsIgnores > 0 ? ' ' + nbConflitsIgnores + ' conflit(s) laissé(s) inchangé(s) (valeur existante conservée).' : '')
       + (nbVides > 0 ? ' ' + nbVides + ' brebis marquée(s) vide définitive.' : ''));
     noterDernierImport('sieol-cl', campagneImport, nbControlesBrebis + nbResume);
@@ -34175,7 +34221,7 @@ function renderImportCorrespondanceSieol() {
     const nbNonTrouves = classement.nonTrouves.length;
     saveData(DB);
     noterDernierImport('correspondance-sieol', null, nbNouvelles);
-    alert(nbNouvelles + ' animal(aux) mis à jour.'
+    annoncerEnregistre(nbNouvelles + ' animal(aux) mis à jour.'
       + (nbConflits > 0 ? ' ' + nbConflits + ' conflit(s) laissé(s) de côté (valeur existante conservée).' : '')
       + (nbNonTrouves > 0 ? ' ' + nbNonTrouves + ' n° non trouvé(s).' : ''));
     render('parametres');
@@ -34448,7 +34494,7 @@ function renderImportLactationModele() {
     completerSyntheseFigee(campagne, 'import Lactation');
     saveData(DB);
     noterDernierImport('lactation', campagne, nbEcrites);
-    alert(nbEcrites + ' enregistrement(s) de lactation écrit(s) pour la campagne ' + (campagne + 1) + '.');
+    annoncerEnregistre(nbEcrites + ' enregistrement(s) de lactation écrit(s) pour la campagne ' + (campagne + 1) + '.');
     render('parametres');
   };
 }
@@ -35092,7 +35138,7 @@ function renderImportNouveauxAnimaux() {
     provenances.forEach(nom => { if (!(DB.acheteurs || []).some(x => x.toLowerCase() === nom.toLowerCase())) DB.acheteurs = (DB.acheteurs || []).concat([nom]); });
     saveData(DB);
     noterDernierImport('nouveaux-animaux', null, nbCrees + nbCompletes);
-    alert(nbCrees + ' nouvelle(s) fiche(s) créée(s), ' + nbCompletes + ' fiche(s) existante(s) complétée(s).');
+    annoncerEnregistre(nbCrees + ' nouvelle(s) fiche(s) créée(s), ' + nbCompletes + ' fiche(s) existante(s) complétée(s).');
     render('parametres');
   };
 }
@@ -36213,7 +36259,7 @@ function renderImportControleLaitierModele() {
     completerSyntheseFigee(campagne, 'import du contrôle laitier');
     saveData(DB);
     noterDernierImport('controle-laitier', campagne, parsed.lignes.filter(l => animalRetenuImport(l)).length);
-    alert(nbEcrites + ' mesure(s) écrite(s).' + (nbSupprimees > 0 ? ' ' + nbSupprimees + ' mesure(s) supprimée(s) (valeur retirée du fichier).' : '') + (nbVides > 0 ? ' ' + nbVides + ' brebis marquée(s) vide définitive.' : ''));
+    annoncerEnregistre(nbEcrites + ' mesure(s) écrite(s).' + (nbSupprimees > 0 ? ' ' + nbSupprimees + ' mesure(s) supprimée(s) (valeur retirée du fichier).' : '') + (nbVides > 0 ? ' ' + nbVides + ' brebis marquée(s) vide définitive.' : ''));
     render('parametres');
   };
 }
@@ -36556,6 +36602,7 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
   if (campagneChangeEnCours) {
     return { ok: false, raison: 'un changement de campagne est déjà en cours sur cet appareil' };
   }
+  if (ecrituresBloqueesVersion()) return { ok: false, bloque: true, raison: 'versionBloquee', message: "Mise à jour obligatoire : cette version d'Ovilog ne peut plus rien enregistrer. Rien n'a été modifié." };
   campagneChangeEnCours = true;
   operationGroupeeEnCours = true;
   try {
@@ -36940,6 +36987,7 @@ function renderConfirmationNouvelleCampagne() {
   majBoutonValider();
   document.getElementById('btn-annuler-nouvelle-campagne').onclick = () => render('parametres');
   document.getElementById('btn-confirmer-nouvelle-campagne').onclick = () => {
+    if (operationBloquee()) return;
     if (!importsManquants.length) { lancerChangementCampagne(); return; }
     questionCharte('Continuer quand même ?', 'Pas encore importé : ' + importsManquants.join(' · ') + '. Un import qui arrive après complète la Synthèse de cette campagne.',
       'Continuer quand même', 'Revenir', () => lancerChangementCampagne());
@@ -38751,7 +38799,7 @@ function renderParametresExploitation(content) {
     // contrôles prévus : écrits seulement pour un suivi CLS / CLO (sinon la valeur déjà enregistrée reste telle quelle)
     if (CHOIX_CONTROLES_SUIVI[DB.exploitation.typeSuivi]) DB.exploitation.nbControlesSuivi = parseInt(document.getElementById('f-exp-nb-controles').value, 10);
     saveData(DB);
-    alert('Informations enregistrées.');
+    annoncerEnregistre('Informations enregistrées.');
   };
 }
 /* ---------- Onglet Règles d'élevage : les règles que l'appli applique, pour tout le compte (synchronisées), une carte par métier ----------
@@ -38806,7 +38854,7 @@ function renderParametresRegles(content) {
     if (v === null) { alert('Saisissez un seuil en cellules/mL (ex. 800 000).'); return; }
     DB.seuilCellules = v;
     saveData(DB);
-    alert('Seuil d\'alerte cellules enregistré : ' + texteCellules(v).replace(/\u00a0/g, ' ') + ' cellules/mL.');
+    annoncerEnregistre('Seuil d\'alerte cellules enregistré : ' + texteCellules(v).replace(/\u00a0/g, ' ') + ' cellules/mL.');
     render('parametres');
   };
   document.getElementById('btn-save-codes-anomalie').onclick = () => {
@@ -38814,7 +38862,7 @@ function renderParametresRegles(content) {
     CODES_ANOMALIE_REGLABLES.forEach(n => { L[n] = document.getElementById('f-code-anomalie-' + n).value.trim(); });
     DB.libellesAnomaliesControle = L;
     saveData(DB);
-    alert('Codes d\'anomalie enregistrés.');
+    annoncerEnregistre('Codes d\'anomalie enregistrés.');
     render('parametres');
   };
   // UN seul Enregistrer pour les réglages de reproduction : tout est validé avant la moindre écriture
@@ -38835,7 +38883,7 @@ function renderParametresRegles(content) {
     DB.reproRetourMax = rMax;
     DB.reproSeuilMiseBasMois = seuil;
     saveData(DB);
-    alert('Réglages de reproduction enregistrés.');
+    annoncerEnregistre('Réglages de reproduction enregistrés.');
     render('parametres');
   };
   const caseEco = document.getElementById('f-exp-bilan-eco');   // absente sur un compte neuf (voir bilanEconomiqueDisponible)
@@ -39187,6 +39235,7 @@ async function apercuColonnesModele(cleModele, cfg) {
 const CLE_DERNIERS_IMPORTS = 'ovilog_derniers_imports';
 function lireDerniersImports() { try { const v = JSON.parse(localStorage.getItem(CLE_DERNIERS_IMPORTS) || 'null'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } }
 function noterDernierImport(type, campagne, lignes) {
+  if (ecrituresBloqueesVersion()) return;   // rien n'a été importé
   try { const v = lireDerniersImports(); v[type] = { date: jourAujourdhuiISO(), campagne: campagne === null || campagne === undefined ? null : campagne, lignes }; localStorage.setItem(CLE_DERNIERS_IMPORTS, JSON.stringify(v)); } catch (e) { /* stockage indisponible : l'état reste « aucun » */ }
 }
 function texteDernierImport(type) {
@@ -39550,6 +39599,7 @@ function maintenanceRegistreBloc() {
   const btnNettoyerRegistreInit = document.getElementById('btn-nettoyer-registre');
   if (btnNettoyerRegistreInit) {
     btnNettoyerRegistreInit.onclick = async () => {
+      if (operationBloquee()) return;
       if (!confirm(cptSortiesNonArchivees + ' fiche(s) vont être archivées dans le registre puis retirées des onglets Brebis/Béliers/Mouvements. Fermez l\'appli sur vos AUTRES appareils avant de continuer. ' + (pluginFileSaver() ? 'Android va d\'abord vous demander où enregistrer une sauvegarde JSON (si vous annulez, rien n\'est modifié). ' : 'Une sauvegarde JSON sera créée automatiquement avant. ') + 'Continuer ?')) return;
       // Re-interroge le bouton/le statut à CHAQUE mise à jour (jamais une
       // référence capturée une seule fois ici) ET persiste le message dans
@@ -39685,6 +39735,7 @@ function wireDoublonsRegistre() {
     majBoutonAppliquer();
   }
   async function appliquer() {
+    if (operationBloquee()) return;
     const choisies = doublonsRegistreChoisies();
     const aRetirer = choisies.reduce((t, l) => t + l.avant - l.apres, 0);
     if (aRetirer === 0 || dedoublonRegistreEnCours) return;
@@ -39837,6 +39888,7 @@ function renderParametresSauvegarde(content) {
   };
 
   document.getElementById('btn-import').onclick = () => {
+    if (operationBloquee()) return;   // avant de choisir un fichier et de faire une sauvegarde pour rien
     document.getElementById('import-file').click();
   };
 
@@ -39854,6 +39906,7 @@ function renderParametresSauvegarde(content) {
         return;
       }
       if (importJsonEnCours) return;
+      if (operationBloquee()) return;
       importJsonEnCours = true; // verrou en mémoire, libéré par le finally
       try {
         if (!confirm('Remplacer toutes les données actuelles par cette sauvegarde, sur tous les appareils du compte ? Cette action est irréversible.')) return;
@@ -39895,7 +39948,7 @@ function renderParametresSauvegarde(content) {
         delete DB.restauration;   // une marque venue de la sauvegarde ne vaut rien ici
         demarrerRestaurationLocale();   // compte connecté : marque « restauration en cours », écran sans chiffres jusqu'à la fin de l'envoi
         saveData(DB);
-        alert('Import réussi.\n\nVos données précédentes (' + backupResume + ') ont été sauvegardées avant d\'être remplacées : '
+        annoncerEnregistre('Import réussi.\n\nVos données précédentes (' + backupResume + ') ont été sauvegardées avant d\'être remplacées : '
           + (exportVisible
             ? 'fichier enregistré à l\'emplacement que vous avez choisi' + (exportVisible.nom ? ' (« ' + exportVisible.nom + ' »)' : '') + ', plus une copie interne (' + backupFilename + ').'
             : backup.ok
@@ -41025,6 +41078,8 @@ window.updateHeaderSyncBadge = function updateHeaderSyncBadge() {
   const badge = document.getElementById('sync-badge');
   const bloque = typeof ecrituresBloqueesVersion === 'function' && ecrituresBloqueesVersion();
   window.__syncVersionBloquee = bloque;
+  if (bloque && !document.body.classList.contains('ecritures-bloquees')) retirerBandeauxAnnuler();   // verrou reçu pendant qu'un bandeau est ouvert
+  document.body.classList.toggle('ecritures-bloquees', bloque);
   const attente = !!window.__syncEnAttente || !!window.__syncAttenteCompte || bloque;
   if (badge) badge.classList.toggle('show', attente);
   const bandeau = document.getElementById('sync-bandeau');
@@ -43238,7 +43293,7 @@ async function syncAllToCloudCorps(data) {
 // rendu ce correctif inopérant pour toute installation ayant la synchro
 // cloud activée -- corrigé ici plutôt que dans la fonction de base.
 saveData = function(data, opts) {
-  if (ecrituresBloqueesVersion()) { signalerMiseAJourObligatoire(); return false; }   // verrou de version : consultation seule, rien d'écrit ni d'envoyé
+  if (ecrituresBloqueesVersion()) return refuserEcritureBloquee();   // verrou de version : consultation seule, rien d'écrit ni d'envoyé
   try {
     poserIdsElements(data, 'nouveau');   // lot 4 : un élément créé ici reçoit un id unique
     ecrireStockageVerifie(data);
@@ -43262,9 +43317,7 @@ saveData.ecritStockage = true;
    remettait le formulaire à zéro sous les doigts (le champ où l'on tapait disparaissait). Sur ces écrans, les données reçues sont appliquées tout de suite
    (DB et stockage local : contrôles de doublons et d'agnelage déjà enregistré toujours à jour), mais l'écran n'est pas reconstruit ; il se rafraîchit
    à l'enregistrement ou au changement d'écran. */
-function vueDeSaisieEnCours(vue) {
-  return /^(add|edit)-/.test(vue || '') || vue === 'misebas-rapide' || vue === 'identifier-agneaux' || vue === 'echo-rapide';
-}
+function vueDeSaisieEnCours(vue) { return vueDeSaisieEcran(vue); }
 /* Redessin dû à la synchro (deux appareils ouverts en même temps) : la donnée reçue est appliquée TOUT DE SUITE (DB et stockage de l'appareil),
    l'écran n'est redessiné que si la base a VRAIMENT changé (empreinte de DB avant / après : l'écho de sa propre écriture, la confirmation du
    serveur ou une réception sans effet ne redessinent rien ; un vrai changement est toujours redessiné). Les réceptions rapprochées sont
@@ -43294,6 +43347,7 @@ function redessinerApresSynchro() {
     sync.applyingRemote = false;
   }
 }
+window.redessinerSurPlace = redessinerApresSynchro;   // retour aux données enregistrées d'un appareil bloqué (script classique)
 function planifierRedessinSynchro(delai) {
   if (minuteurRedessinSynchro) return;
   minuteurRedessinSynchro = setTimeout(() => {

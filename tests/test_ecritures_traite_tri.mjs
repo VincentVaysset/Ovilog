@@ -7,6 +7,7 @@
       coup (écrit une seule fois, écran à jour), message fermé, aucune erreur. Jeu synthétique, aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { jouerBloque } from './lib/appareil_bloque.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const browser = await chromium.launch(LAUNCH);
 const erreurs = [];
@@ -137,6 +138,8 @@ for (const [nom, ou, miseEnPlace, geste, annuler] of S) {
         for (const k of ['base', 'stockage']) if (r.avant[k] !== r.apres[k]) { let i = 0; while (r.avant[k][i] === r.apres[k][i]) i++; ecarts.push(titre + ' · Annuler : ' + k + ' pas comme avant (…' + r.avant[k].slice(Math.max(0, i - 60), i + 60) + ' ≠ …' + r.apres[k].slice(Math.max(0, i - 60), i + 60) + ')'); }
       }
     }
+    // C. appareil bloqué : seulement « Mise à jour obligatoire », rien d'enregistré, rien à annuler (le motif du bandeau « Pas traite » n'existe plus : bandeau retiré)
+    if (!/^Bandeau/.test(nom)) for (const x of await jouerBloque(p, `() => { window.__jeu(); (${miseEnPlace})(); }`, geste)) ecarts.push(titre + ' · appareil bloqué : ' + x);
     // B. refus puis Réessayer = geste réussi du premier coup
     const a = await jouer('normal'), b = await jouer('refus');
     if (a.erreur || b.erreur) { ecarts.push(titre + ' · Réessayer : ' + (a.erreur || b.erreur)); continue; }

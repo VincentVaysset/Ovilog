@@ -5,6 +5,7 @@
    l'enregistre (jamais « déjà dans la liste » ni « déjà trouvée »). Jeu synthétique, aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { jouerBloque } from './lib/appareil_bloque.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const browser = await chromium.launch(LAUNCH);
 const erreurs = [];
@@ -57,8 +58,8 @@ const SCENARIOS = [
   ['Tri des agnelles PC · Écarter', pc, () => { triPcEtat = null; render('agnelles'); }, () => document.querySelector('.ta-ecarter').click()],
   ['Fiche brebis · Note', mobile, () => { render('add-note', 'm4'); document.getElementById('f-texte').value = 'Note de test'; }, () => document.getElementById('btn-save-note').click()],
   ['Fiche brebis · Contrôle laitier', mobile, () => { render('add-controle', 'm4'); document.querySelector('.ctrl-opt[data-val="1"]').click(); document.getElementById('f-quantite').value = '1400'; }, () => document.getElementById('btn-save-controle').click()],
-  ['Échographies rapides', mobile, () => { resetEchoRapideSession(); render('echo-rapide'); document.getElementById('btn-start-echo-session').click(); const c = document.getElementById('scan-echo'); c.value = DB.brebis[5].eid; c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); document.querySelector('.stade-opt').click(); const nb = document.querySelector('#nombre-agneaux-block:not(.hidden) .tab-btn'); if (nb) nb.click(); }, () => { document.getElementById('btn-valider-echo').click(); const q = document.getElementById('qc-oui'); if (q) q.click(); }],
-  ['Mises bas rapides', mobile, () => { resetMisebasRapideSession(); render('misebas-rapide'); const c = document.getElementById('scan-misebas'); c.value = DB.brebis[5].eid; c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); document.querySelector('.sexe-opt-rapide[data-id="0"][data-val="Mâle"]').click(); }, () => { document.getElementById('btn-valider-misebas').click(); const q = document.getElementById('qc-oui'); if (q) q.click(); }],
+  ['Échographies rapides', mobile, () => { resetEchoRapideSession(); render('echo-rapide'); document.getElementById('btn-start-echo-session').click(); const c = document.getElementById('scan-echo'); c.value = DB.brebis[5].eid; c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); document.querySelector('.stade-opt').click(); const nb = document.querySelector('#nombre-agneaux-block:not(.hidden) .tab-btn'); if (nb) nb.click(); }, () => { document.getElementById('btn-valider-echo').click(); const q = document.getElementById('qc-oui'); if (q && !/Mise à jour/.test(q.parentNode.innerText)) q.click(); }],
+  ['Mises bas rapides', mobile, () => { resetMisebasRapideSession(); render('misebas-rapide'); const c = document.getElementById('scan-misebas'); c.value = DB.brebis[5].eid; c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); document.querySelector('.sexe-opt-rapide[data-id="0"][data-val="Mâle"]').click(); }, () => { document.getElementById('btn-valider-misebas').click(); const q = document.getElementById('qc-oui'); if (q && !/Mise à jour/.test(q.parentNode.innerText)) q.click(); }],
   ['Carnet sanitaire mobile · Soin', mobile, () => {
     carnetSanitaireEtat = null; carnetOnglet = 'nouveau'; render('sanitaire');
     const sel = (id, v) => { const e = document.getElementById(id); if (v !== undefined) e.value = v; else e.selectedIndex = 1; e.dispatchEvent(new Event('change', { bubbles: true })); e.dispatchEvent(new Event('input', { bubbles: true })); };
@@ -79,6 +80,8 @@ for (const [nom, p, miseEnPlace, geste] of SCENARIOS) {
     document.getElementById('sne-reessayer').click();
     return window.__photo();
   }, { refus, miseEnPlace: miseEnPlace.toString(), geste: geste.toString() });
+  // appareil bloqué : seulement « Mise à jour obligatoire », rien d'enregistré, rien à annuler ni à réessayer
+  for (const x of await jouerBloque(p, `() => { window.__jeu(); (${miseEnPlace})(); }`, geste)) ecarts.push(nom + ' · appareil bloqué : ' + x);
   const a = await jouer(false), b = await jouer(true);
   if (b.erreur) { ecarts.push(nom + ' : ' + b.erreur); continue; }
   const diff = k => { if (a[k] === b[k]) return null; let i = 0; while (a[k][i] === b[k][i]) i++; return k + ' (…' + String(a[k]).slice(Math.max(0, i - 40), i + 60).replace(/\s+/g, ' ') + ' ≠ …' + String(b[k]).slice(Math.max(0, i - 40), i + 60).replace(/\s+/g, ' ') + ')'; };
