@@ -13,7 +13,7 @@ export function jeuRegistre() {
     fiche(eid(3, 21), { sanitaire: [soin('Autre', 'Soin de plaie', 'Aluspray', '2025-11-10', '')],
       mouvements: [{ type: 'Entrée', cause: 'Achat', date: '2024-01-01' }, { type: 'Vente', cause: 'Réforme', date: '2026-08-01' }], statut: 'vendue' })
   ];
-  DB.beliers = [fiche(eid(4, 31), { sanitaire: [soin('Autre', 'Soin de plaie', 'Aluspray', '2026-09-10', '')] })];
+  DB.beliers = [fiche(eid(4, 31), { statut: 'actif', sanitaire: [soin('Autre', 'Soin de plaie', 'Aluspray', '2026-09-10', '')] })];
   DB.agnelles = [fiche(eid(5, 41), { sanitaire: [soin('Traitement', 'Anti-inflammatoire', 'Finadyne', '2026-09-05', '2 cc')] })];
   DB.lots = [];
   // animaux sortis, conservés au registre (archive) : une brebis morte, un bélier vendu
