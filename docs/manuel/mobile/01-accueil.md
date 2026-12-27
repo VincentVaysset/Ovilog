@@ -7,9 +7,13 @@ Où : Mobile (titre « Mon troupeau »)
 - Tuiles « Brebis », « Agnelles », « Béliers » : les animaux présents. Un toucher ouvre la liste.
 - Carte « Mises bas » : le pourcentage réalisé, « Restantes », « Prolificité », « Agneaux nés ». Dessous, trois lignes grises :
   les agneaux nés, les agneaux sortis (morts, vendus, en inventaire, gardés au tri) et les agneaux restants, dont ceux sans n°.
-- « À surveiller » : « Attendues à la traite » (tous leurs agneaux sont partis) et « Sous délai d'attente ».
+- « À surveiller » : « Attendues à la traite » (tous leurs agneaux sont partis, agnelles gardées sevrées) et « Sous délai d'attente ».
+  « Attendues à la traite » ouvre l'écran « Brebis attendues à la traite », le même que dans le Chantier de tri.
 - Carte « Dernière échographie » : le résultat du dernier passage d'écho.
-- Carte « Contrôle laitier · moyenne par contrôle » : les mêmes moyennes que l'écran Contrôle laitier, quel que soit l'import.
+- Carte « Contrôle laitier · lait par brebis » : pour chaque contrôle, la campagne en cours et la précédente.
+  Avec le résumé SIEOL du contrôle : le nombre de brebis contrôlées et le lait par jour et par brebis, tout le troupeau
+  (« 300 brebis · 1,80 L/jour »). Sans résumé : la moyenne à la traite des brebis contrôlées, avec « calculé sur … brebis ».
+  Le PC montre les mêmes chiffres.
 
 ## Bon à savoir
 

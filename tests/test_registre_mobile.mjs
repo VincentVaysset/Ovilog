@@ -42,7 +42,7 @@ for (const v of ['mouvements', 'sanitaire', 'agnelage']) {
   const ind = await page.evaluate(() => registreIndicateursPc());
   const attendu = v === 'mouvements' ? [['Animaux au registre', ind.animaux.total], ['Actifs', ind.animaux.actifs], ['Entrées', ind.mouvements.entrees], ['Sorties', ind.mouvements.total - ind.mouvements.entrees]]
     : v === 'sanitaire' ? [['Soins enregistrés', ind.sanitaire.soins], ['Traitements', ind.sanitaire.traitements], ['Vaccins', ind.sanitaire.vaccins], ['Autres', ind.sanitaire.autres]]
-    : [['Agneaux enregistrés', ind.agnelage.agneaux], ['Mâles', ind.agnelage.males], ['Femelles', ind.agnelage.femelles], ['Morts-nés', ind.agnelage.mortNes]];
+    : [['Agneaux enregistrés', ind.agnelage.agneaux], ['Mâles', ind.agnelage.males], ['Femelles', ind.agnelage.femelles], ['Mort-nés', ind.agnelage.mortNes]];
   eq(tuiles.map(t => [t[0], t[1]]), attendu.map(a => [a[0], String(a[1])]), v + ' : tuiles = chiffres de la page PC');
   { const tc = await page.evaluate(() => [...document.querySelectorAll('.reg-tuile')].map(t => [t.classList[1], t.querySelector('.reg-tuile-v').textContent.trim()]));   // audit charte B : 4e tuile ambre, neutre à 0 (jamais rouge)
     eq(tc.map(x => x[0]), ['vert', 'bleu', 'ambre', tc[3] && tc[3][1] === '0' ? 'neutre' : 'ambre'], v + ' : couleurs vert, bleu, ambre, ambre (neutre à 0)'); }

@@ -38,7 +38,7 @@ annoter() {
 }
 for t in "${TESTS[@]}"; do
   sortie=$(timeout 300 node "$t.mjs" 2>&1); rc=$?
-  if [ $rc -eq 0 ] && echo "$sortie" | grep -q '^SKIP'; then echo "$t : SKIP (export absent)";
+  if [ $rc -eq 0 ] && echo "$sortie" | grep -q '^SKIP'; then echo "$t : SKIP ($(echo "$sortie" | grep -m1 '^SKIP' | sed 's/^SKIP *:* *//' | cut -c1-160))";
   elif [ $rc -eq 0 ]; then echo "$t : OK";
   else echo "$t : ECHEC (code $rc)"; echo "$sortie" | tail -8; ECHEC=1; annoter "$t" "$sortie"; fi
 done

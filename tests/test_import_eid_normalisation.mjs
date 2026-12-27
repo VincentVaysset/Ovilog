@@ -73,7 +73,7 @@ const effets = await page.evaluate(() => {
   return { annee: anneeNaissance(b.eid), age: age(b.eid), bip: trouverUnParEidOuNumero(DB.brebis, '250000012151001').statut, bipEspaces: trouverUnParEidOuNumero(DB.brebis, '2500 00012 151001').statut,
     bipDoublon: verifierEidUnique('250000012151001') ? 'bloqué' : 'libre', mouvement: b.mouvements[0] && b.mouvements[0].date, dateEntree: b.dateEntree };
 });
-eq([effets.annee, effets.age, effets.bip, effets.bipEspaces, effets.bipDoublon], [2025, 1, 'trouve', 'trouve', 'bloqué'], 'année de naissance lue = 2025 (âge 1), animal retrouvé au bip, EID déjà utilisé détecté');
+eq([effets.annee, effets.age, effets.bip, effets.bipEspaces, effets.bipDoublon], [2025, 2, 'trouve', 'trouve', 'bloqué'], 'année de naissance lue = 2025 (âge 2, campagne 2027), animal retrouvé au bip, EID déjà utilisé détecté');
 
 // ---- 4. non-doublon : le MÊME fichier réimporté, puis chaque animal dans l'autre forme (11 <-> 15)
 const avant = await page.evaluate(() => [DB.brebis.length, DB.beliers.length, DB.agnelles.length]);

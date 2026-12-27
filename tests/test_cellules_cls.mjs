@@ -101,7 +101,7 @@ await p.click('#btn-cl-export-xlsx'); await p.waitForFunction(() => window.__xl.
 eq(await p.evaluate(() => window.__xl[0][0].rows), [['N° de travail', 'Date de mise bas', 'C1 (mL)', 'C2 (mL)', 'Cellules'], ['574', '20\/11\/2026', 1650, 1420, 1850000], ['6087', '20\/11\/2026', 1650, 1420, 1250000]], 'Export Excel : colonne « Cellules » en fin, suit le filtre');
 await p.click('#btn-cl-export-pdf'); await p.waitForFunction(() => window.__pdf.length === 1);
 eq(await p.evaluate(() => { const x = window.__pdf[0]; return [x.title, x.columns, x.rows.map(r => r[r.length - 1]), x.tuiles]; }),
-  ['Contrôle laitier · cellules au-dessus de 1 000 000', ['N° de travail', 'Date de mise bas', 'C1 (mL)', 'C2 (mL)', 'Cellules'], ['1 850 000', '1 250 000'], ['Cellules au-dessus de 500 000 2', 'Brebis 2']],
+  ['Contrôle laitier · cellules au-dessus de 1 000 000', ['N° de travail', 'Date de mise bas', 'C1 (mL)', 'C2 (mL)', 'Cellules'], ['1 850 000', '1 250 000'], ['C1 · moyenne à la traite 1 650 mL', 'C2 · moyenne à la traite 1 420 mL', 'Cellules au-dessus de 500 000 2', 'Brebis 2']],   // moyennes troupeau (mêmes chiffres que l'écran) puis cellules
   'Export PDF : titre du filtre, colonne « Cellules », tuile des brebis au-dessus du seuil');
 // Lots PC › Contrôles
 await p.evaluate(() => { DB.lots = []; DB.evenementsLots = []; lotsPcEtat = null; render('lots'); });

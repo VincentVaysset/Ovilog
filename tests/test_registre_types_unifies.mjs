@@ -1,6 +1,6 @@
 /* Registre › Mouvements (mobile et PC) : UN nom par événement, à l'affichage seulement (écran, Excel, PDF) : Naissance (agnelles « Naissance »
    et agneaux « Entrée / Naissance »), Achat, Gardée (renouvellement) (tri), Passage d'agnelle à brebis (changement de campagne, seulement), Autre entrée, Vente (Vente, Vendu, Vente reproduction), Mort (Mort,
-   Morte), Perte / inventaire, Autoconsommation. Catégorie en quatre choix : Brebis, Béliers, Agneaux nés (agneaux ET agnelles de
+   Morte), Perte, Mise à jour inventaire, Autoconsommation ; naissance connue au détail d'une entrée (« née le … »). Catégorie en quatre choix : Brebis, Béliers, Agneaux nés (agneaux ET agnelles de
    renouvellement), Agnelles de renouvellement. Sexe affiché sur les lignes d'agneaux (« Naissance · femelle »). Données jamais converties.
    saveData REMPLACÉ ; jeu synthétique (indicatif 000456). */
 import { chromium } from 'playwright';
@@ -43,17 +43,18 @@ for (const bureau of [false, true]) {
   const lignes = (f) => page.evaluate(f => registreMouvementsFilteredRows('', Object.assign({ categorie: '', type: '', campagne: '' }, f)).map(r => [numeroVisuel(r.eid), r.categorie, typeAfficheRegistre(r), r.detail]), f || {});
   // ================================================================ 1. un seul nom par événement
   eq(await page.evaluate(() => Array.from(new Set(registreMouvementsRows().map(r => r.type))).sort()),
-    ['Achat', 'Autre entrée', 'Gardée (renouvellement)', 'Mort', 'Naissance', "Passage d'agnelle à brebis", 'Perte / inventaire', 'Vente'], nom + ' : menu Type sans doublon (Vente/Vendu, Mort/Morte, Naissance/Entrée)');
-  // trois étapes distinctes d'une agnelle : Naissance, tri (Gardée), changement de campagne (Passage) ; Détail vide quand il répète le libellé
-  eq(await lignes({ type: 'Gardée (renouvellement)' }), [['61004', 'Agnelle', 'Gardée (renouvellement)', ''], ['69002', 'Agnelle', 'Gardée (renouvellement)', '']], nom + ' : tri = « Gardée (renouvellement) » (agnelle active et agnelle archivée), Détail vide');
-  eq(await lignes({ type: "Passage d'agnelle à brebis" }), [['69002', 'Brebis', "Passage d'agnelle à brebis", '']], nom + ' : « Passage d\'agnelle à brebis » SEULEMENT au changement de campagne (fiche brebis), Détail vide');
+    ['Achat', 'Autre entrée', 'Gardée (renouvellement)', 'Mise à jour inventaire', 'Mort', 'Naissance', "Passage d'agnelle à brebis", 'Vente', 'Vente reproduction'], nom + ' : menu Type sans doublon (Vente/Vendu, Mort/Morte, Naissance/Entrée)');
+  // trois étapes distinctes d'une agnelle : Naissance, tri (Gardée), changement de campagne (Passage) ; Détail : jamais le libellé répété, seulement la naissance connue
+  eq(await lignes({ type: 'Gardée (renouvellement)' }), [['61004', 'Agnelle', 'Gardée (renouvellement)', 'née le 10/11/2026'], ['61003', 'Agnelle', 'Gardée (renouvellement)', 'Import (fichier généalogie UNOTEC) · née le 10/11/2026'], ['69002', 'Agnelle', 'Gardée (renouvellement)', 'née le 01/11/2025']], nom + ' : tri = « Gardée (renouvellement) » (agnelle active, archivée, et importée ayant déjà sa « Naissance » : jamais deux naissances), Détail = naissance connue');
+  eq(await lignes({ type: "Passage d'agnelle à brebis" }), [['69002', 'Brebis', "Passage d'agnelle à brebis", 'née le 01/11/2025']], nom + ' : « Passage d\'agnelle à brebis » SEULEMENT au changement de campagne (fiche brebis), Détail = naissance connue');
   eq(await lignes({ categorie: 'Agnelle', type: 'Naissance' }).then(x => x.map(l => l[0]).sort()), ['61003', '61004', '69002'], nom + ' : Naissance de chaque agnelle');
   eq(await page.evaluate(() => ['Tri (renouvellement)', 'Renouvellement (agnelle devenue brebis)', 'Renouvellement du troupeau', 'Création (ajout manuel)'].map(c => libelleTypeMouvement({ type: 'Entrée', cause: c }))),
     ['Gardée (renouvellement)', "Passage d'agnelle à brebis", 'Autre entrée', 'Autre entrée'], nom + ' : libellé (fiches, mouvements) : seules les deux causes connues, rien de deviné d\'un mot');
   eq(await lignes({ type: 'Naissance' }), [['61003', 'Agnelle', 'Naissance', ''], ['61004', 'Agnelle', 'Naissance', ''], ['61001', 'Agneau', 'Naissance · mâle', ''], ['61002', 'Agneau', 'Naissance · femelle', ''], ['69002', 'Agnelle', 'Naissance', '']], nom + ' : Naissance : agneaux et agnelle, sexe affiché');
-  eq(await lignes({ type: 'Vente' }), [['61001', 'Agneau', 'Vente · mâle', 'Acheteur C'], ['69001', 'Brebis', 'Vente', 'reproduction · Acheteur C']], nom + ' : Vente : Vendu et Vente reproduction réunis, « reproduction » au détail');
+  eq(await lignes({ type: 'Vente' }), [['61001', 'Agneau', 'Vente · mâle', 'Acheteur C']], nom + ' : Vente : l\'ancien « Vendu » compris');
+  eq(await lignes({ type: 'Toutes les ventes' }), [['61001', 'Agneau', 'Vente · mâle', 'Acheteur C'], ['69001', 'Brebis', 'Vente reproduction', 'Acheteur C']], nom + ' : « Toutes les ventes » : Vente et Vente reproduction ensemble');
   eq(await lignes({ type: 'Mort' }), [['69002', 'Brebis', 'Mort', 'Maladie'], ['61002', 'Agneau', 'Mort · femelle', 'Faiblesse']], nom + ' : Mort : Mort et Morte réunis');
-  eq(await lignes({ type: 'Perte / inventaire' }), [['68001', 'Bélier', 'Perte / inventaire', 'Mise à jour inventaire']], nom + ' : inventaire : regroupé avec les pertes, motif gardé au détail');
+  eq(await lignes({ type: 'Mise à jour inventaire' }), [['68001', 'Bélier', 'Mise à jour inventaire', '']], nom + ' : mise à jour inventaire : séparée de la perte, détail vide');
   // ================================================================ 2. quatre catégories
   eq(await lignes({ categorie: 'Agneaux nés', type: 'Naissance', campagne: '2026' }).then(x => x.length), 4, nom + ' : Agneaux nés + Naissance + campagne 2027 : tous les agneaux nés, renouvellement compris');
   eq(await lignes({ categorie: 'Agnelle', type: 'Naissance', campagne: '2026' }).then(x => x.map(l => l[0])), ['61003', '61004'], nom + ' : Agnelles de renouvellement seules');
@@ -78,14 +79,14 @@ for (const bureau of [false, true]) {
     try { registreView = 'mouvements'; await exportRegistrePdf(); } finally { pdfTextBytes = orig; saveOrShareBinaryFile = vrai; }
     return { passage: textes.filter(t => t === "Passage d'agnelle à brebis").length, gardee: textes.filter(t => t === 'Gardée (renouvellement)').length, tri: textes.some(t => /Tri \(renouvellement\)|agnelle devenue brebis/.test(t)), perdus };
   });
-  eq([pdf.passage, pdf.gardee, pdf.tri], [1, 2, false], nom + ' : PDF du registre : « Passage d\'agnelle à brebis » une fois (bascule), « Gardée (renouvellement) » deux fois (tri), aucune cause répétée au détail');
+  eq([pdf.passage, pdf.gardee, pdf.tri], [1, 3, false], nom + ' : PDF du registre : « Passage d\'agnelle à brebis » une fois (bascule), « Gardée (renouvellement) » trois fois (tri, et import d\'une agnelle déjà née), aucune cause répétée au détail');
   const xl = await page.evaluate(async () => {
     let feuilles = null; const vraiB = buildXlsxWorkbook, vraiS = saveOrShareBinaryFile;
     buildXlsxWorkbook = async f => { feuilles = JSON.parse(JSON.stringify(f)); return new Uint8Array([1]); }; saveOrShareBinaryFile = async () => {};
     try { await exportRegistreXlsx(); } finally { buildXlsxWorkbook = vraiB; saveOrShareBinaryFile = vraiS; }
     return feuilles.find(f => f.name === 'Mouvements').rows.filter(r => /Gardée|Passage/.test(r[2])).map(r => [r[1], r[2], r[3]]);
   });
-  eq(xl.sort(), [['Agnelle', 'Gardée (renouvellement)', ''], ['Agnelle', 'Gardée (renouvellement)', ''], ['Brebis', "Passage d'agnelle à brebis", '']], nom + ' : Excel du registre : mêmes libellés, Détail vide');
+  eq(xl.sort(), [['Agnelle', 'Gardée (renouvellement)', 'Import (fichier généalogie UNOTEC) · née le 10/11/2026'], ['Agnelle', 'Gardée (renouvellement)', 'née le 01/11/2025'], ['Agnelle', 'Gardée (renouvellement)', 'née le 10/11/2026'], ['Brebis', "Passage d'agnelle à brebis", 'née le 01/11/2025']], nom + ' : Excel du registre : mêmes libellés, Détail = naissance connue');
   eq(pdf.perdus, [], nom + ' : PDF du registre : aucun caractère absent de la police (imprimé « ? »)');
   console.log('OK ' + nom + ' : registre Mouvements unifié (types, catégories, sexe, compteurs, lecture seule).');
   await page.context().close();

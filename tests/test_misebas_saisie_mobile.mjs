@@ -40,7 +40,7 @@ const ag = (n) => page.evaluate((n) => JSON.parse(JSON.stringify(DB.brebis.find(
 // actives : 6 + 2 (mises bas) + 1 (vide) = 9 ; attendues = 9 − 1 = 8 ; restantes = 8 − 2 = 6 ; agneaux nés 3
 eq(await tuiles(), [['Mises bas', '2', 'vert'], ['Agneaux nés', '3', 'vert'], ['Restantes', '6', 'ambre']], 'tuiles Mises bas / Agneaux nés / Restantes (même calcul que l\'Accueil PC et le Bilan)');
 const depart = await page.evaluate(() => ({ champ: !!document.getElementById('scan-misebas'), form: !!document.getElementById('mb-formulaire'), barre: !!document.querySelector('.mn-barre'),
-  der: [...document.querySelectorAll('#mb-dernieres .mb-der')].map(r => r.innerText.replace(/\s+/g, ' ').trim()), info: /Toucher une ligne pour la modifier/.test(document.getElementById('app').textContent), table: !!document.querySelector('table'), annulerLigne: !!document.querySelector('.btn-annuler-mb-campagne') }));
+  der: [...document.querySelectorAll('#mb-dernieres .mb-der')].map(r => r.innerText.replace(/\s+/g, ' ').trim()), info: /Toucher une ligne pour la modifier/.test(document.getElementById('app').textContent), table: !!document.querySelector('table'), annulerLigne: !!document.querySelector('.btn-supprimer-mb-campagne') }));
 eq([depart.champ, depart.form, depart.barre, depart.table], [true, false, false, false], 'départ : champ de scan seul, pas de tableau coupé');
 eq(depart.der, ['n°00200 01\/10\/2026 · 1 mâle, 1 femelle Double', 'n°00201 30\/09\/2026 · 1 mâle Simple'], 'Dernières saisies (récentes en premier) avec résumé et portée'); check(depart.info, 'phrase « Toucher une ligne pour la modifier »');
 

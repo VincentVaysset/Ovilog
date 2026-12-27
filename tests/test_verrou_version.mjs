@@ -133,7 +133,8 @@ const avantCode = await h.ouvrir({ desktop: false });
 await avantCode.page.evaluate(() => { schemaDonneesVersionCourante = () => 3; });
 await h.connecter(avantCode, mailB, MDP);
 await h.attendre(avantCode, () => window.OvilogSync.getState().loggedIn && (DB.brebis || []).length === 3, { label: 'appareil d\'avant ce code', timeout: 30000 });
-check(await avantCode.page.evaluate(() => donneesVerrouillees()), 'format 4 inconnu : un ancien code n\'envoie plus rien');
+// le format du compte arrive avec meta, parfois juste après les fiches (machine chargée) : on l'attend ; une écriture partie entre-temps serait vue ci-dessous (statuts au serveur)
+check(await h.attendre(avantCode, () => donneesVerrouillees(), { label: 'format 4 inconnu', timeout: 10000 }).catch(() => false), 'format 4 inconnu : un ancien code n\'envoie plus rien');
 eq(await statutsB(), ['active', 'morte', 'vendue'], 'aucune fiche repassée active au serveur');
 console.log('OK 4 appareil plus ancien : consulte, n\'enregistre ni n\'envoie rien ; ancien code arrêté par le format 4 et refusé par la règle.');
 

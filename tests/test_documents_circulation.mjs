@@ -60,7 +60,7 @@ for (const pc of [true, false]) {
   await page.evaluate(() => { parametresTab = 'regles'; parametresRubrique = 'regles'; render('parametres'); });
   eq(await page.evaluate(() => !!document.getElementById('card-mouvements-ede')), false, nom + ' : désactivé, pas de carte « Mouvements » dans Règles d\'élevage');
   eq(await page.evaluate(() => [DB.documentsCirculation === undefined, DB.delaiNotificationEde === undefined]), [true, true], nom + ' : désactivé, rien d\'écrit');
-  if (pc) { await page.evaluate(() => render('import-nouveaux-animaux')); eq(await page.evaluate(() => !!document.getElementById('import-na-nature')), false, nom + ' : désactivé, import sans question'); }
+  if (pc) { await page.evaluate(() => render('import-nouveaux-animaux')); eq(await page.evaluate(() => !document.getElementById('import-na-nature').classList.contains('hidden')), false, nom + ' : désactivé, import sans question'); }
   // création à la main, désactivé : identique à avant (pas d'origine, entrée « Création (ajout manuel) »)
   await page.evaluate(() => render('add-belier'));
   eq(await page.evaluate(() => !!document.getElementById('cr-origine-bloc')), false, nom + ' : désactivé, création de bélier sans origine');
@@ -210,7 +210,8 @@ for (const pc of [true, false]) {
     eq(await page.evaluate(() => [DB.brebis[7].mouvements[0].importNature, documentsCirculationCalcules({}).docs.some(x => x.items.some(i => i.ref === 'brebis:250000004561008:m9'))]), ['achat', true], nom + ' : classée en achat = entrée à notifier');
     await page.click('#sup-snack-annuler');
     eq(await page.evaluate(() => 'importNature' in DB.brebis[7].mouvements[0]), false, nom + ' : Annuler = mouvement exact d\'avant');
-    // import avec la question « Inventaire de départ | Achat »
+    // import : la PREMIÈRE campagne, question « Inventaire de départ | Achat » ; ensuite la colonne Origine décide (vérifié plus bas)
+    await page.evaluate(() => { DB.campagneInitialisee = false; });
     const fichier = async (feuilles) => { const octets = await page.evaluate(async (f) => Array.from(await buildXlsxWorkbook(f)), feuilles); return { name: 'Modele_Nouveaux_Animaux.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(octets) }; };
     const entete = [[], [], [], []];
     await page.evaluate(() => render('import-nouveaux-animaux'));
@@ -231,18 +232,27 @@ for (const pc of [true, false]) {
     const ent = await page.evaluate(() => documentsCirculationCalcules({}).docs.filter(x => x.items.some(i => /4600[13]/.test(i.ref))).map(x => [x.partenaire, x.etat, x.manques]));
     check(ent.some(e => e[0] === 'Coop Exemple' && e[1] === 'complet') && ent.some(e => e[0] === 'Vendeur Nouveau' && e[1] === 'acompleter' && /date d'entrée/.test(e[2].join())), nom + ' : entrées à notifier ; sans date d\'entrée = à compléter : ' + JSON.stringify(ent));
 
+    // campagnes suivantes : plus d'inventaire de départ, aucune question si toutes les lignes ont une origine, l'achat reste à notifier
+    await page.evaluate(() => { DB.campagneInitialisee = true; render('import-nouveaux-animaux'); });
+    await page.setInputFiles('#import-nouveaux-animaux-file', await fichier([{ name: 'Brebis', rows: [...entete, ['achetée', '00000046004', '10/11/2026', 'actif', '', '', '', '', 'Coop Exemple']] }, { name: 'Béliers', rows: [...entete] }, { name: 'Agnelles', rows: [...entete] }]));
+    await page.waitForTimeout(500);
+    eq([await page.isVisible('#import-na-nature'), await page.evaluate(() => [...document.querySelectorAll('.na-nature')].map(b => b.textContent))], [false, ['Achat', 'Né ici, oublié', 'Autre entrée']], nom + ' : campagnes suivantes : pas de question, jamais « Inventaire de départ »');
+    await page.click('#btn-confirm-import-nouveaux-animaux');
+    eq(await page.evaluate(() => { const b = DB.brebis.find(x => /46004$/.test(x.eid)); return [b.mouvements[0].importNature, b.mouvements[0].provenance]; }), ['achat', 'Coop Exemple'], nom + ' : ligne « achetée » marquée Achat sans question');
+    await page.evaluate(() => { DB.brebis = DB.brebis.filter(x => !/46004$/.test(x.eid)); });
+
     // création à la main d'un bélier acheté (activé) : origine sans réponse par défaut, provenance de la liste
     await page.evaluate(() => render('add-belier'));
     eq(await page.evaluate(() => [!!document.getElementById('cr-origine-bloc'), document.querySelectorAll('.cr-origine.selected').length, document.getElementById('cr-achat').classList.contains('hidden')]), [true, 0, true], nom + ' : origine proposée, sans réponse par défaut');
     await page.fill('#input-eid', '250000004599002'); await page.click('#btn-save-belier');
     eq(await page.evaluate(() => [DB.beliers.some(b => b.eid === '250000004599002'), document.getElementById('err').textContent]), [false, "Choisissez l'origine : né ici ou acheté."], nom + ' : sans origine, rien de créé');
-    await page.click('.cr-origine[data-val="achetée"]');
+    await page.click('.cr-origine[data-val="achat"]');
     await page.fill('#input-date-entree', '2026-11-20'); await page.selectOption('#cr-provenance', 'Éleveur Test');
     await page.click('#btn-save-belier');
     eq(await page.evaluate(() => { const b = DB.beliers.find(x => x.eid === '250000004599002'); return [b.origine, b.mouvements[0].cause, b.mouvements[0].provenance, b.mouvements[0].date]; }), ['achetée', 'Achat', 'Éleveur Test', '2026-11-20'], nom + ' : bélier acheté = entrée « Achat » avec provenance');
     eq(await page.evaluate(() => documentsCirculationCalcules({}).docs.filter(x => x.items.some(i => i.ref.startsWith('beliers:250000004599002'))).map(x => [x.doc.sens, x.partenaire, x.etat])), [['entree', 'Éleveur Test', 'complet']], nom + ' : achat de bélier = entrée à notifier');
     await page.evaluate(() => render('add-sheep'));
-    await page.fill('#input-eid', '250000004599003'); await page.click('.cr-origine[data-val="née"]'); await page.click('#btn-save-sheep');
+    await page.fill('#input-eid', '250000004599003'); await page.click('.cr-origine[data-val="naissance"]'); await page.click('#btn-save-sheep');
     eq(await page.evaluate(() => { const b = DB.brebis.find(x => x.eid === '250000004599003'); return [b.origine, b.mouvements[0].cause]; }), ['née', 'Création (ajout manuel)'], nom + ' : brebis née ici = pas d\'entrée à notifier');
 
     // délai de notification réglé

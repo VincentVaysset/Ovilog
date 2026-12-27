@@ -57,9 +57,20 @@ await browser.close();
   const L = 'a-zà-öø-ÿ';
   const PRON = new RegExp(`(^|[^${L}0-9_'’.#\\-{\\[(])(tu|te|toi|ton|ta|tes|toi-même)(?=$|[\\s,.!?;:»)…<"'’])|(^|[^${L}0-9_])t['’](?=[${L}])`, 'iu');
   const IMP_TU = /(^|[^a-zà-öø-ÿ'’])(choisis|reviens|attends|fais|mets|prends|reprends|dis-nous|relis|écris|réessaie|bipe-la)(?=[\s,.!?;:»)…<"']|$)/iu;
+  // impératif au « tu » suivi d'un pronom (« modifie-la », « connecte-toi », « supprime-le ») : la forme au « vous » finit par « -ez-le »
+  const IMP_PRONOM = /(^|[^a-zà-öø-ÿ'’-])[a-zà-öø-ÿ]{3,}[es]-(le|la|les|toi|moi|lui)(?=[\s,.!?;:»)…<"']|$)/iu;
   const VERBES = 'Sélectionne|Renseigne|Indique|Précise|Ajoute|Coche|Décoche|Tape|Touche|Clique|Appuie|Scanne|Bipe|Pense|Installe|Vérifie|Utilise|Relance|Termine|Complète|Corrige|Ferme|Garde|Enregistre|Ouvre|Crée|Saisis|Libère|Contacte|Valide|Recommence';
   const DEBUT_PHRASE = new RegExp(`(^|[.!?—]\\s+|«\\s*)(${VERBES})(-le|-la|-les)?\\s`, 'u');
   const APRES_DEUX_POINTS = new RegExp(`\\s[:;]\\s+(${VERBES.toLowerCase()})(-le|-la|-les)?\\s`, 'u');
+  // 27/12 : « modifie l'existante », « Donne un nom au lot », « (supprime ce lot et recrées-en un… », « : active le réglage » étaient passés. Tout verbe
+  // courant au « tu » en tête de proposition (début, après . ! ? : ; , — ( « ou « et / puis / ou / sinon ») et suivi d'un complément est un tutoiement.
+  const RADICAUX = 'modifi supprim chang pass laiss remplac cherch retir regard lanc relanc demand donn redonn not cré recré cliqu continu activ désactiv import export télécharg branch rapproch patient connect reconnect effac vid coup allum compt oubli essai réessay retent ajust déplac coll copi consult sélectionn renseign indiqu précis ajout coch décoch tap touch appui scann bip pens install vérifi utilis termin complèt corrig ferm gard enregistr recommenc contact valid restaur ouvr rouvr imprim partag appell signal limit évit compar confirm annul recharg redémarr associ trouv repass mont rang'.split(' ').map(v => v + 'e');
+  const IRREGULIERS = ['choisis', 'reviens', 'fais', 'mets', 'remets', 'prends', 'reprends', 'dis', 'relis', 'écris', 'réécris', 'saisis', 'ressaisis', 'attends', 'rends', 'réponds', 'vois', 'viens', 'sors', 'lis', 'suis', 'remplis', 'définis', 'décris', 'inscris', 'réunis', 'tiens'];
+  const COMPLEMENT = "(?=\\s+(?:l['’]|d['’]|(?:la|le|les|un|une|des|du|de|plutôt|à|sur|ce|cet|cette|ces|son|sa|ses|au|aux|en|par|vos|votre|d'abord|ici)(?=[\\s'’])))";
+  const EN_TETE = new RegExp(`(?:^|[.!?:;,—(«]\\s*|\\s(?:et|puis|ou|sinon)\\s+)(${RADICAUX.concat(IRREGULIERS).join('|')})${COMPLEMENT}`, 'iu');
+  const RECREES_EN = /[a-zà-öø-ÿ]{2,}[es]s?-en(?=[\s,.!?;:»)…<]|$)/iu;   // « recrées-en », « ajoute-en » (au « vous » : « -ez-en »)
+  // phrases justes à la 3e personne ou nom commun (le sujet est l'appli ou un bouton), relues une par une
+  const JUSTES = [/^Associe à chaque brebis et agnelle son n° de travail/, /^Le fichier crée les fiches manquantes et complète/, /^Archive dans le registre d'élevage, puis retire des onglets/, /^Remplacer \(supprime la mesure\)/];
   const trouves = [];
   let bloc = false;
   src.forEach((ligne, i) => {
@@ -68,11 +79,16 @@ await browser.close();
     while (l.includes('/*')) { const [a, ...b] = l.split('/*'); const r = b.join('/*'); if (r.includes('*/')) l = a + r.split('*/').slice(1).join('*/'); else { l = a; bloc = true; break; } }
     if (/^\s*\/\//.test(l)) return;
     l = l.replace(/\s\/\/\s.*$/, '').replace(/<!--.*?-->/g, '');
+    // lu sur la ligne entière : un gabarit HTML qui contient d'autres guillemets échappe au découpage en chaînes ci-dessous
+    const mp = l.replace(/<[^>]*>/g, ' ').match(IMP_PRONOM);
+    if (mp) trouves.push((i + 1) + ' : « ' + mp[0].trim() + ' »');
+    // de même, le texte affiché entre deux balises d'un gabarit coupé par des guillemets (« verrouillé — passe par le lot… »)
+    [...l.replace(/\$\{[^{}]*\}/g, ' ').matchAll(/>([^<>`]{12,})</g)].forEach(([, t]) => { if (!/[=&|]{2}|=>|\?\s*['"]/.test(t) && !JUSTES.some(j => j.test(t.trim())) && EN_TETE.test(t)) trouves.push((i + 1) + ' : « ' + t.trim().slice(0, 120) + ' »'); });
     const chaines = [...l.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)].map(m => m[1] ?? m[2] ?? m[3] ?? '');
     chaines.forEach(c => {
       const t = c.replace(/\\'/g, "'").replace(/\$\{[^}]*\}/g, ' ').replace(/<[^>]*>/g, ' ');
       if (!/[a-zà-ÿ]{3,} [a-zà-ÿ]{2,}/i.test(t)) return;   // du texte, pas un nom de style ou de variable
-      const m = t.match(PRON) || t.match(IMP_TU) || t.match(DEBUT_PHRASE) || t.match(APRES_DEUX_POINTS);
+      const m = t.match(PRON) || t.match(IMP_TU) || t.match(DEBUT_PHRASE) || t.match(APRES_DEUX_POINTS) || t.match(RECREES_EN) || (JUSTES.some(j => j.test(t)) ? null : t.match(EN_TETE));
       if (m) trouves.push((i + 1) + ' : « ' + t.trim().slice(0, 120) + ' »');
     });
   });

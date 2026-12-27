@@ -106,7 +106,7 @@ for (const [vue, champs] of [['import-bilan-lactation', ['Fichier CSV']], ['impo
   check(await page.evaluate(ch => ch.every(c => [...document.querySelectorAll('#app label')].some(l => l.textContent.trim() === c)), champs), vue + ' : les champs « ' + champs.join(' », « ') + ' » restent, sans bulle');
 }
 // conflits d'import : une ligne d'information sous le titre « Conflits à trancher » ; « Valeurs à vérifier » sans bulle
-await page.evaluate(() => { DB.resumeControleLaitier = [{ campagne: 2026, controle: 1 }]; window.__avant = JSON.stringify(DB); render('import-controle-laitier-sieol'); });
+await page.evaluate(() => { DB.resumeControleLaitier = [{ campagne: 2026, controle: 1, laitTotal: 1400, nbBrebis: 10 }]; /* vrai conflit : tank 1 400 L enregistré, 1 500 L dans le fichier (un champ absent n'est plus un conflit, il est ajouté) */ window.__avant = JSON.stringify(DB); render('import-controle-laitier-sieol'); });
 await page.selectOption('#import-cl-campagne', '2026');
 await page.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;20/01/2027;1500;10\n') });
 await page.waitForFunction(() => document.getElementById('app').textContent.includes('Conflits à trancher'), null, { timeout: 5000 });

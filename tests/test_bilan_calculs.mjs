@@ -1,7 +1,7 @@
 /* Calculs purs du Bilan de reproduction d'une campagne : bilanReproductionCampagne(N).
    1. Jeu SYNTHÉTIQUE qui reproduit exactement le bilan externe du 23/09 (campagne 2026) :
       363 mises bas (296 adultes + 67 antenaises), portées 299 / 64 / 0, 427 nés
-      (213 F, 200 M, 14 morts-nés), 38 morts après naissance, prolificité 1,20 / 1,07 /
+      (213 F, 200 M, 14 mort-nés), 38 morts après naissance, prolificité 1,20 / 1,07 /
       1,18, mortalité totale 9,30 % / 26,39 % / 12,18 %.
    2. Courbe hebdomadaire (S1, S2... lundi-dimanche, depuis la première mise bas).
    3. Cas limites : campagne vide, portées 3 et 4+, agneau adopté compté une fois, sexe
@@ -77,7 +77,7 @@ check(r.population.classement.millesimeAntenaise === 2025 && A.presentes === 326
 check(A.misesBas === 296 && T.misesBas === 67 && TOT.misesBas === 363 && r.kpis.misesBas === 363, 'mises bas 296 + 67 = 363');
 check(JSON.stringify([TOT.portees.simples, TOT.portees.doubles, TOT.portees.triples]) === '[299,64,0]' && JSON.stringify([A.portees.simples, A.portees.doubles]) === '[237,59]' && JSON.stringify([T.portees.simples, T.portees.doubles]) === '[62,5]', 'portées 299 / 64 / 0 (adultes 237/59, antenaises 62/5)');
 check(A.nes.total === 355 && T.nes.total === 72 && TOT.nes.total === 427, 'agneaux nés 355 + 72 = 427');
-check(TOT.nes.femelles === 213 && TOT.nes.males === 200 && TOT.nes.mortNes === 14 && A.nes.mortNes === 8 && T.nes.mortNes === 6, '213 F, 200 M, 14 morts-nés (8 + 6)');
+check(TOT.nes.femelles === 213 && TOT.nes.males === 200 && TOT.nes.mortNes === 14 && A.nes.mortNes === 8 && T.nes.mortNes === 6, '213 F, 200 M, 14 mort-nés (8 + 6)');
 check(TOT.mortsApres === 38 && A.mortsApres === 25 && T.mortsApres === 13, '38 morts après naissance (25 + 13)');
 check(arr2(A.prolificite) === 1.2 && arr2(T.prolificite) === 1.07 && arr2(TOT.prolificite) === 1.18, 'prolificité 1,20 / 1,07 / 1,18 : ' + [A, T, TOT].map(g => arr2(g.prolificite)));
 check(pct2(A.mortaliteTotale) === 9.3 && pct2(T.mortaliteTotale) === 26.39 && pct2(TOT.mortaliteTotale) === 12.18, 'mortalité totale 9,30 % / 26,39 % / 12,18 % : ' + [A, T, TOT].map(g => pct2(g.mortaliteTotale)));

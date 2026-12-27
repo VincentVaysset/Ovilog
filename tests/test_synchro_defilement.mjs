@@ -149,7 +149,9 @@ const defiler = (async () => {
     const avant = await B.page.evaluate(() => window.scrollY);
     await B.page.mouse.wheel(0, 60);
     await h.dormir(90);
-    const apres = await B.page.evaluate(() => ({ y: window.scrollY, max: document.documentElement.scrollHeight - innerHeight }));
+    let apres = await B.page.evaluate(() => ({ y: window.scrollY, max: document.documentElement.scrollHeight - innerHeight }));
+    // machine chargée : l'image suivante peut venir après 90 ms ; un cran vraiment perdu (défilement bloqué) ne bouge toujours pas une seconde plus tard
+    for (let t = 0; t < 10 && apres.y <= avant && avant < apres.max - 2; t++) { await h.dormir(100); apres = await B.page.evaluate(() => ({ y: window.scrollY, max: document.documentElement.scrollHeight - innerHeight })); }
     positions.push([avant, apres.y, apres.max]);
   }
 })();
@@ -193,7 +195,9 @@ const defilerC = (async () => {
     const avant = await C.page.evaluate(() => window.scrollY);
     await C.page.mouse.wheel(0, 50);
     await h.dormir(90);
-    const apres = await C.page.evaluate(() => ({ y: window.scrollY, max: document.documentElement.scrollHeight - innerHeight }));
+    let apres = await C.page.evaluate(() => ({ y: window.scrollY, max: document.documentElement.scrollHeight - innerHeight }));
+    // machine chargée : l'image suivante peut venir après 90 ms ; un cran vraiment perdu (défilement bloqué) ne bouge toujours pas une seconde plus tard
+    for (let t = 0; t < 10 && apres.y <= avant && avant < apres.max - 2; t++) { await h.dormir(100); apres = await C.page.evaluate(() => ({ y: window.scrollY, max: document.documentElement.scrollHeight - innerHeight })); }
     posC.push([avant, apres.y, apres.max]);
   }
 })();

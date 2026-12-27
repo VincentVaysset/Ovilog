@@ -52,10 +52,10 @@ const cats = await page.evaluate(() => [...document.querySelectorAll('#mv-catego
 check(cats === 'Brebis · 7 | Béliers · 2 | Agnelles · 1 | Agneaux · 2', 'sélecteur de catégorie avec l\'effectif ACTIF : ' + cats);
 check(!/[Bb]ip/.test(await $t('#pc-mouvements')), 'aucun « Bip en série » sur PC');
 check(await page.evaluate(() => !document.querySelector('.sp-mode-btn') && !document.querySelector('[data-mode="bip"]')), 'aucun sélecteur de mode (clic / bip)');
-check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Mort,Vente,Vente · reproduction,Perte,Autoconsommation', 'types des brebis : libellés du registre, « Mort » sans distinction de sexe');
+check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Mort,Vente,Vente reproduction,Perte,Autoconsommation', 'types des brebis : libellés du registre, « Mort » sans distinction de sexe');
 check(await page.evaluate(() => document.getElementById('mv-date').value) === '2026-10-03', 'date : aujourd\'hui par défaut');
 await page.click('.mv-cat[data-cat="beliers"]');
-check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Mort,Vente,Vente · reproduction,Perte,Autoconsommation', 'béliers : mêmes libellés que les brebis');
+check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Mort,Vente,Vente reproduction,Perte,Autoconsommation', 'béliers : mêmes libellés que les brebis');
 await page.click('.mv-cat[data-cat="agneaux"]');
 check(await page.evaluate(() => [...document.querySelectorAll('.mv-type')].map(b => b.textContent).join()) === 'Vente,Mort', 'agneaux : « Vente » (libellé du registre) et « Mort »');
 console.log('OK 1 structure : catégories avec effectif actif, aucun bip en série, types par catégorie inchangés (agneaux : Vendu / Mort), date du jour.');
@@ -78,7 +78,7 @@ console.log('OK 2 champs : acheteur (Vente, Vente reproduction), cause (Morte, P
 // ================================================================ 3. tableau : actifs seulement, tri âge décroissant puis n° croissant, filtre, tout cocher
 await ouvrir();
 const lignes = await page.evaluate(() => [...document.querySelectorAll('#mv-table tr.clic')].map(r => r.children[1].textContent.trim() + '/' + r.children[2].textContent.trim()));
-check(lignes[0] === '00005/9 ans' && lignes[1].endsWith('/8 ans') && lignes[2].endsWith('/8 ans') && lignes.slice(3, 6).join() === '00059/7 ans,00069/7 ans,00152/7 ans' && lignes[6] === '00033/6 ans', 'tri : 9 ans, puis 8 ans (n° croissant), 7 ans (59, 69, 152), 6 ans : ' + lignes.join());
+check(lignes[0] === '00005/10 ans' && lignes[1].endsWith('/9 ans') && lignes[2].endsWith('/9 ans') && lignes.slice(3, 6).join() === '00059/8 ans,00069/8 ans,00152/8 ans' && lignes[6] === '00033/7 ans', 'tri : 10 ans, puis 9 ans (n° croissant), 8 ans (59, 69, 152), 7 ans : ' + lignes.join());
 check(!lignes.some(l => l.startsWith('00077')), 'la brebis vendue n\'est pas proposée (animaux actifs seulement)');
 const entetes = await page.evaluate(() => [...document.querySelectorAll('#mv-table th')].map(x => x.textContent).join('|'));
 check(entetes === '|N°|Âge|Statut de reproduction|Dernier soin|Délai en cours', 'colonnes : ' + entetes);
@@ -261,7 +261,7 @@ await page.click('.mv-cat[data-cat="agneaux"]'); await page.click('.mv-type[data
 await page.click('#mv-tout'); await page.click('#mv-valider'); await page.waitForTimeout(100);
 const rowsAg = await page.evaluate(() => [...document.querySelectorAll('#mvp-table tr[data-eid]')].map(r => r.children[2].textContent + '|' + r.children[6].textContent.replace(/\s+/g, ' ').trim()));
 const ag1 = rowsAg.find(r => r.startsWith('Agnelle'));
-check(ag1 && !/Modifier|Annuler/.test(ag1) && /agnelle archivée/.test(ag1), 'agnelle : aucun bouton, mention « archivée » : ' + ag1);
+check(ag1 && !/Annuler/.test(ag1) && !/Modifier(?! le lot)/.test(ag1) && /Modifier le lot/.test(ag1) && /agnelle archivée : non annulable/.test(ag1), 'agnelle archivée d\'un lot : « Modifier le lot » seulement, mention « archivée » : ' + ag1);
 check(rowsAg.filter(r => r.startsWith('Agneau')).length === 3 && rowsAg.filter(r => r.startsWith('Agneau')).every(r => /Annuler le lot/.test(r)) === false, 'agneaux : 2 du lot annulable + l\'agneau vendu avant (sans lot) : ' + JSON.stringify(rowsAg));
 const lotAgn = await page.evaluate(() => DB.mouvementsCollectifs.find(l => l.categorie === 'agneaux').id);
 reponse = true; confirms.length = 0;
@@ -280,7 +280,7 @@ check(/Annuler cette « Mise à jour inventaire » \?/.test(confirms[0]) && /3 b
 reponse = true;
 await page.click('.mv-annuler-lot[data-id="MC-SYS"] >> nth=0');
 check(await page.evaluate(() => DB.brebis.filter(x => [E(9, 59), E(9, 69), E(0, 33)].includes(x.eid)).every(x => x.statut === 'active' && !x.mouvements.some(m => m.collectifId)) && !DB.mouvementsCollectifs.some(l => l.id === 'MC-SYS')), 'lot système annulé : 3 brebis « active », lot supprimé');
-console.log('OK 13 agnelles (archivées, aucun bouton), agneaux (lot annulable, nombre restauré), lot système (confirmation avec le nombre restauré).');
+console.log('OK 13 agnelles (archivées, « Modifier le lot » seul), agneaux (lot annulable, nombre restauré), lot système (confirmation avec le nombre restauré).');
 
 // ================================================================ 14. archivés au registre : ni bouton, ni lot partiellement annulé en silence
 await jeu();

@@ -90,7 +90,7 @@ const T = await typesEnregistres();
 eq(T.horsListe, [], 'aucune valeur hors liste enregistrée');
 check(T.tous.includes('Mort'), 'agneau mort : « Mort »');
 const boutons = await page.evaluate(() => { mvPcEtat = null; render('inventaire'); return [...document.querySelectorAll('.mv-type')].map(b => b.textContent); });
-eq(boutons, ['Mort', 'Vente', 'Vente · reproduction', 'Perte', 'Autoconsommation'], 'boutons de type (brebis) : libellés du registre');
+eq(boutons, ['Mort', 'Vente', 'Vente reproduction', 'Perte', 'Autoconsommation'], 'boutons de type (brebis) : libellés du registre');
 console.log('OK 2 saisies : « Mort » enregistré (fiche, mouvement collectif, agneau), aucune valeur hors liste, boutons aux libellés du registre.');
 
 // ================================================================ 3. données d'un appareil pas à jour : lues comme « Mort » ; conversion seulement autorisée

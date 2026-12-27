@@ -66,10 +66,10 @@ check(r.ok && r.pages === 2, 'structure PDF valide (xref, en-tête), 2 pages : '
 const txt = r.t;
 const a = (...v) => v.forEach(x => check(txt.includes(x), 'le PDF doit contenir « ' + x + ' »'));
 a('Bilan de reproduction', 'Campagne 2026 · du 01/10/2025 au 30/09/2026 · troupeau entier', 'MISES BAS', 'PROLIFICITÉ', 'MORTINATALITÉ', 'MORTALITÉ APRÈS', 'NAISSANCE');   // libellé de tuile en 7 pt minimum : sur deux lignes, jamais réduit
-a('363', '1,18', '3,3 %', '9,2 %', '427 agneaux nés', '14 mort(s)-né(s)', '38 sur 413 nés vivants');
+a('363', '1,18', '3,3 %', '9,2 %', '427 agneaux nés', '14 mort-nés', '38 sur 413 nés vivants');
 // tableau par groupe : lignes lues dans l'ordre d'écriture (libellé, brebis, antenaises, total)
 const ligne = (lib) => { const i = txt.indexOf(lib); return txt.slice(i + 1, i + 4); };
-const attendu = { 'Mises bas': ['296', '67', '363'], 'Portées simples': ['237', '62', '299'], 'Portées doubles': ['59', '5', '64'], 'Portées triples': ['0', '0', '0'], 'Agneaux nés': ['355', '72', '427'], 'Femelles': ['175', '38', '213'], 'Mâles': ['172', '28', '200'], 'Morts-nés': ['8', '6', '14'], 'Morts après naissance': ['25', '13', '38'], 'Prolificité': ['1,20', '1,07', '1,18'], 'Mortalité totale': ['9,3 %', '26,4 %', '12,2 %'] };
+const attendu = { 'Mises bas': ['296', '67', '363'], 'Portées simples': ['237', '62', '299'], 'Portées doubles': ['59', '5', '64'], 'Portées triples': ['0', '0', '0'], 'Agneaux nés': ['355', '72', '427'], 'Femelles': ['175', '38', '213'], 'Mâles': ['172', '28', '200'], 'Mort-nés': ['8', '6', '14'], 'Morts après naissance': ['25', '13', '38'], 'Prolificité': ['1,20', '1,07', '1,18'], 'Mortalité totale': ['9,3 %', '26,4 %', '12,2 %'] };
 // repère le tableau par groupe : après « Bilan par groupe d'âge »
 const debut = txt.indexOf("Bilan par groupe d'âge");
 const dansTableau = (lib) => { const i = txt.indexOf(lib, debut); return txt.slice(i + 1, i + 4); };

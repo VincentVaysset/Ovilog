@@ -71,11 +71,11 @@ const labels = await page.evaluate(() => [...document.querySelectorAll('.brd-kpi
 check(labels.join('|') === 'Mises bas|Prolificité|Mortinatalité|Mortalité après naissance', 'libellés des KPI : ' + labels);
 const kv = await page.evaluate(() => [...document.querySelectorAll('.brd-kpi-v')].map(e => e.textContent.trim()));
 check(kv.join('|') === '363|1,18|3,3 %|9,2 %', 'valeurs des KPI : ' + kv);
-check(/427 agneaux nés/.test(await texte(page, '.brd-kpi')) && /14 morts-nés/.test(await texte(page, '.brd-kpis')) && /38 sur 413 nés vivants/.test(await texte(page, '.brd-kpis')), 'sous-titres des KPI (427 nés, 14 morts-nés, 38 sur 413)');
+check(/427 agneaux nés/.test(await texte(page, '.brd-kpi')) && /14 mort-nés/.test(await texte(page, '.brd-kpis')) && /38 sur 413 nés vivants/.test(await texte(page, '.brd-kpis')), 'sous-titres des KPI (427 nés, 14 mort-nés, 38 sur 413)');
 check(!/doubles/i.test(await texte(page, '.brd-kpis')), 'aucune mention « portées doubles » dans les KPI');
 const sub = await texte(page, '.brd-sub');
 check(sub === 'Campagne 2026 · du 01/10/2025 au 30/09/2026 · troupeau entier', 'sous-titre : ' + sub);
-const att = { 'Mises bas': ['296', '67', '363'], 'Portées simples': ['237', '62', '299'], 'Portées doubles': ['59', '5', '64'], 'Portées triples': ['0', '0', '0'], 'Agneaux nés': ['355', '72', '427'], 'Femelles': ['175', '38', '213'], 'Mâles': ['172', '28', '200'], 'Morts-nés': ['8', '6', '14'], 'Morts après naissance': ['25', '13', '38'], 'Prolificité': ['1,20', '1,07', '1,18'], 'Mortalité totale': ['9,3 %', '26,4 %', '12,2 %'], 'Brebis présentes à la mise bas (PMB)': ['326', '75', '401'] };
+const att = { 'Mises bas': ['296', '67', '363'], 'Portées simples': ['237', '62', '299'], 'Portées doubles': ['59', '5', '64'], 'Portées triples': ['0', '0', '0'], 'Agneaux nés': ['355', '72', '427'], 'Femelles': ['175', '38', '213'], 'Mâles': ['172', '28', '200'], 'Mort-nés': ['8', '6', '14'], 'Morts après naissance': ['25', '13', '38'], 'Prolificité': ['1,20', '1,07', '1,18'], 'Mortalité totale': ['9,3 %', '26,4 %', '12,2 %'], 'Brebis présentes à la mise bas (PMB)': ['326', '75', '401'] };
 for (const [lib, v] of Object.entries(att)) {
   const got = await ligneTable(page, 0, lib);
   check(got && got.join('|') === v.join('|'), 'tableau par groupe « ' + lib + ' » attendu ' + v + ', obtenu ' + got);
@@ -101,7 +101,7 @@ console.log('OK 1b courbe (12,38,71,84,63,41,26,15,9,4 ; pic S4 en vert plein), 
 // ---- mouvements
 const mvB = await ligneTable(page, 3, 'Entrées');
 check(mvB && mvB.join('|') === '0|75|0|75', 'mouvements brebis : entrées adultes 0, antenaises 75 (les 75 présentes ont été renouvelées le 01/10/2025), agnelles 0 : ' + mvB);
-const renouvB = await ligneTable(page, 3, 'Renouvelées');
+const renouvB = await ligneTable(page, 3, 'Renouvellement');
 check(renouvB && renouvB.join('|') === '0|75|0|75', 'dont renouvelées : ' + renouvB);
 const mvA = await page.evaluate(() => [...document.querySelectorAll('.brd-t')[4].querySelectorAll('tr')].map(r => [...r.cells].map(c => c.textContent.replace(/\s+/g, ' ').trim())));
 const nes = mvA.find(r => r[0] === 'Nés vivants');

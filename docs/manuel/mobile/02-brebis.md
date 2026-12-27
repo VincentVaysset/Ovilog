@@ -9,16 +9,18 @@ Où : Mobile
 - Ordre : les plus âgées d'abord, puis par n°.
 - Tapez un n° pour filtrer ; un bip ouvre directement la fiche.
 - Rond « + » en bas : écran « Nouvelle brebis » (« Scanner ou saisir le n° »). Sans date d'entrée, la fiche indique
-  « Date d'entrée : inconnue ».
+  « Date d'entrée : inconnue ». La première campagne, dites si c'est « Inventaire de départ », « Achat » ou « Né ici, oublié » (facultatif).
 
 ## La fiche
 
 - Onglets : « Ident. », « Repro & Écho », « Sanitaire », « Contrôles », « Mouv. », « Carrière », « Index », « Notes ».
 - Boutons : « + Échographie », « + Agnelage », « + Carnet sanitaire », « + Mouvement », « + Note ».
-- Identité : n° officiel, n° électronique (puce), n° d'ordre, n° de travail. « Corriger le n° officiel » n'existe que pour une brebis
+- Identité : âge et naissance (la date si elle est connue, sinon « campagne … »), n° officiel, n° électronique (puce), n° d'ordre, n° de travail. « Corriger le n° officiel » n'existe que pour une brebis
   sans historique.
 - Statut de reproduction : « Mise bas », « Vide définitive », « Avortée », « Pseudogestation », « Gestante (en cours) », « Vide »,
   « Aucune info repro ». « Marquer vide définitive » (et « Annuler ») est demandé avec une confirmation.
 - « Supprimer cette brebis » n'existe que pour une brebis sans soin, sans sortie, sans repro et sans lait. Sinon : enregistrez une
-  sortie (vente, mort).
+  sortie (vente, mort). Une brebis notée « Perte » ou qui a une lactation importée ne se supprime pas non plus.
 - Un élément de la fiche (soin, écho, note…) se supprime en un geste, puis un bandeau « Annuler » reste quelques secondes.
+- Âge : la campagne en cours moins la campagne de naissance. Toutes les brebis d'une même année prennent donc un an le même jour, au changement
+  de campagne.

@@ -44,7 +44,7 @@ const jeu = () => page.evaluate(() => {
 });
 const att = ms => page.waitForTimeout(ms || 450);
 const $t = sel => page.evaluate(s => document.querySelector(s) ? document.querySelector(s).textContent.replace(/\s+/g, ' ').trim() : null, sel);
-const nums = () => page.evaluate(() => [...document.querySelectorAll('#lt-table tr[data-eid]')].map(r => r.children[1].textContent.trim()));
+const nums = () => page.evaluate(() => [...document.querySelectorAll('#lt-table tr[data-eid]')].map(r => r.children[1].textContent.trim().split(' ')[0]));
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const creer = async (type, nom) => { await page.click(`#lt-type .opt-btn[data-val="${type}"]`); await page.fill('#lt-nom', nom); await page.click('#lt-creer'); await page.waitForSelector('#lt-table'); };
 const groupesOn = () => page.evaluate(() => [...document.querySelectorAll('.lt-groupe.on')].map(b => b.dataset.k));

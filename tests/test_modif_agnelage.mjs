@@ -67,14 +67,14 @@ for (const bureau of [false, true]) {
   eq(a3.lambs[0], { sexe: 'Mort-né', adopte: false }, nom + ' : « Enregistrer quand même » : agneau passé en mort-né');
   console.log('OK 3 ' + nom + ' : passage en mort-né d\'un agneau avec saisies : message, puis « Enregistrer quand même ».');
 
-  // ================================================================ 4. retirer un agneau sans saisies : pas de message ; mort-né redevenu vivant : sexe et cause du mort-né retirés
+  // ================================================================ 4. retirer un agneau bouclé sans saisies : confirmation ; mort-né redevenu vivant : sexe et cause du mort-né retirés
   await p.evaluate(() => { DB.brebis[0].agnelages[0] = JSON.parse(window.__avant); });
   await modifier(p);
-  await p.click('.remove-lamb[data-id="2"]');   // agneau n°61002 : aucune saisie
+  await p.click('.remove-lamb[data-id="2"]'); await p.click('#sup-ok');   // agneau n°61002 : bouclé, aucune saisie : confirmation (test_blocages_suppression)
   await p.click('.sexe-opt[data-id="3"][data-val="Mâle"]'); await p.fill('.eid-input[data-id="3"]', '250000004561004');
   await p.click('#btn-save-agnelage');
   const a4 = await ag(p);
-  eq(a4.lambs.map(l => [l.sexe, l.eid || null, 'cause' in l, 'sexeMortNe' in l]), [['Mâle', '250000004561001', false, false], ['Mâle', '250000004561004', false, false]], nom + ' : agneau sans saisies retiré sans message ; mort-né devenu vivant sans sexe ni cause de mort-né');
+  eq(a4.lambs.map(l => [l.sexe, l.eid || null, 'cause' in l, 'sexeMortNe' in l]), [['Mâle', '250000004561001', false, false], ['Mâle', '250000004561004', false, false]], nom + ' : agneau bouclé sans saisies retiré après confirmation ; mort-né devenu vivant sans sexe ni cause de mort-né');
   eq(a4.lambs[1].mouvements, [{ type: 'Entrée', cause: 'Naissance', date: '2026-11-01' }], nom + ' : mort-né devenu vivant : entrée de naissance posée');
   // ---- retirer l'agneau vendu (avec saisies) : message
   await modifier(p);
@@ -82,7 +82,7 @@ for (const bureau of [false, true]) {
   check(/n°61001 retiré : soins, vente ou mort effacés/.test(await p.evaluate(() => document.getElementById('agnelage-pertes').innerText)) && (await ag(p)).lambs.length === 2, nom + ' : retirer un agneau avec saisies : message, rien enregistré');
   await p.click('#btn-pertes-confirmer');
   eq((await ag(p)).lambs.map(l => l.eid), ['250000004561004'], nom + ' : « Enregistrer quand même » : agneau retiré');
-  console.log('OK 4 ' + nom + ' : retrait sans saisies direct, avec saisies après confirmation ; mort-né redevenu vivant nettoyé.');
+  console.log('OK 4 ' + nom + ' : retrait sans saisies après confirmation avec son n°, avec saisies après l\'avertissement ; mort-né redevenu vivant nettoyé.');
 }
 await browser.close();
 console.log('TOUT OK test_modif_agnelage');

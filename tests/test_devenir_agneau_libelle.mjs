@@ -1,7 +1,7 @@
 /* Devenir d'un agneau : UN libellé, celui de devenirAgneauFiche, partout où l'on montre la situation d'UN agneau : pastille de la fiche
    (mobile et PC), liste Agneaux PC, cartes de la liste Agneaux mobile. Quatre cas qui disaient autre chose avant : sous sa mère (« Sous la
    mère », avant « En attente »), adopté par une autre brebis active (« Adopté par … »), sorti en inventaire (« Mise à jour inventaire »,
-   avant « Inventaire » sur mobile), femelle gardée au tri (« Renouvelée »). « En attente » ne nomme plus que le GROUPE des agneaux pas encore
+   avant « Inventaire » sur mobile), femelle gardée au tri (« Gardée (renouvellement) »). « En attente » ne nomme plus que le GROUPE des agneaux pas encore
    réglés : onglet mobile « En attente », phrase PC « N en attente sur … » (jamais « en attente de devenir »). Échoue avec l'ancien code.
    Jeu synthétique. */
 import { chromium } from 'playwright';
@@ -26,7 +26,7 @@ const jeu = () => {
   DB.beliers = []; DB.agnelles = []; DB.lots = []; DB.registre = { brebis: {}, beliers: {}, agnelles: {} };
   saveData(DB);
 };
-const ATTENDU = { '71001': 'Sous la mère', '71002': 'Adopté par n°69002', '71003': 'Mise à jour inventaire', '71004': 'Renouvelée' };
+const ATTENDU = { '71001': 'Sous la mère', '71002': 'Adopté par n°69002', '71003': 'Mise à jour inventaire', '71004': 'Gardée (renouvellement)' };
 for (const pc of [false, true]) {
   const nom = pc ? 'PC' : 'mobile';
   const page = await (await browser.newContext({ viewport: pc ? { width: 1400, height: 950 } : { width: 390, height: 844 } })).newPage();

@@ -1,7 +1,7 @@
 /* Codes d'anomalie du contrôle laitier :
    - 01 à 05 : sens réglé par l'éleveur (Paramètres › Règles d'élevage › Lait, libellesAnomaliesControle, réglage de compte),
      libellés de départ, 02 vide ; un code sans nom s'affiche seul ; toujours avec du lait ;
-   - 06 à 11 fixes ; 07, 09, 10 jamais avec du lait (modèle Excel : « 1400/09 » refusé, « 0/09 » accepté ; SIEOL : contrôle laissé de côté) ;
+   - 06 à 11 fixes ; 07, 09, 10 jamais avec du lait (combinaison impossible importée telle quelle et signalée en ambre, 23/12) ;
    - fiche brebis : code ET nom (« 03 · Boucle électronique manquante ») en pastille ambre ; tableaux du contrôle laitier : code seul + légende « Codes : 03 = … ».
    Jeu SYNTHÉTIQUE (indicatif 000456), aucune donnée réelle. */
 import { chromium } from 'playwright';
@@ -36,14 +36,14 @@ async function ouvrir(bureau) {
 {
   const p = await ouvrir(false);
   const r = await p.evaluate(() => {
-    const cell = v => { const x = parseCelluleControleLaitierModele(v); return x.invalide ? 'invalide' : !x.present ? 'vide' : (x.quantite === null ? '-' : x.quantite) + '/' + (x.anomalie || ''); };
+    const cell = v => { const x = parseCelluleControleLaitierModele(v); return x.invalide ? 'invalide' : !x.present ? 'vide' : (x.quantite === null ? '-' : x.quantite) + '/' + (x.anomalie || '') + (x.impossible ? '!' : ''); };
     return {
       libelles: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(n => texteAnomalieControle(n)),
       cases: ['1400/09', '1400/07', '1400/10', '0/09', '0/07', '0/10', '0/11', '1400/06', '1400/11', '1400/08', '0/08', '0/03', '1400/03', '09', '07', '0'].map(cell)
     };
   });
   eq(r.libelles, ['01 · Problème de pis', '02', '03 · Boucle électronique manquante', '04 · Boucle conventionnelle manquante', '05 · Réforme', '06 · Malade', '07 · Contrôle sauté', '08 · Mammite', '09 · Tarie', '10 · Vide définitive', '11 · Allaitante et traite'], 'libellés de départ (02 sans nom)');
-  eq(r.cases, ['invalide', 'invalide', 'invalide', '-/9', '-/7', '-/10', '-/11', '1400/6', '1400/11', '1400/8', '-/8', 'invalide', '1400/3', '-/9', '-/7', 'vide'], 'modèle Excel : 07, 09, 10 jamais avec du lait ; 01 à 05 toujours avec');
+  eq(r.cases, ['1400/9!', '1400/7!', '1400/10!', '-/9', '-/7', '-/10', '-/11', '1400/6', '1400/11', '1400/8', '-/8', '-/3!', '1400/3', '-/9', '-/7', 'vide'], 'modèle Excel : 07, 09, 10 avec du lait et 01 à 05 sans lait = combinaisons impossibles importées telles quelles et signalées (23/12)');
   const regle = await p.evaluate(() => { DB.libellesAnomaliesControle = { 1: '', 2: 'Lait anormal', 3: 'Boucle électronique manquante', 4: '', 5: 'Réforme' }; return [1, 2, 4].map(n => texteAnomalieControle(n)); });
   eq(regle, ['01', '02 · Lait anormal', '04'], 'libellés réglés : vide = code seul');
   await p.context().close();
@@ -80,16 +80,16 @@ async function ouvrir(bureau) {
   await p.context().close();
 }
 
-// 4. SIEOL : lait + 07 / 09 / 10 laissé de côté
+// 4. SIEOL : lait + 07 / 09 / 10 importé tel quel et signalé (23/12)
 {
   const p = await ouvrir(true);
   await p.evaluate(() => render('import-controle-laitier-sieol')); await p.waitForTimeout(150);
   await p.setInputFiles('#import-cl-resume-file', { name: 'r.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n4;20/04/2027;1500;10\n') }); await p.waitForTimeout(200);
   await p.setInputFiles('#import-cl-cahier-file', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('numero_visuel_sieol;ctl4_ml;ctl4_anomalie\n543;1300;09\n601;0;09\n') }); await p.waitForTimeout(300);
   const rejet = await p.textContent('#import-cl-rejets10');
-  check(/n°543 C4 : 1\s300\smL avec le code 09/.test(rejet), 'SIEOL : lait + 09 laissé de côté : ' + rejet);
+  check(/n°543 C4 : 1\s300\smL avec le code 09/.test(rejet), 'SIEOL : lait + 09 signalé dans l\'aperçu : ' + rejet);
   await p.click('#btn-confirm-import-cl'); await p.waitForTimeout(300);
-  eq(await p.evaluate(() => DB.brebis.map(b => b.controleLaitier.filter(c => c.controle === 4).map(c => [c.quantite, c.anomalie]))), [[], [[null, 9]]], 'SIEOL : seul « 0 + 09 » est importé');
+  eq(await p.evaluate(() => DB.brebis.map(b => b.controleLaitier.filter(c => c.controle === 4).map(c => [c.quantite, c.anomalie]))), [[[1300, 9]], [[null, 9]]], 'SIEOL : « 1300 + 09 » importé tel quel (combinaison impossible signalée, 23/12) et « 0 + 09 » = code seul');
   await p.context().close();
 }
 
