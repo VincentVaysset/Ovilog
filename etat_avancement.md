@@ -6,12 +6,15 @@
 
 ## 0. Audit du 27/12/2026 : corrections en cours
 
-Plan validé par le propriétaire le 27/12, un commit par lot, sans push avant son accord. Ordre : 1, 3, 2, 4, 5, 6, 7, Imports, 8.
+Plan validé par le propriétaire le 27/12, un commit par lot. Ordre : 1, 3, 2, Imports, 4, 5, 6, 7, 8.
 
-- **Lot 1 (fait, à pousser)** : délai d'attente du lait, durée du traitement comprise et délai copié sur le soin, comme la viande (`test_delai_duree`).
-- **Lot 3 (fait, à pousser)** : la campagne d'une écho n'est plus jamais changée toute seule (`test_echos_campagne_gardee`).
-- **Lot 2 (plan à valider)** : changement de campagne, un soin ou une vente saisis hors réseau sur une agnelle ne doivent plus se perdre.
-- Lots 4 à 8 et Imports : un plan court à valider avant chaque lot. Décidé pour le lot 4 : deux nouveaux refus (vente ou mort dans le futur, mort sans date), à ajouter alors à la liste fermée de `CLAUDE.md` ; le reste en avertissement.
+- **Lot 1 (fait, validé)** : délai d'attente du lait, durée du traitement comprise et délai copié sur le soin, comme la viande (`test_delai_duree`).
+- **Lot 3 (fait, validé)** : la campagne d'une écho n'est plus jamais changée toute seule (`test_echos_campagne_gardee`).
+- **Lot 2 (fait, à montrer avant de pousser)** : saisies hors réseau pendant un changement de campagne reportées sur la brebis, ou « à vérifier » (`test_bascule_hors_reseau`, `test_bascule_reports`).
+- **Lot Imports (validé, à faire)** : corriger les erreurs seulement, sans refaire les écrans ; à montrer avant de pousser.
+- **Lots 4, 5 et 7** : un plan court à valider d'abord. Lot 4 : deux nouveaux refus décidés (vente ou mort dans le futur, mort sans date), à ajouter alors à la liste fermée de `CLAUDE.md` ; le reste en avertissement, relevé du tank dans le futur compris. Lot 5 : montrer avant de valider tout ce qui suit la nouvelle date ; des agneaux dont la date de naissance diffère de la mise bas seront corrigés par cet outil (la mise bas est juste), avec aperçu, validation du propriétaire et Annuler.
+- **Lot 8** : aussi le mot « roster » et le libellé « Vendre » d'une agnelle.
+- **Pour plus tard, sans coder** : simplifier les imports pour les éleveurs peu à l'aise en informatique. Un seul bouton « Importer » qui reconnaît le fichier, démarrage sans Excel (bip en série ou saisie dans Ovilog), aperçu en mots simples, Annuler.
 
 ---
 

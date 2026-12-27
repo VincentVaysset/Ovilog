@@ -21,3 +21,5 @@ Où : Mobile (titre « Mon troupeau »)
 - Un agneau adopté compte chez sa vraie mère : aucun double comptage.
 - Des pastilles ambre n'apparaissent qu'en cas de besoin : « Conflits de synchro », « Doublons à vérifier », « Saisies à récupérer »,
   « Sauvegardes à mettre à l'abri ». Voir la page Paramètres.
+- « Changement de campagne : … » : des saisies avaient été faites ici hors réseau pendant que la campagne était changée sur un autre appareil.
+  « Reportées » : c'est fait, rien à refaire. « À vérifier » : rien n'a été écrit, ouvrez « Voir la fiche » et corrigez si besoin, puis « C'est vu ».

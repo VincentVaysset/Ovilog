@@ -11,7 +11,7 @@ Appareil : Mobile ou PC
 ## Il vous faut
 
 - La date de début de campagne réglée dans les Paramètres
-- Conseillé : un seul appareil ouvert sur Ovilog, les autres fermés
+- Les autres appareils ouverts une fois avec du réseau, puis fermés
 - Du réseau (Wi-Fi ou 4G) : le changement est vérifié auprès du serveur
 - Un endroit où ranger la sauvegarde : Drive, clé USB ou mail
 

@@ -3557,8 +3557,8 @@ async function exportBackupFile(data, filenamePrefix) {
    d'origine : le premier compte qui s'y connecte les adopte. À la déconnexion d'un appareil appairé : fichier de sauvegarde, puis vidage de la base locale et des clés de
    synchro, puis rechargement. Les réglages propres à l'appareil (lecteur Bluetooth, mise à jour reportée) sont conservés. Le cache IndexedDB de Firestore n'est pas vidé :
    il est rangé par chemin /users/{uid}/..., donc inaccessible à un autre compte. */
-const CLES_LOCALES_DE_COMPTE = ['troupeau_data_v1', 'ovilog_sync_bootstrapped_uid', 'ovilog_sync_journal', 'ovilog_pre_campagne_snapshot', 'ovilog_export_en_cours', 'ovilog_derniere_sauvegarde', 'ovilog_derniers_imports'];
-const PREFIXES_CLES_LOCALES_DE_COMPTE = ['ovilog_sync_connu_', 'ovilog_sync_last_synced_', 'ovilog_lot_trouvees_'];
+const CLES_LOCALES_DE_COMPTE = ['troupeau_data_v1', 'ovilog_sync_bootstrapped_uid', 'ovilog_sync_journal', 'ovilog_pre_campagne_snapshot', 'ovilog_export_en_cours', 'ovilog_derniere_sauvegarde', 'ovilog_derniers_imports', 'ovilog_agnelles_ici'];
+const PREFIXES_CLES_LOCALES_DE_COMPTE = ['ovilog_sync_connu_', 'ovilog_sync_last_synced_', 'ovilog_lot_trouvees_', 'ovilog_agnelles_confirmees_'];
 function proprietaireBaseLocale() { try { return localStorage.getItem('ovilog_sync_bootstrapped_uid') || null; } catch (e) { return null; } }
 function baseLocaleContientDesDonnees(base) {
   base = base || {};
@@ -8662,6 +8662,7 @@ btnBack.onclick = () => {
   if (noteDepuisCahier && /^add-note/.test(currentView)) { noteDepuisCahier = false; editContext = null; editBelierContext = null; editAgnelleContext = null; editAgneauContext = null; calendrierOnglet = 'notes'; render('journal'); return; }
   if (currentView === 'conflits-synchro') { render(conflitsOrigine || 'home'); return; }
   if (currentView === 'doublons-synchro') { render(doublonsOrigine || 'home'); return; }
+  if (currentView === 'saisies-bascule') { render('home'); return; }
   if (currentView === 'saisies-a-recuperer') { render(recupOrigine || 'home'); return; }
   if (currentView === 'sauvegardes-conversion') { render(sauvegardesConversionOrigine || 'home'); return; }
   // Paramètres mobile : depuis une rubrique, retour à l'écran d'arrivée des rubriques
@@ -9150,6 +9151,7 @@ function render(view, sheepId) {
     else if (view === 'sous-delai') { renderSousDelai(); poserOngletsCarnet(view); }
     else if (view === 'conflits-synchro') renderConflitsSynchro();
     else if (view === 'doublons-synchro') renderDoublonsSynchro();
+    else if (view === 'saisies-bascule') renderSaisiesBascule();
     else if (view === 'saisies-a-recuperer') renderSaisiesARecuperer();
     else if (view === 'sauvegardes-conversion') renderSauvegardesConversion();
     else if (view === 'controle-lot-delai') renderControleLotDelai();
@@ -10575,6 +10577,8 @@ function renderHome() {
   if (pastilleConflits) { const d = document.createElement('div'); d.innerHTML = pastilleConflits; app.appendChild(d.firstElementChild); brancherPastilleConflits(app); }
   const pastilleDoublons = pastilleDoublonsHtml();   // doublons de synchro (v463) : pastille ambre, rien n'est réuni sans l'éleveur
   if (pastilleDoublons) { const d = document.createElement('div'); d.innerHTML = pastilleDoublons; app.appendChild(d.firstElementChild); brancherPastilleDoublons(app); }
+  const pastilleBascule = pastilleSaisiesBasculeHtml();   // saisies hors réseau pendant un changement de campagne : reportées, ou à vérifier
+  if (pastilleBascule) { const d = document.createElement('div'); d.innerHTML = pastilleBascule; app.appendChild(d.firstElementChild); app.querySelector('#pastille-saisies-bascule').onclick = () => render('saisies-bascule'); }
   const pastillesRecup = pastillesRecuperationHtml();   // sauvegardes d'avant conversion à copier, saisies à récupérer (correctif du 23/11)
   if (pastillesRecup) { const d = document.createElement('div'); d.innerHTML = pastillesRecup; while (d.firstElementChild) app.appendChild(d.firstElementChild); brancherPastillesRecuperation(app); }
 
@@ -21540,7 +21544,7 @@ function garderAgnelleTri(c, ensuite, opts) {
   const sevrage = opts && opts.dateSevrage ? { aSevrer: false, dateSevrage: opts.dateSevrage } : { aSevrer: true };   // née ici : encore sous sa mère tant qu'elle n'est pas sevrée
   // Deux mouvements posés dès la création (naissance + entrée par tri) : sert au Registre PAC et reste exploitable même après suppression de la fiche.
   const ag = {
-    id: nouvelIdFiche(), eid: c.lamb.eid, origine: 'née', motherEid: c.motherEid,
+    id: noterAgnelleIci(nouvelIdFiche()), ...(typeof DB.campagneDebut === 'number' ? { campagneSaisie: DB.campagneDebut } : {}), eid: c.lamb.eid, origine: 'née', motherEid: c.motherEid,
     dateEntree, ...sevrage, sanitaire: (c.lamb.sanitaire || []).slice(), notes: (c.lamb.notes || []).slice(),
     mouvements: [{ type: 'Naissance', cause: null, date: c.date }, { type: 'Entrée', cause: 'Tri (renouvellement)', date: dateEntree }]
   };
@@ -22410,7 +22414,7 @@ function renderAddAgnelle() {
 
     {
       DB.agnelles.push({
-        id: nouvelIdFiche(), eid, origine: origine === 'inventaire' ? '' : origine, dateEntree: date, pere: pere, mere: mere, sanitaire: [],
+        id: noterAgnelleIci(nouvelIdFiche()), ...(typeof DB.campagneDebut === 'number' ? { campagneSaisie: DB.campagneDebut } : {}), eid, origine: origine === 'inventaire' ? '' : origine, dateEntree: date, pere: pere, mere: mere, sanitaire: [],
         // inventaire de départ : date du jour laissée telle quelle = date de saisie (vraie date inconnue)
         mouvements: origine === 'achetée' ? [{ type: 'Entrée', cause: 'Achat', date: date }]
           : origine === 'inventaire' ? [Object.assign({ type: 'Entrée', cause: 'Création (ajout manuel)', date: date, motifEntree: 'inventaire' }, date === jourAujourdhuiISO() ? { dateInconnue: true } : {})] : []
@@ -34776,7 +34780,7 @@ function creerAgnelleImport(champs, validation) {
   const dateEntree = validation.dateParsee || null;
   const dateMouvement = dateEntree || jourAujourdhuiISO();
   const ag = {
-    id: nouvelIdAnimalImporte(), eid: champs.eidVal, origine: champs.origine.toLowerCase() || (validation.sien || champs.motifReponse === 'naissance' ? 'née' : ''), dateEntree, createdAt: Date.now(),   // origine inconnue : née ici si le n° porte notre indicatif, sinon rien de deviné
+    id: noterAgnelleIci(nouvelIdAnimalImporte()), ...(typeof DB.campagneDebut === 'number' ? { campagneSaisie: DB.campagneDebut } : {}), eid: champs.eidVal, origine: champs.origine.toLowerCase() || (validation.sien || champs.motifReponse === 'naissance' ? 'née' : ''), dateEntree, createdAt: Date.now(),   // origine inconnue : née ici si le n° porte notre indicatif, sinon rien de deviné
     pere: champs.pereVal || '', mere: champs.mereVal || '', sanitaire: [], mouvements: []
   };
   ag.mouvements.push(Object.assign({ type: 'Entrée', cause: 'Import Nouveaux animaux (' + (champs.origine || '?') + ')', date: dateMouvement }, dateEntree ? {} : { dateInconnue: true }, marqueNatureImport(champs)));
@@ -36673,6 +36677,7 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
     // Elle reste dans DB.agnelles pour investigation manuelle plutôt que de
     // disparaître ou d'être dupliquée.
     const agnellesEnConflit = [];
+    agnellesDeLaBascule = new Map();
     (DB.agnelles || []).forEach(ag => {
       // exclureId=ag.id : verifierEidUnique matche aussi DB.agnelles (voir
       // sa définition), et cette agnelle s'y trouve encore elle-même à cet
@@ -36680,29 +36685,8 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
       // conflit avec elle-même" et aucune ne serait jamais convertie.
       const conflit = conflitEidToutesFormes(ag.eid, ag.id);
       if (conflit) { agnellesEnConflit.push({ eid: ag.eid, conflit }); return; }
-      DB.brebis.push({
-        id: nouvelIdFiche(), eid: ag.eid, mereEid: ag.motherEid || null,
-        // Généalogie déclarative (texte libre, cas achat/IA) recopiée depuis
-        // l'agnelle — sans quoi elle était perdue à la bascule (voir correctif
-        // Généalogie). numeroLongTravailSieol/numeroCourtTravailSieol : même
-        // principe (voir chantier "Numéro travail SIEOL"), sans quoi l'alias
-        // renseigné sur l'agnelle serait perdu à la bascule.
-        pere: ag.pere || '', mere: ag.mere || '',
-        ...(ag.pereIa ? { pereIa: ag.pereIa } : {}),
-        numeroLongTravailSieol: ag.numeroLongTravailSieol || null, numeroCourtTravailSieol: ag.numeroCourtTravailSieol || null,
-        createdAt: Date.now(), echographies: [], agnelages: [], sanitaire: ag.sanitaire || [],
-        mouvements: [{ type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: dateRenouvellement }],
-        // modesRepro : une agnelle peut déjà avoir été mise en lot de
-        // reproduction (IA/Éponge) avant sa bascule en brebis (lutte des
-        // antenaises pendant l'été, avant le changement de campagne de
-        // septembre/octobre) — sans cette reprise, ce module de reproduction
-        // aurait le même bug que la généalogie avant son correctif : la
-        // donnée existe sur l'agnelle mais disparaît à la bascule.
-        modesRepro: ag.modesRepro || [],
-        // notes de l'agnelle : recopiées telles quelles (mêmes identifiants) sur la fiche brebis, sans quoi elles étaient perdues à la bascule
-        ...((ag.notes || []).length ? { notes: ag.notes.slice() } : {}),
-        controleLaitier: [], statut: 'active'
-      });
+      agnellesDeLaBascule.set(ag.id, JSON.parse(JSON.stringify(ag)));   // saisie d'un autre appareil reçue pendant l'opération : comparée à cette copie
+      DB.brebis.push(brebisDepuisAgnelle(ag, nouvelIdFiche(), Date.now(), { type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: dateRenouvellement }));
       archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements, dateSevrage: ag.dateSevrage });
       archiverNotesAgnelleRegistre(ag);
     });
@@ -36723,6 +36707,7 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
     // premier réglage (DB.campagneDebut encore jamais posé) : elle répond
     // alors à sa vraie question ("quelle campagne pour cette date ?").
     DB.campagneDebut = DB.campagneDebut == null ? campagneAnneeDebutPourDate(dateRenouvellement) : DB.campagneDebut + 1;
+    DB.agnelles.forEach(ag => { if (typeof ag.campagneSaisie === 'number') ag.campagneSaisie = DB.campagneDebut; });   // en conflit de n° : restée agnelle, déjà signalée
     // Date réelle de ce clic, utilisée comme référence pour "brebis présentes"
     // dans Bilan de reproduction (voir campagneCohortPresente) — plus fidèle
     // que le 1er octobre calculé, puisque c'est le vrai instant de bascule
@@ -36758,6 +36743,7 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
     const resultatArchivage = await archiverSortiesAnterieures(dateRenouvellement);
     journaliserArchivageRegistre('bascule', resultatArchivage);
 
+    if (window.oublierAgnellesConfirmees) window.oublierAgnellesConfirmees();
     saveData(DB);
     return { ok: true, agnellesEnConflit, archivesSorties: resultatArchivage.archives, echecsArchivage: resultatArchivage.echecs, agneauxSortisInventaire };
   } finally {
@@ -36771,6 +36757,287 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
     // explicitement posée sur window pour être appelable d'ici.
     if (window.drainPendingRemoteUpdates) window.drainPendingRemoteUpdates();
   }
+}
+
+/* ---------- SAISIES FAITES HORS RÉSEAU PENDANT UN CHANGEMENT DE CAMPAGNE (lot 2, 27/12) ----------
+   Un appareil hors réseau continue sa saisie pendant qu'un autre change de campagne : ses agnelles sont devenues brebis entre-temps. Avant, tout ce qu'il
+   avait noté dessus (soin, note, vente…) disparaissait partout, sans message. Au retour du réseau (reconcilierSaisiesBascule, sur l'appareil qui reçoit) :
+   - soins, notes, évènements de repro AJOUTÉS : reportés sur la brebis au même n° officiel (11 chiffres), mêmes identifiants, jamais en double ;
+   - vente, mort… datée d'AVANT le changement : l'animal est sorti comme AGNELLE, elle n'est jamais devenue brebis (fiche créée par le changement retirée,
+     soins et notes gardés au registre) : elle ne compte nulle part dans la nouvelle campagne ; datée du jour du changement ou après : sortie de la brebis ;
+   - agnelle créée ou gardée au tri hors réseau : passe brebis comme les autres (champ campagneSaisie de la fiche = campagne de l'appareil à la création) ;
+   - n°, parents, soin modifié ou supprimé, brebis introuvable… : DOUTE, rien n'est écrit, la saisie est gardée et montrée « à vérifier ».
+   DB.saisiesBascule { attente, verif, faits, vus } est propre à l'appareil (hors META_FIELDS), enregistré avec la base. La Synthèse figée n'est jamais touchée. */
+const LISTES_REPORT_BASCULE = ['sanitaire', 'notes', 'modesRepro'];
+const CHAMPS_AGNELLE_IGNORES = ['id', 'createdAt', 'statut', 'aSevrer', 'dateSevrage', 'campagneSaisie'];
+let agnellesDeLaBascule = null;          // appareil qui change de campagne : copie de chaque agnelle telle qu'il l'a passée brebis (saisie d'un autre appareil reçue pendant l'opération)
+const agnellesRetireesIci = new Map();   // agnelle retirée des gardées ici, partie du serveur : n° -> instant
+/* Vente faite ici, agnelle créée ici : CET appareil la reporte tout de suite et l'annonce ; les autres ne le font que si rien n'a bougé au bout de 20 s
+   (appareil d'origine refermé), jamais les deux en même temps. */
+const CLE_AGNELLES_ICI = 'ovilog_agnelles_ici', basculeVues = new Map();
+let basculeARepasser = false;
+function noterAgnelleIci(id) { const l = lireListeLocale(CLE_AGNELLES_ICI); l.push(id); try { localStorage.setItem(CLE_AGNELLES_ICI, JSON.stringify(l.slice(-600))); } catch (e) { /* ignoré : un autre appareil s'en chargera */ } return id; }
+function aMoiBascule(cle, ici) {
+  if (ici) return true;
+  if (!basculeVues.has(cle)) basculeVues.set(cle, Date.now());
+  if (Date.now() - basculeVues.get(cle) >= 20000) return true;
+  basculeARepasser = true;
+  return false;
+}
+function saisiesBascule() { const S = DB.saisiesBascule = DB.saisiesBascule || {}; ['attente', 'verif', 'faits', 'vus'].forEach(k => { if (!Array.isArray(S[k])) S[k] = []; }); return S; }
+function memeAnimal(a, b) { const x = onzeChiffres(a), y = onzeChiffres(b); return x && y ? x === y : !!a && !!b && cleanEid(a) === cleanEid(b); }
+function memeElementBascule(a, b) { return !!a && !!b && texteIdentiteElement(a) === texteIdentiteElement(b); }
+// Ce que `loc` (agnelle de cet appareil) porte de plus ou d'autre que `ref` (dernière version confirmée par le serveur) ; null si rien
+function differencesAgnelle(ref, loc) {
+  const d = { ajouts: [], modifs: [], suppr: [], champs: [] };
+  listesElementsFiche().forEach(l => {
+    const R = (ref && Array.isArray(ref[l]) ? ref[l] : []), L = (loc && Array.isArray(loc[l]) ? loc[l] : []), vus = new Set();
+    L.forEach(e => {
+      if (!e) return;
+      const r = R.find(x => x && x.id && e.id && x.id === e.id && !vus.has(x)) || R.find(x => !vus.has(x) && memeElementBascule(x, e));
+      if (!r) { d.ajouts.push({ l, e }); return; }
+      vus.add(r);
+      if (!memeElementBascule(r, e)) d.modifs.push({ l, avant: r, apres: e });
+    });
+    R.forEach(x => { if (x && !vus.has(x)) d.suppr.push({ l, e: x }); });
+  });
+  const cles = new Set([...Object.keys(ref || {}), ...Object.keys(loc || {})]);
+  cles.forEach(k => {
+    if (CHAMPS_AGNELLE_IGNORES.includes(k) || champsTechniquesVersions().includes(k) || listesElementsFiche().includes(k)) return;
+    const a = (ref || {})[k], b = (loc || {})[k];
+    if (texteIdentiteElement({ v: a }) !== texteIdentiteElement({ v: b })) d.champs.push({ k, avant: a === undefined ? null : a, apres: b === undefined ? null : b });
+  });
+  if ((loc || {}).dateSevrage && (loc || {}).dateSevrage !== (ref || {}).dateSevrage) d.dateSevrage = loc.dateSevrage;
+  return d.ajouts.length || d.modifs.length || d.suppr.length || d.champs.length || d.dateSevrage ? d : null;
+}
+// Agnelle partie du serveur alors que cet appareil a des saisies dessus pas encore envoyées : gardées telles quelles avant que la fiche ne parte
+function noterAgnelleDisparue(id, ref, loc) {
+  if (!loc || !differencesAgnelle(ref, loc)) return;
+  const S = saisiesBascule(), copie = x => JSON.parse(JSON.stringify(x || {}));
+  const item = { id, eid: (ref && ref.eid) || loc.eid, ref: copie(ref), loc: copie(loc), le: Date.now() };
+  const i = S.attente.findIndex(x => x.id === id);
+  if (i >= 0) S.attente[i] = item; else S.attente.push(item);
+}
+function estPassageDeLaBascule(m) { return !!m && m.type === 'Entrée' && /^Renouvellement/.test(m.cause || '') && String(m.date || '').slice(0, 10) === String(DB.campagneDateDemarrage || '').slice(0, 10); }
+function brebisDeLaBascule(eid) { return (DB.brebis || []).find(b => b && memeAnimal(b.eid, eid) && (b.mouvements || []).some(estPassageDeLaBascule)) || null; }
+function noterVerifBascule(eid, type, details) {
+  const S = saisiesBascule(), k = empreinteTexte(texteStableElement({ e: onzeChiffres(eid) || eid, type, details }, false));
+  if (S.vus.includes(k) || S.verif.some(x => x.k === k)) return false;
+  S.verif.push(Object.assign({ k, eid, type, le: Date.now() }, details));
+  return true;
+}
+function noterFaitBascule(eid, texte) { saisiesBascule().faits.push({ k: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), eid, texte, le: Date.now() }); }
+// Fiche brebis d'une agnelle au changement de campagne : UNE construction (changement de campagne et agnelle arrivée après)
+function brebisDepuisAgnelle(ag, id, createdAt, mouvement) {
+  return {
+    id, eid: ag.eid, mereEid: ag.motherEid || null,
+    // Généalogie déclarative (texte libre, cas achat/IA) recopiée depuis l'agnelle, ainsi que ses n° de travail
+    pere: ag.pere || '', mere: ag.mere || '',
+    ...(ag.pereIa ? { pereIa: ag.pereIa } : {}),
+    numeroLongTravailSieol: ag.numeroLongTravailSieol || null, numeroCourtTravailSieol: ag.numeroCourtTravailSieol || null,
+    createdAt, echographies: [], agnelages: [], sanitaire: ag.sanitaire || [],
+    mouvements: [mouvement],
+    // modesRepro : une agnelle peut déjà avoir été mise en lot de reproduction (IA / éponge) avant le changement de campagne (lutte d'été)
+    modesRepro: ag.modesRepro || [],
+    // notes de l'agnelle : recopiées telles quelles (mêmes identifiants) sur la fiche brebis, sans quoi elles étaient perdues
+    ...((ag.notes || []).length ? { notes: ag.notes.slice() } : {}),
+    controleLaitier: [], statut: 'active'
+  };
+}
+/* Agnelle créée ou gardée au tri sur un appareil resté dans l'ANCIENNE campagne : elle aurait dû passer brebis avec les autres. Identifiants tirés de la
+   fiche d'agnelle (jamais au hasard) : si deux appareils la passent en même temps, ils écrivent la MÊME fiche, jamais deux. */
+function passerAgnellesTardives() {
+  const cible = DB.campagneDebut, jour = campagneDateDebutISO();
+  let n = 0;
+  (DB.agnelles || []).slice().forEach(ag => {
+    if (!ag || typeof ag.campagneSaisie !== 'number' || !(ag.campagneSaisie < cible) || (ag.statut || 'active') !== 'active') return;
+    if (!aMoiBascule(ag.id, lireListeLocale(CLE_AGNELLES_ICI).includes(ag.id))) return;
+    let mb = null;
+    DB.brebis.forEach(s => (s.agnelages || []).forEach(a => { if (a && (a.lambs || []).some(l => l && l.eid && memeAnimal(l.eid, ag.eid))) mb = a; }));
+    const entree = premierMouvementDate(ag.mouvements || [], ['Entrée']) || ag.dateEntree;
+    const avant = mb ? (typeof mb.campagne === 'number' ? mb.campagne < cible : String(mb.date || '') < jour) : !entree || String(entree).slice(0, 10) <= jour;
+    n++;
+    if (!avant) { ag.campagneSaisie = cible; return; }      // née ou entrée dans la nouvelle campagne : vraie agnelle
+    const deja = brebisDeLaBascule(ag.eid);
+    if (deja) {       // gardée aussi sur l'autre appareil, déjà passée brebis : seulement ce que cette fiche a de plus
+      saisiesBascule().attente.push({ id: ag.id, eid: ag.eid, ref: {}, loc: JSON.parse(JSON.stringify(ag)), le: Date.now(), double: true });
+      DB.agnelles = DB.agnelles.filter(a => a !== ag);
+      return;
+    }
+    const conflit = conflitEidToutesFormes(ag.eid, ag.id);
+    if (conflit) { ag.campagneSaisie = cible; noterVerifBascule(ag.eid, 'conflit', { texte: 'Agnelle saisie hors réseau, restée agnelle : son n° est déjà porté par une autre fiche.' }); return; }
+    DB.brebis.push(brebisDepuisAgnelle(ag, 'pb-' + ag.id, Date.parse(jour) || 1, { id: 'pb-' + ag.id, type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: jour }));
+    archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements, dateSevrage: ag.dateSevrage });
+    archiverNotesAgnelleRegistre(ag);
+    DB.agnelles = DB.agnelles.filter(a => a !== ag);
+    noterFaitBascule(ag.eid, (mb ? LIBELLE_GARDEE : 'Créée') + ' hors réseau pendant le changement de campagne : passée brebis comme les autres.');
+  });
+  return n;
+}
+/* Agneau gardé (ou devenu brebis) que le changement de campagne avait sorti en « Mise à jour inventaire », faute de savoir : cette sortie est retirée. */
+function retirerInventaireDesGardees() {
+  const lots = (DB.mouvementsCollectifs || []).filter(m => m && m.categorie === 'agneaux' && m.type === SORTIE_INVENTAIRE);
+  const ids = new Set(lots.map(m => m.id)), gardes = new Set();
+  const noter = e => { const k = onzeChiffres(e) || cleanEid(e || ''); if (k) gardes.add(k); };
+  (DB.agnelles || []).forEach(a => a && noter(a.eid));
+  Object.keys((DB.registre && DB.registre.agnelles) || {}).forEach(noter);
+  let n = 0;
+  DB.brebis.forEach(s => (s.agnelages || []).forEach(a => ((a && a.lambs) || []).forEach(l => {
+    if (!l || !l.eid || l.sexe !== 'Femelle') return;
+    // statut resté seul : sa sortie est déjà retirée, mais la fiche de l'autre appareil est arrivée après (ordre de réception)
+    const statutSeul = l.statutFinal === 'inventaire' && !(l.mouvements || []).some(m => m && estTypeSortie(m.type));
+    if (!statutSeul && !(l.mouvements || []).some(m => m && m.type === SORTIE_INVENTAIRE && ids.has(m.collectifId))) return;
+    if (l.triStatut !== 'gardée' && !gardes.has(onzeChiffres(l.eid) || cleanEid(l.eid))) return;
+    l.mouvements = l.mouvements.filter(m => !(m && m.type === SORTIE_INVENTAIRE && ids.has(m.collectifId)));
+    recalculerStatutFinalAgneau(l);
+    l.triStatut = 'gardée';
+    lots.forEach(m => { if ((m.membres || []).some(e => memeAnimal(e, l.eid))) m.membres = m.membres.filter(e => !memeAnimal(e, l.eid)); });
+    n++;
+  })));
+  if (n) DB.mouvementsCollectifs = DB.mouvementsCollectifs.filter(m => !(lots.includes(m) && !(m.membres || []).length));
+  return n;
+}
+/* Sortie (vente, mort…) d'une agnelle saisie hors réseau : elle est au registre des agnelles (archiverDansRegistre) alors que la bascule en a fait une brebis. */
+function agnelleRetireeIci(eid) { return [...agnellesRetireesIci.keys()].some(e => memeAnimal(e, eid)); }
+function reporterSortiesAgnelles() {
+  const jour = campagneDateDebutISO(), reg = (DB.registre && DB.registre.agnelles) || {};
+  let n = 0;
+  (DB.brebis || []).filter(b => b && (b.mouvements || []).some(estPassageDeLaBascule)).forEach(b => {
+    const cle = Object.keys(reg).find(e => memeAnimal(e, b.eid)), en = cle && reg[cle];
+    const sortie = en && dernierMouvementParDate((en.mouvements || []).filter(m => m && estTypeSortie(m.type)));
+    if (!sortie || !aMoiBascule('s' + b.id, agnelleRetireeIci(b.eid))) return;
+    const quoi = libelleTypeMouvement(sortie.type) + ' du ' + formatDateFr(sortie.date);
+    const reprendre = l => (en[l] || []).filter(e => !(b[l] || []).some(x => x && ((x.id && x.id === e.id) || memeElementBascule(x, e))));
+    if (String(sortie.date).slice(0, 10) < jour) {
+      const saisies = ['echographies', 'agnelages', 'controleLaitier', 'videesDefinitives', 'cellules', 'nonTraite', 'miseTraite', 'reproInconnue'].some(l => (b[l] || []).length)
+        || (b.mouvements || []).some(m => !estPassageDeLaBascule(m)) || LISTES_REPORT_BASCULE.some(l => (b[l] || []).some(e => e && String(e.date || '') > String(sortie.date)));
+      if (saisies) { if (noterVerifBascule(b.eid, 'sortie', { texte: quoi + ' saisie hors réseau, mais cette brebis a des saisies plus récentes : elle est restée présente.' })) n++; return; }
+      archiverDansRegistre('agnelles', cle, { sanitaire: b.sanitaire, modesRepro: b.modesRepro });
+      archiverNotesAgnelleRegistre({ eid: cle, notes: b.notes });
+      DB.brebis = DB.brebis.filter(x => x !== b);
+      noterFaitBascule(b.eid, quoi + ' : sortie avant le changement de campagne, enregistrée comme agnelle. Elle ne compte pas dans la nouvelle campagne.');
+    } else {
+      if (!(b.mouvements || []).some(m => memeElementBascule(m, sortie))) { b.mouvements.push(sortie); noterFaitBascule(b.eid, quoi + ' enregistrée sur la brebis.'); }
+      recalculerStatutBrebis(b);
+      LISTES_REPORT_BASCULE.forEach(l => { const plus = reprendre(l); if (l !== 'notes' && plus.length) b[l] = (b[l] || []).concat(plus); });
+      en.mouvements = en.mouvements.filter(m => !(m && estTypeSortie(m.type)));      // la sortie est celle de la brebis : une seule fois au registre
+      en.sanitaire = []; en.modesRepro = [];
+      en.derniereMiseAJour = Date.now();
+    }
+    n++;
+  });
+  return n;
+}
+function libelleElementBascule(l, e) {
+  const nom = LIBELLES_LISTES_CONFLIT[l] || 'Élément', d = e && e.date ? ' du ' + formatDateFr(e.date) : '';
+  const quoi = l === 'sanitaire' ? e.produit : l === 'notes' ? '« ' + String(e.texte || '').slice(0, 60) + ' »' : l === 'mouvements' ? libelleTypeMouvement(e.type) : '';
+  return nom + d + (quoi ? ' · ' + quoi : '');
+}
+function reporterSaisiesEnAttente() {
+  const S = DB.saisiesBascule;
+  if (!S || !(S.attente || []).length) return 0;
+  let n = 0;
+  S.attente = S.attente.filter(it => {
+    const b = (DB.brebis || []).find(x => x && memeAnimal(x.eid, it.eid));
+    if (!b) return true;           // pas (encore) reçue : gardée ; montrée « à vérifier » au bout d'une minute
+    const d = differencesAgnelle(it.ref, it.loc) || { ajouts: [], modifs: [], suppr: [], champs: [] }, faits = {};
+    const surBrebis = (l, e) => (b[l] || []).find(x => x && ((x.id && x.id === e.id) || memeElementBascule(x, e)));
+    d.ajouts.forEach(({ l, e }) => {
+      if (LISTES_REPORT_BASCULE.includes(l)) { if (!surBrebis(l, e)) { b[l] = (b[l] || []).concat([e]); faits[l] = (faits[l] || 0) + 1; } }
+      else if (l === 'mouvements') { if (!it.double || estTypeSortie(e.type)) archiverDansRegistre('agnelles', cleAgnelleRegistre(it.eid), { mouvements: [e] }); }
+      else noterVerifBascule(it.eid, 'ajout', { l, apres: e });
+    });
+    if (faits.notes) archiverNotesAgnelleRegistre({ eid: cleAgnelleRegistre(it.eid), notes: d.ajouts.filter(x => x.l === 'notes').map(x => x.e) });
+    if (d.dateSevrage) { const en = ((DB.registre || {}).agnelles || {})[cleAgnelleRegistre(it.eid)]; if (en && !en.dateSevrage) en.dateSevrage = d.dateSevrage; }
+    if (!it.double) {
+      d.modifs.forEach(({ l, avant, apres }) => { const x = surBrebis(l, apres); if (!x || !memeElementBascule(x, apres)) noterVerifBascule(it.eid, 'modif', { l, avant, apres }); });
+      d.suppr.forEach(({ l, e }) => { if (surBrebis(l, e)) noterVerifBascule(it.eid, 'suppr', { l, avant: e }); });
+      d.champs.forEach(({ k, avant, apres }) => {
+        const v = b[k === 'motherEid' ? 'mereEid' : k];
+        if (texteIdentiteElement({ v }) !== texteIdentiteElement({ v: apres })) noterVerifBascule(it.eid, 'champ', { champ: k, avant, apres });
+      });
+    }
+    const t = [['sanitaire', 'soin'], ['notes', 'note'], ['modesRepro', 'mise en lot IA / éponge']].filter(([l]) => faits[l]).map(([l, m]) => faits[l] + ' ' + (faits[l] > 1 ? m.replace(/^(soin|note)$/, '$1s').replace(/^mise/, 'mises') : m));
+    if (t.length) noterFaitBascule(it.eid, t.join(', ') + ' saisi' + (t.length > 1 || Object.values(faits).some(x => x > 1) ? 's' : '') + ' hors réseau, ajouté' + (t.length > 1 || Object.values(faits).some(x => x > 1) ? 's' : '') + ' à la brebis.');
+    n++;
+    return false;
+  });
+  return n;
+}
+function cleAgnelleRegistre(eid) { return Object.keys((DB.registre && DB.registre.agnelles) || {}).find(e => memeAnimal(e, eid)) || eid; }
+function reconcilierSaisiesBascule() {
+  if (operationGroupeeEnCours || ecrituresBloqueesVersion() || !DB.campagneDateDemarrage || typeof DB.campagneDebut !== 'number') return false;
+  const S0 = DB.saisiesBascule, nb0 = S0 ? (S0.faits || []).length + (S0.verif || []).length : 0;
+  basculeARepasser = false;
+  let n = passerAgnellesTardives() + reporterSaisiesEnAttente() + reporterSortiesAgnelles() + retirerInventaireDesGardees()
+    + (typeof window.trancherGardeesInventaire === 'function' ? window.trancherGardeesInventaire() : 0);
+  agnellesRetireesIci.forEach((t, eid) => {
+    if (Date.now() - t > 60000) { agnellesRetireesIci.delete(eid); return; }
+    if (Date.now() - t < 4000) { basculeARepasser = true; return; }      // le temps de tout recevoir (registre, brebis)
+    const b = brebisDeLaBascule(eid);
+    if (!b || (b.statut || 'active') !== 'active' || (DB.registre.agnelles && (DB.registre.agnelles[cleAgnelleRegistre(eid)] || {}).mouvements || []).some(m => m && estTypeSortie(m.type))) return;
+    agnellesRetireesIci.delete(eid);
+    if (noterVerifBascule(b.eid, 'retiree', { texte: 'Retirée des agnelles gardées hors réseau, mais déjà passée brebis sur un autre appareil : elle est restée brebis.' })) n++;
+  });
+  if (basculeARepasser && typeof window.planifierReconciliationBascule === 'function') window.planifierReconciliationBascule(3000);
+  if (!n) return false;
+  saveData(DB);
+  const S = DB.saisiesBascule, nb = S ? S.faits.length + S.verif.length : 0;
+  if (!vueDeSaisieEcran(currentView)) {
+    if (typeof window.redessinerSurPlace === 'function') window.redessinerSurPlace();
+    if (nb > nb0 && !document.querySelector('.sheet-overlay, .modal-overlay')) messageCharte('Saisies hors réseau et changement de campagne',
+      'La campagne a été changée sur un autre appareil pendant que celui-ci était hors réseau. ' + texteCompteBascule() + ' Détail : Accueil, « Changement de campagne ».' + ' La Synthèse de la campagne terminée est figée : elle ne change pas.');
+  }
+  return true;
+}
+window.reconcilierSaisiesBascule = reconcilierSaisiesBascule;
+window.saisiesBasculeSync = { noterAgnelleDisparue, agnellesRetireesIci, copieBascule: id => agnellesDeLaBascule && agnellesDeLaBascule.get(id), majCopieBascule: (id, c) => agnellesDeLaBascule && agnellesDeLaBascule.set(id, c) };
+// Brebis toujours introuvable une minute après : montrée « à vérifier » (elle reste en attente et sera reportée si la brebis arrive)
+function attenteBasculeVisible() { return ((DB.saisiesBascule || {}).attente || []).filter(x => Date.now() - (x.le || 0) > 60000); }
+function nbSaisiesBascule() { const S = DB.saisiesBascule; return S ? { faits: (S.faits || []).length, verif: (S.verif || []).length + attenteBasculeVisible().length } : { faits: 0, verif: 0 }; }
+function texteCompteBascule() {
+  const c = nbSaisiesBascule(), t = [];
+  if (c.faits) t.push(c.faits + (c.faits > 1 ? ' animaux ont reçu leurs saisies.' : ' animal a reçu ses saisies.'));
+  if (c.verif) t.push(c.verif + (c.verif > 1 ? ' saisies sont' : ' saisie est') + ' à vérifier : rien n\'a été écrit.');
+  return t.join(' ');
+}
+function pastilleSaisiesBasculeHtml() {
+  const c = nbSaisiesBascule();
+  if (!c.faits && !c.verif) return '';
+  return `<button type="button" class="pastille-conflits" id="pastille-saisies-bascule">Changement de campagne : ${c.verif ? c.verif + (c.verif > 1 ? ' saisies à vérifier' : ' saisie à vérifier') : c.faits + (c.faits > 1 ? ' saisies reportées' : ' saisie reportée')}</button>`;
+}
+const LIBELLES_CHAMPS_AGNELLE = { eid: 'N° officiel', pere: 'Père', mere: 'Mère', motherEid: 'Mère', mereEid: 'Mère', pereIa: 'Père de l\'IA', numeroCourtTravailSieol: 'N° de travail', numeroLongTravailSieol: 'N° de travail complet', dateEntree: 'Date d\'entrée', origine: 'Origine', codeRepro: 'Code repro' };
+function lignesVerifBascule(v) {
+  const val = (k, x) => /eid$/i.test(k) && x ? numeroOfficielTexte(x) : valeurConflitTexte(k, x);
+  if (v.type === 'champ') return ['Fiche modifiée hors réseau, non reportée', [[(LIBELLES_CHAMPS_AGNELLE[v.champ] || 'Autre information') + ' sur la fiche', val(v.champ, v.avant)], ['Saisi hors réseau', val(v.champ, v.apres)]]];
+  if (v.type === 'modif') return [libelleElementBascule(v.l, v.apres) + ' : modifié hors réseau, non reporté', Object.keys(Object.assign({}, v.avant, v.apres)).filter(k => k !== 'id' && LIBELLES_CHAMPS_CONFLIT[k] && !memeElementBascule({ v: v.avant[k] }, { v: v.apres[k] })).map(k => [LIBELLES_CHAMPS_CONFLIT[k], val(k, v.avant[k]) + ', saisi hors réseau : ' + val(k, v.apres[k])])];
+  if (v.type === 'suppr') return [libelleElementBascule(v.l, v.avant) + ' : supprimé hors réseau, toujours sur la brebis', []];
+  if (v.type === 'ajout') return [libelleElementBascule(v.l, v.apres) + ' : saisi hors réseau, non reporté', []];
+  return [v.texte || '', []];
+}
+function renderSaisiesBascule() {
+  pageTitle.textContent = 'Changement de campagne';
+  const S = saisiesBascule();
+  const numero = eid => 'n°' + numeroVisuel(eid) + ' · ' + (numeroOfficielTexte(eid) || '');
+  const carte = (k, sorte, eid, titre, lignes) => { const b = (DB.brebis || []).find(x => x && memeAnimal(x.eid, eid));
+    return `<div class="card cf-carte" data-k="${echapperHtml(k)}"><div class="cf-titre"><b>${echapperHtml(numero(eid))}</b></div>
+      <div class="cf-ligne-grise">${echapperHtml(titre)}</div>${lignes.map(([a, v]) => `<div class="cf-ligne"><span>${echapperHtml(a)}</span><b>${echapperHtml(v)}</b></div>`).join('')}
+      <div class="prm-actions">${b ? `<button type="button" class="btn btn-secondary sb-fiche" data-id="${echapperHtml(b.id)}">Voir la fiche</button>` : ''}<button type="button" class="btn btn-secondary sb-vu" data-k="${echapperHtml(k)}" data-sorte="${sorte}">C'est vu</button></div></div>`; };
+  const enAttente = attenteBasculeVisible().map(x => { const d = differencesAgnelle(x.ref, x.loc) || { ajouts: [], modifs: [], suppr: [], champs: [] };
+    return carte(x.id, 'attente', x.eid, 'Saisies faites hors réseau sur une agnelle qui n\'existe plus dans le troupeau : rien n\'a été écrit.',
+      d.ajouts.map(a => ['Saisi', libelleElementBascule(a.l, a.e)]).concat(d.modifs.map(a => ['Modifié', libelleElementBascule(a.l, a.apres)]), d.suppr.map(a => ['Supprimé', libelleElementBascule(a.l, a.e)]), d.champs.map(a => [LIBELLES_CHAMPS_AGNELLE[a.k] || 'Autre information', valeurConflitTexte(a.k, a.apres)]))); });
+  const verif = S.verif.map(v => { const [t, l] = lignesVerifBascule(v); return carte(v.k, 'verif', v.eid, t, l); }).concat(enAttente);
+  const bloc = document.createElement('div');
+  bloc.innerHTML = `<div class="cf-ligne-grise" style="margin:0 0 12px;">Saisies faites sur cet appareil hors réseau, pendant que la campagne était changée sur un autre. La Synthèse de la campagne terminée est figée : elle ne change pas.</div>`
+    + (verif.length ? `<h3 class="sb-titre">À vérifier (${verif.length})</h3>` + verif.join('') : '')
+    + (S.faits.length ? `<h3 class="sb-titre">Reportées (${S.faits.length})</h3>` + S.faits.map(f => carte(f.k, 'faits', f.eid, f.texte.charAt(0).toUpperCase() + f.texte.slice(1), [])).join('') + `<div class="prm-actions"><button type="button" class="btn btn-secondary" id="sb-tout-vu">Tout est vu</button></div>` : '')
+    + (!verif.length && !S.faits.length ? '<div class="card"><div class="prm-note" style="margin:0;">Rien à vérifier.</div></div>' : '');
+  app.appendChild(bloc);
+  const vu = (sorte, k) => { S[sorte] = S[sorte].filter(x => (sorte === 'attente' ? x.id : x.k) !== k); if (sorte === 'verif') S.vus = S.vus.concat([k]).slice(-300); };
+  bloc.querySelectorAll('.sb-vu').forEach(b => b.onclick = () => { vu(b.dataset.sorte, b.dataset.k); saveData(DB); render('saisies-bascule'); });
+  bloc.querySelectorAll('.sb-fiche').forEach(b => b.onclick = () => render('detail', b.dataset.id));
+  const tout = bloc.querySelector('#sb-tout-vu');
+  if (tout) tout.onclick = () => { S.faits = []; saveData(DB); render(S.verif.length ? 'saisies-bascule' : 'home'); };
 }
 
 /* Relecture au serveur et verrou de la bascule (OvilogSync.reserverBascule) : null si la bascule peut continuer, sinon le résultat de refus
@@ -36908,6 +37175,7 @@ function renderConfirmationNouvelleCampagne() {
       <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text);margin:10px 0 0;"><input type="checkbox" id="f-nc-confirm" style="width:18px;height:18px;margin:1px 0 0;flex-shrink:0;accent-color:var(--ch-vert);"><span>Je confirme ces dates de début et de fin</span></label>
     </div>`;
   app.innerHTML = `
+    <div class="msg-charte alerte" id="carte-autres-appareils"><b>Vos autres appareils</b><span>Avant de valider, ouvrez Ovilog avec du réseau sur chaque autre téléphone ou PC : leurs dernières saisies seront dans cette campagne.</span></div>
     ${avantSeuilHtml}
     ${datesHtml}
     <div class="card">
@@ -39924,6 +40192,8 @@ function renderParametresSauvegarde(content) {
         formatRestaurationJamaisAbaisse(DB, [formatAvant, formatServeur]);
         if (window.OvilogSync && typeof window.OvilogSync.autoriserVidageListes === 'function') window.OvilogSync.autoriserVidageListes();
         delete DB.restauration;   // une marque venue de la sauvegarde ne vaut rien ici
+        delete DB.saisiesBascule;   // propre à l'appareil qui l'a notée, jamais à une sauvegarde
+        if (window.oublierAgnellesConfirmees) window.oublierAgnellesConfirmees();
         demarrerRestaurationLocale();   // compte connecté : marque « restauration en cours », écran sans chiffres jusqu'à la fin de l'envoi
         saveData(DB);
         annoncerEnregistre('Import réussi.\n\nVos données précédentes (' + backupResume + ') ont été sauvegardées avant d\'être remplacées : '
@@ -43644,6 +43914,61 @@ function apresFusionV2(colName) {
   // copies de mise bas strictement identiques reçues d'un autre appareil : réunies d'office (jamais pendant une saisie : seule la donnée change)
   if (collectionsVersionnees().includes(colName) && typeof window.reunirDoublonsIdentiquesAuto === 'function') setTimeout(() => { try { window.reunirDoublonsIdentiquesAuto(); } catch (e) { console.error('Doublons identiques : réunion automatique', e); } }, 0);
 }
+/* Agnelles : dernière version de chaque fiche CONFIRMÉE par le serveur (écritures de cet appareil pas encore parties exclues), gardée sur l'appareil. C'est
+   elle qui dit, quand la fiche a disparu (changement de campagne fait ailleurs), ce que cet appareil y avait saisi sans pouvoir l'envoyer. */
+function cleAgnellesConfirmees() { return 'ovilog_agnelles_confirmees_' + sync.uid; }
+function lireAgnellesConfirmees() {
+  if (sync.agnellesConfirmees && sync.agnellesConfirmeesUid === sync.uid) return sync.agnellesConfirmees;
+  let m = {}; try { m = JSON.parse(localStorage.getItem(cleAgnellesConfirmees()) || '{}') || {}; } catch (e) { m = {}; }
+  sync.agnellesConfirmees = m; sync.agnellesConfirmeesUid = sync.uid;
+  return m;
+}
+// Changement de campagne fait ICI : ces agnelles sont passées brebis par cet appareil, plus rien à comparer (même s'il est refermé aussitôt)
+window.oublierAgnellesConfirmees = () => { sync.agnellesConfirmees = {}; sync.agnellesConfirmeesUid = sync.uid; try { localStorage.removeItem(cleAgnellesConfirmees()); } catch (e) { /* ignoré */ } };
+function majAgnellesConfirmees(arr, pendantes, duServeur) {
+  const m = lireAgnellesConfirmees(), ids = new Set(arr.map(r => r.id));
+  arr.forEach(r => { if (!pendantes.has(r.id)) m[r.id] = r; });
+  if (duServeur) Object.keys(m).forEach(id => { if (!ids.has(id)) delete m[id]; });
+  try { localStorage.setItem(cleAgnellesConfirmees(), JSON.stringify(m)); } catch (e) { console.warn('Agnelles confirmées : non gardées sur l\'appareil', e); }
+}
+// Avant la fusion : agnelle partie du serveur (ou passée brebis ici) avec des saisies que la brebis n'a pas (voir reconcilierSaisiesBascule)
+// Comparée à CHAQUE instantané, cache de l'appareil compris : c'est lui qui, le premier, peut faire partir la fiche (fusionnerInstantaneDistant)
+function garderSaisiesAgnelles(arr, ancienneRef, duServeur) {
+  const B = window.saisiesBasculeSync; if (!B) return;
+  const conf = lireAgnellesConfirmees(), distants = new Map(arr.map(r => [r.id, r])), locales = new Map((DB.agnelles || []).map(a => [a.id, a]));
+  new Set([...Object.keys(ancienneRef), ...Object.keys(conf)]).forEach(id => {
+    if (distants.has(id)) return;
+    const ref = conf[id] || ancienneRef[id];
+    if (locales.has(id)) B.noterAgnelleDisparue(id, ref, locales.get(id));
+    else if (duServeur && ref && ref.eid && !B.copieBascule(id) && !(DB.brebis || []).some(b => b && b.id === 'pb-' + id)) B.agnellesRetireesIci.set(ref.eid, Date.now());
+  });
+  if (DB.saisiesBascule && (DB.saisiesBascule.attente || []).some(x => !x.double && distants.has(x.id) && !B.copieBascule(x.id))) DB.saisiesBascule.attente = DB.saisiesBascule.attente.filter(x => x.double || !distants.has(x.id) || B.copieBascule(x.id));   // fiche toujours là : la synchro habituelle s'en charge
+  distants.forEach((r, id) => { const c = B.copieBascule(id); if (c && !locales.has(id)) { B.noterAgnelleDisparue(id, c, r); B.majCopieBascule(id, copieNetteV(r)); } });
+}
+/* Même agneau « gardée » ici, hors réseau, et sorti en « Mise à jour inventaire » par le changement de campagne fait ailleurs : ce n'est pas un conflit à
+   montrer à l'éleveur, la décision de garder est un vrai geste, la sortie d'office ne disait que « on ne sait pas ». */
+window.trancherGardeesInventaire = function() {
+  let n = 0;
+  listerConflitsV2().forEach(c => {
+    if (c.col !== 'brebis' || c.l !== 'lambs' || c.retabli || (sync.v2.resolutions[c.col][c.id] || {})[c.K]) return;
+    const D = c.versions.map(v => v.d || {});
+    if (c.versions.some(v => v.s) || !D.some(d => d.triStatut === 'gardée' && !d.statutFinal) || !D.every(d => (d.triStatut === 'gardée' && !d.statutFinal) || d.statutFinal === 'inventaire')) return;
+    const l = findLambByEid(D[0].eid);
+    if (!l || l.triStatut !== 'gardée' || l.statutFinal) return;
+    (sync.v2.resolutions[c.col][c.id] = sync.v2.resolutions[c.col][c.id] || {})[c.K] = { heads: c.versions.map(x => x.vid) };
+    n++;
+  });
+  return n;
+};
+let minuteurBascule = null;
+window.planifierReconciliationBascule = planifierReconciliationBascule;
+function planifierReconciliationBascule(delai) {
+  clearTimeout(minuteurBascule);
+  minuteurBascule = setTimeout(() => {
+    if (!sync.uid || !compteEntierementLu() || !ecritureCloudAutorisee() || donneesVerrouillees()) return;
+    try { if (window.reconcilierSaisiesBascule) window.reconcilierSaisiesBascule(); } catch (e) { console.error('Saisies pendant un changement de campagne', e); }
+  }, delai || 1500);
+}
 function fusionnerInstantaneDistant(colName, arr, ancienneRef) {
   const localParId = new Map((getRecordsArrayForSync(colName, DB) || []).map(r => [r.id, r]));
   const idsDistants = new Set();
@@ -43658,7 +43983,13 @@ function fusionnerInstantaneDistant(colName, arr, ancienneRef) {
       localParId.set(remoteRec.id, fusionnerFicheVersionnee(colName, remoteRec.id, local, refConnue));
       return;
     }
-    localParId.set(remoteRec.id, fusionnerEnregistrementDistant(local, remoteRec, refConnue));
+    let fus = fusionnerEnregistrementDistant(local, remoteRec, refConnue);
+    // entrée du registre d'une agnelle créée des DEUX côtés (vente hors réseau ici, changement de campagne ailleurs) : tout est gardé, sans doublon
+    if (colName === 'registre' && local && refConnue === undefined && remoteRec.categorie === 'agnelles') {
+      fus = Object.assign({}, local, remoteRec);
+      Object.keys(local).forEach(k => { if (Array.isArray(local[k])) fus[k] = fusionnerElementsRegistre(remoteRec[k] || [], local[k]); });
+    }
+    localParId.set(remoteRec.id, fus);
   });
   // Suppression distante : TOUJOURS honorée dès que l'id disparaît de
   // l'instantané, même si une modification locale était encore en attente
@@ -43854,7 +44185,8 @@ async function startListeners(dejaAppairePrecedemment) {
     const unsub = onSnapshot(colRef, { includeMetadataChanges: true }, snap => {
       const duServeur = !(snap.metadata && snap.metadata.fromCache);
       let arr = [];
-      snap.forEach(d => arr.push(d.data()));
+      const pendantes = new Set();   // écrites ici, pas encore reçues par le serveur
+      snap.forEach(d => { const r = d.data(); arr.push(r); if (d.metadata && d.metadata.hasPendingWrites) pendantes.add(r.id); });
       // fiches rangées par versions : documents bruts gardés à part (versions), l'appli ne voit que la fiche lue (materialiserFicheV)
       if (colName === 'listesCompte') { sync.v2.brutsListes = arr.slice(); arr = arr.map(brutListeAvecAncienne); }
       const bruts = estVersionnee(colName) ? new Map(arr.map(r => [r.id, r])) : null;
@@ -43872,6 +44204,7 @@ async function startListeners(dejaAppairePrecedemment) {
       const signatureBrute = bruts ? JSON.stringify([...bruts.values()]) : JSON.stringify(arr);
       if (sync.dernierBrut[colName] === signatureBrute) {            // métadonnées seules (confirmation serveur, état de cache) : rien à fusionner
         if (duServeur) lectureServeurTerminee(colName);
+        if (colName === 'agnelles') { if (duServeur) garderSaisiesAgnelles(arr, sync.lastSynced.agnelles || {}, true); majAgnellesConfirmees(arr, pendantes, duServeur); planifierReconciliationBascule(); }
         return;
       }
       sync.dernierBrut[colName] = signatureBrute;
@@ -43903,6 +44236,8 @@ async function startListeners(dejaAppairePrecedemment) {
       arr.forEach(r => { sync.lastSynced[colName][r.id] = deepClean(r); });
       applyOrQueueRemoteUpdate(colName, () => {
         if (bruts) recevoirBrutsV2(colName, bruts);
+        if (colName === 'agnelles') { garderSaisiesAgnelles(arr, ancienneRef, duServeur); majAgnellesConfirmees(arr, pendantes, duServeur); }
+        if (['brebis', 'agnelles', 'registre'].includes(colName)) planifierReconciliationBascule();
         let fusion = fusionnerInstantaneDistant(colName, arr, ancienneRef);
         if (colName === 'listesCompte') { sync.v2.listesAppliquees = true; setTimeout(reprendreListesRetenues, 0); }
         if (bruts) apresFusionV2(colName);
@@ -43972,6 +44307,7 @@ async function startListeners(dejaAppairePrecedemment) {
           DB.schemaDonnees = meta.schemaDonnees;
           if (meta.rangementVersionsDate) DB.rangementVersionsDate = meta.rangementVersionsDate;
         }
+        planifierReconciliationBascule();
         recalculerMembresLotsRepro();      // lots reçus (cache membres d'un autre appareil) : à confronter au journal local, sans jamais écraser un écart
         poserIdsListe(DB.journal, 'contenu');   // évènement du calendrier reçu sans id : id d'après son contenu, le même sur tous les appareils (jamais tiré au hasard)
         if (avertissement) afficherMessageSynchro(avertissement);
