@@ -307,7 +307,7 @@ export function onSnapshot(ref, a, b, c) {
         }
       }
     } catch (e) {
-      if (e && e.code === 'unavailable') { /* réseau coupé pendant le vol : le prochain tour livrera le cache */ }
+      if (e && (e.code === 'unavailable' || e instanceof SyntaxError)) { /* réponse reçue coupée (machine chargée) ou réseau coupé pendant le vol : le prochain tour livrera le cache */ }
       else if (onError) onError(e);
     }
     if (!stopped) setTimeout(poll, POLL_MS);
@@ -354,7 +354,7 @@ function onSnapshotRacine(ref, options, onNext, onError) {
       }
       livrer();
     } catch (e) {
-      if (e && e.code === 'unavailable') { /* réseau coupé pendant le vol */ }
+      if (e && (e.code === 'unavailable' || e instanceof SyntaxError)) { /* réponse reçue coupée (machine chargée) ou réseau coupé pendant le vol */ }
       else { if (onError) onError(e); stopped = true; return; }
     }
     if (!stopped) setTimeout(poll, POLL_MS);

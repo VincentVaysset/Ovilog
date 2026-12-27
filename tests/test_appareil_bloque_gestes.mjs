@@ -99,7 +99,10 @@ const bilan = await Promise.all([true, false].map(async pc => {
   page.on('dialog', d => { if (d.type() === 'alert') alertes.push(d.message().slice(0, 80)); d.accept().catch(() => {}); }); page.on('pageerror', e => errs.push(e.message)); page.on('download', d => d.cancel().catch(() => {}));
   await page.clock.install({ time: new Date('2026-12-10T09:00:00') }); await page.goto(URL_APP, { waitUntil: 'load' }); await page.waitForTimeout(300);
   const vues = await page.evaluate(preparer, demo);
-  const etat = async () => { await page.clock.runFor(30); const e = await page.evaluate(() => __etat()); e.alertes = alertes; e.errs = errs; return e; };
+  const etat = async () => { await page.clock.runFor(30); const e = await page.evaluate(() => __etat());
+    // le retour aux données enregistrées part à la fin du geste : l'horloge simulée le rend parfois quelques ms après runFor (1 geste sur 900, jamais avec l'horloge réelle) ; attendu 1 s au plus
+    for (let i = 0; i < 20 && !e.mem; i++) { await new Promise(r => setTimeout(r, 50)); e.mem = (await page.evaluate(() => __etat())).mem; }
+    e.alertes = alertes; e.errs = errs; return e; };
   const ouvrir = nom => { alertes = []; errs = []; return page.evaluate(n => { __raz(); S[n](); window.__refus = 0; window.__bloque = true; updateHeaderSyncBadge(); }, nom); };
   const toucher = (k, remplir) => page.evaluate(({ k, remplir }) => {
     if (remplir) __remplir(); const c = __cibles().find(x => x[0] === k); if (!c) return false; const e = c[1];
