@@ -187,7 +187,7 @@ for (const bureau of [false, true]) {
     saveData(DB); render('sevrage-agnelles');
   });
   eq(await p.evaluate(() => document.getElementById('sv-compteur').innerText.replace(/\s+/g, ' ')), '0 sevrées sur 2 2 restantes', nom + ' : compteur = gardées nées ici et présentes (ni achetée, ni vendue)');
-  check(await p.evaluate(() => /3 gardées au tri, dont 1 sortie depuis \(1 vendu\) : plus comptées/.test(document.getElementById('sv-sorties').innerText)), nom + ' : ligne des sorties');
+  check(await p.evaluate(() => /3 gardées \(renouvellement\), dont 1 sortie depuis \(1 vendu\) : plus comptées/.test(document.getElementById('sv-sorties').innerText)), nom + ' : ligne des sorties');
   // date : jamais dans le futur ; on choisit le 19/03
   await p.evaluate(() => { const d = document.getElementById('sv-date'); d.value = '2027-03-25'; d.dispatchEvent(new Event('change')); });
   check(await p.evaluate(() => /futur/.test(document.getElementById('sv-err').textContent) && document.getElementById('sv-date').value === '2027-03-20'), nom + ' : date future refusée');

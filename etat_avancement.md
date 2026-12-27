@@ -67,7 +67,6 @@
 ### Points relevés dans le code, à regarder pendant l'audit (rien n'est corrigé)
 - Boîtes natives `confirm()` encore présentes hors saisie en série : suppression d'une écho depuis l'Historique des échographies (« irréversible », sans bandeau « Annuler », alors que la fiche le propose), annulation d'un mouvement ou d'un lot, vente ou mort d'un agneau, vide définitive, relevé du tank, prélèvement, pénalité, évènement du calendrier, mise à jour de l'inventaire.
 - `readXlsxRows` : si l'onglet demandé manque ou a été renommé, la PREMIÈRE feuille du fichier est lue à la place (import « Nouveaux animaux » : des brebis pourraient être relues comme béliers ou agnelles). Signalé le 30/10, toujours vrai dans le code.
-- Pastille « Gardée au tri » de la fiche agnelle PC, alors que « Gardée (renouvellement) » a été décidé partout le 23/12.
 - Les pull requests Dependabot ouvertes (Electron, Capacitor, Playwright, Firebase…) n'ont été ni relues ni fusionnées.
 - `cahier_des_charges-1.md` et `guide_demarrage.md` datent du début du projet : en cas d'écart, `CLAUDE.md` fait foi.
 
