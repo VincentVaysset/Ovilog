@@ -12,7 +12,7 @@ for (const bureau of [true, false]) {
   const err = []; p.on('pageerror', e => err.push(e.message)); p.on('dialog', d => d.accept());
   await p.addInitScript(d => { if (d) window.electronAPI = { isDesktop: true, version: '1.0.test' }; }, bureau);
   await p.goto(URL_APP, { waitUntil: 'load' }); await p.waitForTimeout(200);
-  const r = await p.evaluate(() => {
+  const r = await p.evaluate(async () => {
     const E = n => '250000045670' + String(n).padStart(3, '0'), J = '2026-10-20', out = {};
     const mvE = { id: 'p', type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: J };
     const brebis = (n, x) => Object.assign({ id: 'b' + n, eid: E(n), statut: 'active', createdAt: 1, echographies: [], agnelages: [], sanitaire: [], notes: [], modesRepro: [], controleLaitier: [], mouvements: [Object.assign({}, mvE, { id: 'p' + n })] }, x || {});
@@ -38,7 +38,7 @@ for (const bureau of [true, false]) {
     reconcilierSaisiesBascule(); reconcilierSaisiesBascule(); out.un = etat();
     reconcilierSaisiesBascule(); out.deux = etat();
     const mv = bilanReproductionCampagne(2026).mouvements.brebis.total; out.bilan = [mv.sorties.total, mv.entrees.renouvellement, baseSortiesBrebisCampagne().effectif].join();
-    out.visible0 = nbSaisiesBascule().verif; DB.saisiesBascule.attente[0].le -= 120000; out.visible1 = nbSaisiesBascule().verif;
+    out.visible0 = nbSaisiesBascule(); DB.saisiesBascule.attente[0].le -= 120000; out.visible1 = nbSaisiesBascule();
     document.querySelectorAll('.sheet-overlay').forEach(x => x.remove());
     render('saisies-bascule'); out.ecran = document.getElementById('app').innerText; out.deborde = document.documentElement.scrollWidth > innerWidth + 1;
     // « C'est vu » : la carte part, la saisie reste archivée sur l'appareil ; Annuler remet tout comme avant ; la fiche n'est jamais touchée
@@ -56,7 +56,11 @@ for (const bureau of [true, false]) {
     out.notes4 = (DB.brebis.find(x => x.id === 'b4').notes || []).length;
     // statut « inventaire » revenu seul sur l'agneau d'une gardée (ordre d'arrivée des fiches) : remis ; la sortie voulue d'un autre agneau reste
     lamb.statutFinal = 'inventaire'; reconcilierSaisiesBascule(); out.seul = DB.brebis.find(x => x.id === 'b50').agnelages[0].lambs[0].statutFinal || null;
-    render('confirmation-nouvelle-campagne'); out.rappel = (document.getElementById('carte-autres-appareils') || {}).innerText;
+    out.rappel = []; for (const n of [0, 1, 2, null]) { (window.OvilogSync = window.OvilogSync || {}).nbAppareilsCompte = async () => n; render('confirmation-nouvelle-campagne'); await new Promise(r => setTimeout(r, 20)); out.rappel.push(document.getElementById('carte-autres-appareils').getClientRects().length); }
+    // saisies reprises : un bandeau, une fois, et plus rien ; jamais pendant une saisie (dit au prochain Accueil)
+    DB.saisiesBascule = null; render('home'); const toast = () => (document.querySelector('#app-toast.show') || {}).textContent || '', cacher = () => { const t = document.getElementById('app-toast'); if (t) t.classList.remove('show'); };
+    cacher(); noterFaitBascule(E(1), 'soin repris'); noterFaitBascule(E(1), 'note reprise'); noterFaitBascule(E(3), 'sortie reprise'); currentView = 'add-note'; annoncerSaisiesReprises(); out.toast = [toast()];
+    render('home'); out.toast.push(toast(), !!document.getElementById('pastille-saisies-bascule'), DB.saisiesBascule.faits.length); cacher(); render('home'); out.toast.push(toast());
     return out;
   });
   const nom = bureau ? 'PC' : 'mobile';
@@ -71,7 +75,9 @@ for (const bureau of [true, false]) {
   check(!/Prendre|Garder la fiche/.test(r.boutons) && /C'est vu/.test(r.boutons) && /Voir la fiche/.test(r.boutons), nom + ' : seulement « Voir la fiche » et « C\'est vu » : ' + r.boutons);
   check(r.notes4 === 1, nom + ' : note arrivée pendant l\'opération gardée');
   check(r.seul === null, nom + ' : statut « inventaire » resté seul retiré');
-  check(/Vos autres appareils/.test(r.rappel || ''), nom + ' : rappel avant de valider');
+  check(r.rappel.map(Boolean).join() === 'false,false,true,true', nom + ' : « Vos autres appareils » seulement s\'il y en a plusieurs (ou nombre inconnu) : ' + r.rappel);
+  check(JSON.stringify(r.toast) === JSON.stringify(['', 'Vos saisies hors réseau sont reprises (2 animaux).', false, 0, '']), nom + ' : saisies reprises = un bandeau, ni pastille ni carte : ' + JSON.stringify(r.toast));
+  check(!/Reportées|Tout est vu|Synthèse/.test(r.ecran), nom + ' : écran = seulement ce qui reste à vérifier : ' + r.ecran);
   check(!err.length, nom + ' : ' + err.join(' | '));
   await p.context().close();
 }

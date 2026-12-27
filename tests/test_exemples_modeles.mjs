@@ -43,7 +43,7 @@ const CAS = [
 for (const [cle, vue, champ, nb, confirmer] of CAS) {
   await prep();
   await charger(vue, champ, await modele(cle));
-  eq(await ligneGrise(champ), nb + ' lignes d\'exemple du modèle laissées de côté (jamais importées).', cle + ' : exemples annoncés');
+  eq(await ligneGrise(champ), '', cle + ' : exemples laissés de côté sans rien dire (rien à faire, 27/12)');
   const txt = await p.textContent('#app');
   check(!/250105|00000051001|00000123987|00000189234|00000055102|285,4|1\s?620/.test(txt.replace(/Modele_[^ ]*/g, '')), cle + ' : aucun exemple dans l\'aperçu');
   if (confirmer) check(await p.$eval(confirmer, b => b.classList.contains('hidden') || b.disabled), cle + ' : rien à confirmer');

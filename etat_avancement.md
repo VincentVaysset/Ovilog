@@ -15,7 +15,7 @@ Plan validé par le propriétaire le 27/12, un commit par lot. Ordre : 1, 3, 2, 
 - **Lot 4 (fait, validé)** : vente ou mort future, sortie sans date ou avant la naissance refusées ; date douteuse = UNE question « Date à vérifier », jamais deux de suite (`test_dates_impossibles`).
 - **Écran « Changement de campagne » (codé, à montrer avant de pousser)** : « Voir la fiche » et « C'est vu » seulement ; la saisie vue reste archivée sur l'appareil, avec Annuler. « Prendre la saisie hors réseau » : abandonné par le propriétaire.
 - **Lots 5 et 7** : pas validés, ne pas coder. Plans simplifiés demandés le 27/12 : lot 5 = une seule question puis Annuler ; lot 7 = une carte seulement s'il y a un doublon, une phrase, deux boutons.
-- **Lots 2 et Imports relus avec la règle « le plus simple gagne »** : liste de ce qui peut être raccourci donnée au propriétaire, rien à coder sans son accord.
+- **Raccourcis des lots 2 et Imports (codés, à montrer avant de pousser)** : bandeau au lieu du message, écran sans « Reportées », « Vos autres appareils » seulement s'il y en a, une phrase pour restaurer, moins de messages à l'import.
 - **Lot 8** : aussi le mot « roster » et le libellé « Vendre » d'une agnelle.
 - **Pour plus tard, sans coder** : simplifier les imports pour les éleveurs peu à l'aise en informatique. Un seul bouton « Importer » qui reconnaît le fichier, démarrage sans Excel (bip en série ou saisie dans Ovilog), aperçu en mots simples, Annuler.
 

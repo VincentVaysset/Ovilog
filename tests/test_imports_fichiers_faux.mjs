@@ -47,7 +47,12 @@ const V = [[], [], []];
   // colonnes : échangées, en trop, décalées d'une ligne, exemple du modèle
   const melange = r0 => [r0[3], r0[1], 'bleu', r0[0], r0[2]];
   r = await imp(await na({ Brebis: [...V, [], melange(T.Brebis).map((x, i) => (i === 2 ? 'Couleur' : x)), melange(B), [], melange(['née', '00000051001', '12-09-2026', 'actif'])], 'Béliers': [...V, T['Béliers']], Agnelles: [...V, T.Agnelles] }));
-  check(/« Couleur » non reconnue, laissée de côté/.test(r.avis) && /« Père »/.test(r.avis), 'colonne en trop et colonnes absentes : dites : ' + r.avis);
+  check(/« Couleur » non reconnue, laissée de côté/.test(r.avis) && /« Père »/.test(r.avis), 'colonne en trop et colonnes absentes : dites (peut-être un titre mal écrit) : ' + r.avis);
+  { const plus = t => T[t].concat('Couleur'), r2 = await imp(await na({ Brebis: [...V, plus('Brebis'), B.concat(['', '', '', '', '', 'bleu'])], 'Béliers': [...V, plus('Béliers')], Agnelles: [...V, plus('Agnelles')] }));
+    check(r2.avis === '' && r2.confirmer, 'toutes les colonnes attendues sont là : une colonne en plus ne dit rien : ' + r2.avis);
+    const r3 = await imp(await na({ Brebis: [...V, plus('Brebis').map(x => (x === 'Mère (facultatif)' ? 'Mr' : x)), B], 'Béliers': [...V, T['Béliers']], Agnelles: [...V, T.Agnelles] }));
+    check(/« Mr », « Couleur » non reconnues/.test(r3.avis) && /« Mère » absente/.test(r3.avis), 'titre mal écrit : l\'alerte reste : ' + r3.avis);
+    r = await imp(await na({ Brebis: [...V, [], melange(T.Brebis).map((x, i) => (i === 2 ? 'Couleur' : x)), melange(B), [], melange(['née', '00000051001', '12-09-2026', 'actif'])], 'Béliers': [...V, T['Béliers']], Agnelles: [...V, T.Agnelles] })); }
   await p.click('#btn-confirm-import-nouveaux-animaux').catch(() => {}); await p.waitForTimeout(200);
   eq(await p.evaluate(() => DB.brebis.slice(4).map(x => [x.eid, x.statut, x.dateEntree]).slice(0, 1)), [['250000001253101', 'active', '2026-10-12']], 'colonnes échangées : bien lues par leur titre');
 }
@@ -135,9 +140,11 @@ const V = [[], [], []];
   const restaurer = async (nom, texte) => { dialogues.length = 0; await p.evaluate(() => { parametresTab = 'sauvegarde'; render('parametres'); }); await p.setInputFiles('#import-file', { name: nom, mimeType: 'application/json', buffer: Buffer.from(texte) }); await p.waitForTimeout(300); return dialogues.join(' | '); };
   const s = await p.evaluate(() => JSON.stringify(Object.assign({}, DB, { brebis: DB.brebis.slice(0, 3), beliers: [{ id: 'x', eid: '250000001253900', statut: 'actif', mouvements: [], sanitaire: [] }] })));
   let t = await restaurer('troupeau-sauvegarde-2026-12-20.json', s);
-  check(/Sauvegarde choisie : du 20\/12\/2026, GAEC du Test\s+3 brebis, 1 bélier, 0 agnelle, campagne 2027/.test(t) && /Dans Ovilog aujourd'hui :\s+4 brebis, 0 bélier/.test(t), 'question : contenu du fichier et d\'Ovilog : ' + t);
+  eq(t, 'Remplacer vos 4 brebis par la sauvegarde du 20/12/2026 (3 brebis), sur tous vos appareils ?', 'question : une seule phrase');
+  t = await restaurer('troupeau-sauvegarde-2026-12-20.json', s.replace('GAEC du Test', 'EARL Voisin'));
+  eq(t, 'Remplacer vos 4 brebis par la sauvegarde du 20/12/2026 (EARL Voisin, 3 brebis), sur tous vos appareils ?', 'sauvegarde d\'un autre élevage : son nom est dit');
   t = await restaurer('ovilog_backup_20261220_081500.json', s);
-  check(/du 20\/12\/2026 à 08 h 15/.test(t), 'date et heure de la sauvegarde automatique : ' + t);
+  check(/du 20\/12\/2026 \(3 brebis\)/.test(t), 'date de la sauvegarde automatique : ' + t);
   t = await restaurer('vide.json', '{"brebis":[]}');
   check(/date inconnue/.test(t) && /ATTENTION : cette sauvegarde est VIDE/.test(t), 'sauvegarde vide : dit : ' + t);
   for (const [nom, x] of [['coupée', s.slice(0, s.length / 2)], ['autre fichier', '{"a":1}'], ['fiches illisibles', '{"brebis":["x",null]}']]) {

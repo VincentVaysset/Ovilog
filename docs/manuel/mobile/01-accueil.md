@@ -22,5 +22,5 @@ Où : Mobile (titre « Mon troupeau »)
 - Des pastilles ambre n'apparaissent qu'en cas de besoin : « Conflits de synchro », « Doublons à vérifier », « Saisies à récupérer »,
   « Sauvegardes à mettre à l'abri ». Voir la page Paramètres.
 - « Changement de campagne : … » : des saisies avaient été faites ici hors réseau pendant que la campagne était changée sur un autre appareil.
-  « Reportées » : c'est fait, rien à refaire. « À vérifier » : pas repris, corrigez sur « Voir la fiche » s'il le faut, puis « C'est vu ».
+  Elles ne sont pas reprises : corrigez sur « Voir la fiche » s'il le faut, puis « C'est vu ». Tout ce qui est repris l'est tout seul.
   « C'est vu » retire la carte (« Annuler » la remet) ; la saisie reste gardée sur l'appareil.

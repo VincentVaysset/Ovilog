@@ -110,14 +110,14 @@ async function jouer(scenario) {
   check(cote.find(b => b.eid === E(101)).sanitaire.filter(s => s.produit === 'Produit hors réseau').length === 1, scenario + ', serveur : le soin est sur la brebis');
 
   // à vérifier et reportées, sur le téléphone ; rien sur le PC
-  const v = await B.page.evaluate(() => { document.querySelectorAll('.sheet-overlay').forEach(x => x.remove()); render('home'); const p = document.getElementById('pastille-saisies-bascule'); const t = p && p.textContent; if (p) p.click(); return { t, vue: currentView, S: DB.saisiesBascule, ecran: document.getElementById('app').innerText }; });
+  const v = await B.page.evaluate(async () => { document.querySelectorAll('.sheet-overlay').forEach(x => x.remove()); render('home'); const p = document.getElementById('pastille-saisies-bascule'); const t = p && p.textContent, toast = (document.getElementById('app-toast') || {}).textContent || ''; if (p) p.click(); return { t, toast, nb: await OvilogSync.nbAppareilsCompte(), vue: currentView, S: DB.saisiesBascule, ecran: document.getElementById('app').innerText }; });
   check(v.vue === 'saisies-bascule' && /3 saisies à vérifier/.test(v.t), scenario + ' : pastille « 3 saisies à vérifier » : ' + v.t + ' · ' + JSON.stringify(v.S.verif).slice(0, 600));
   check(v.S.verif.map(x => x.type).sort().join() === 'champ,modif,retiree' && v.S.attente.length === 0, scenario + ' : père, soin modifié, agnelle retirée des gardées : ' + v.S.verif.map(x => x.type));
-  check(/FR 000012 34567/.test(v.ecran) && /4 cc/.test(v.ecran) && /figée/.test(v.ecran) && /avant le changement de campagne/.test(v.ecran) && !/EID/.test(v.ecran), scenario + ' : écran clair : ' + v.ecran.slice(0, 900));
+  check(/FR 000012 34567/.test(v.ecran) && /4 cc/.test(v.ecran) && !/figée|Reportées|EID/.test(v.ecran) && /saisies hors réseau sont reprises/.test(v.toast) && v.nb === 2, scenario + ' : écran clair : ' + v.ecran.slice(0, 900));
   check(await A.page.evaluate(() => { render('home'); return !document.getElementById('pastille-saisies-bascule'); }), scenario + ' : PC, aucun message');
   // « C'est vu » : la saisie vue ne revient pas après une nouvelle réception
   const reste = await B.page.evaluate(async () => { let n = 0; while (document.querySelector('.sb-vu') && n++ < 40) document.querySelector('.sb-vu').click(); reconcilierSaisiesBascule(); render('home'); return [n, !!document.getElementById('pastille-saisies-bascule')]; });
-  check(!reste[1] && reste[0] >= 6, scenario + ' : tout vu, plus de pastille : ' + reste);
+  check(!reste[1] && reste[0] >= 3, scenario + ' : tout vu, plus de pastille : ' + reste);
   const n0 = (await h.journal(uid)).length; await h.dormir(3000);
   check((await h.journal(uid)).length === n0, scenario + ' : au repos, plus aucune écriture');
   check(!A.erreurs.length && !B.erreurs.length, scenario + ' : aucune erreur : ' + A.erreurs.concat(B.erreurs).join(' | '));
