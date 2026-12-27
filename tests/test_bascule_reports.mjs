@@ -41,6 +41,15 @@ for (const bureau of [true, false]) {
     out.visible0 = nbSaisiesBascule().verif; DB.saisiesBascule.attente[0].le -= 120000; out.visible1 = nbSaisiesBascule().verif;
     document.querySelectorAll('.sheet-overlay').forEach(x => x.remove());
     render('saisies-bascule'); out.ecran = document.getElementById('app').innerText; out.deborde = document.documentElement.scrollWidth > innerWidth + 1;
+    // « C'est vu » : la carte part, la saisie reste archivée sur l'appareil ; Annuler remet tout comme avant ; la fiche n'est jamais touchée
+    const S = () => JSON.stringify([DB.saisiesBascule.verif, DB.saisiesBascule.attente, DB.saisiesBascule.faits, DB.saisiesBascule.vus, DB.saisiesBascule.archives]), fiches = JSON.stringify([DB.brebis, DB.agnelles]);
+    out.boutons = [...new Set([...document.querySelectorAll('#app .card .btn')].map(b => b.textContent))].sort().join('|'); out.vu = [];
+    for (const sorte of ['attente', 'verif']) {
+      const avant = S(), nb = document.querySelectorAll('.sb-vu').length, b = document.querySelector('.sb-vu[data-sorte="' + sorte + '"]'), texte = JSON.stringify(sorte === 'attente' ? DB.saisiesBascule.attente[0].loc : DB.saisiesBascule.verif[0].texte);
+      b.click(); const parti = document.querySelectorAll('.sb-vu').length === nb - 1, garde = JSON.stringify(JSON.parse(localStorage.getItem(DB_KEY)).saisiesBascule.archives).includes(texte);
+      const sn = document.getElementById('sup-snack-annuler'); if (sn) sn.click();
+      out.vu.push([sorte, parti, garde, !!sn, S() === avant, document.querySelectorAll('.sb-vu').length === nb, JSON.stringify([DB.brebis, DB.agnelles]) === fiches].join());
+    }
     // saisie d'un autre appareil reçue pendant l'opération (copie de la bascule)
     agnellesDeLaBascule = new Map([['a4', agn(4)]]);
     B.noterAgnelleDisparue('a4', B.copieBascule('a4'), agn(4, { notes: [{ id: 'n4', date: J, texte: 'Pendant' }] })); reconcilierSaisiesBascule();
@@ -58,6 +67,8 @@ for (const bureau of [true, false]) {
   check(r.un.agn === 'a8:2026,a50:2026' && r.un.attente === 'a9' && r.un.verif === 'conflit,sortie', nom + ' : achetée après = reste agnelle ; n° déjà porté et vente contredite à vérifier : ' + JSON.stringify(r.un));
   check(r.bilan === '0,4,5', nom + ' : bilan de la nouvelle campagne, 0 sortie, 4 agnelles renouvelées, 5 brebis au début : ' + r.bilan);
   check(r.visible0 === 2 && r.visible1 === 3 && /n'existe plus dans le troupeau/.test(r.ecran) && /Perdue \?/.test(r.ecran) && !r.deborde, nom + ' : introuvable montrée après une minute : ' + r.ecran);
+  check(r.vu.join(' ; ') === 'attente,true,true,true,true,true,true ; verif,true,true,true,true,true,true', nom + ' : « C\'est vu » : carte retirée, saisie archivée, Annuler exact, fiche jamais touchée : ' + r.vu.join(' ; '));
+  check(!/Prendre|Garder la fiche/.test(r.boutons) && /C'est vu/.test(r.boutons) && /Voir la fiche/.test(r.boutons), nom + ' : seulement « Voir la fiche » et « C\'est vu » : ' + r.boutons);
   check(r.notes4 === 1, nom + ' : note arrivée pendant l\'opération gardée');
   check(r.seul === null, nom + ' : statut « inventaire » resté seul retiré');
   check(/Vos autres appareils/.test(r.rappel || ''), nom + ' : rappel avant de valider');

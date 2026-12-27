@@ -36910,7 +36910,7 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
      soins et notes gardés au registre) : elle ne compte nulle part dans la nouvelle campagne ; datée du jour du changement ou après : sortie de la brebis ;
    - agnelle créée ou gardée au tri hors réseau : passe brebis comme les autres (champ campagneSaisie de la fiche = campagne de l'appareil à la création) ;
    - n°, parents, soin modifié ou supprimé, brebis introuvable… : DOUTE, rien n'est écrit, la saisie est gardée et montrée « à vérifier ».
-   DB.saisiesBascule { attente, verif, faits, vus } est propre à l'appareil (hors META_FIELDS), enregistré avec la base. La Synthèse figée n'est jamais touchée. */
+   DB.saisiesBascule { attente, verif, faits, vus, archives } est propre à l'appareil (hors META_FIELDS), enregistré avec la base. La Synthèse figée n'est jamais touchée. */
 const LISTES_REPORT_BASCULE = ['sanitaire', 'notes', 'modesRepro'];
 const CHAMPS_AGNELLE_IGNORES = ['id', 'createdAt', 'statut', 'aSevrer', 'dateSevrage', 'campagneSaisie'];
 let agnellesDeLaBascule = null;          // appareil qui change de campagne : copie de chaque agnelle telle qu'il l'a passée brebis (saisie d'un autre appareil reçue pendant l'opération)
@@ -36927,7 +36927,7 @@ function aMoiBascule(cle, ici) {
   basculeARepasser = true;
   return false;
 }
-function saisiesBascule() { const S = DB.saisiesBascule = DB.saisiesBascule || {}; ['attente', 'verif', 'faits', 'vus'].forEach(k => { if (!Array.isArray(S[k])) S[k] = []; }); return S; }
+function saisiesBascule() { const S = DB.saisiesBascule = DB.saisiesBascule || {}; ['attente', 'verif', 'faits', 'vus', 'archives'].forEach(k => { if (!Array.isArray(S[k])) S[k] = []; }); return S; }
 function memeAnimal(a, b) { const x = onzeChiffres(a), y = onzeChiffres(b); return x && y ? x === y : !!a && !!b && cleanEid(a) === cleanEid(b); }
 function memeElementBascule(a, b) { return !!a && !!b && texteIdentiteElement(a) === texteIdentiteElement(b); }
 // Ce que `loc` (agnelle de cet appareil) porte de plus ou d'autre que `ref` (dernière version confirmée par le serveur) ; null si rien
@@ -37167,17 +37167,31 @@ function renderSaisiesBascule() {
       <div class="cf-ligne-grise">${echapperHtml(titre)}</div>${lignes.map(([a, v]) => `<div class="cf-ligne"><span>${echapperHtml(a)}</span><b>${echapperHtml(v)}</b></div>`).join('')}
       <div class="prm-actions">${b ? `<button type="button" class="btn btn-secondary sb-fiche" data-id="${echapperHtml(b.id)}">Voir la fiche</button>` : ''}<button type="button" class="btn btn-secondary sb-vu" data-k="${echapperHtml(k)}" data-sorte="${sorte}">C'est vu</button></div></div>`; };
   const enAttente = attenteBasculeVisible().map(x => { const d = differencesAgnelle(x.ref, x.loc) || { ajouts: [], modifs: [], suppr: [], champs: [] };
-    return carte(x.id, 'attente', x.eid, 'Saisies faites hors réseau sur une agnelle qui n\'existe plus dans le troupeau : rien n\'a été écrit.',
+    return carte(x.id, 'attente', x.eid, 'Cette agnelle n\'existe plus dans le troupeau.',
       d.ajouts.map(a => ['Saisi', libelleElementBascule(a.l, a.e)]).concat(d.modifs.map(a => ['Modifié', libelleElementBascule(a.l, a.apres)]), d.suppr.map(a => ['Supprimé', libelleElementBascule(a.l, a.e)]), d.champs.map(a => [LIBELLES_CHAMPS_AGNELLE[a.k] || 'Autre information', valeurConflitTexte(a.k, a.apres)]))); });
   const verif = S.verif.map(v => { const [t, l] = lignesVerifBascule(v); return carte(v.k, 'verif', v.eid, t, l); }).concat(enAttente);
   const bloc = document.createElement('div');
-  bloc.innerHTML = `<div class="cf-ligne-grise" style="margin:0 0 12px;">Saisies faites sur cet appareil hors réseau, pendant que la campagne était changée sur un autre. La Synthèse de la campagne terminée est figée : elle ne change pas.</div>`
-    + (verif.length ? `<h3 class="sb-titre">À vérifier (${verif.length})</h3>` + verif.join('') : '')
+  bloc.innerHTML = `<div class="cf-ligne-grise" style="margin:0 0 12px;">Saisi sur cet appareil hors réseau, pendant le changement de campagne. La Synthèse figée ne change pas.</div>`
+    + (verif.length ? `<h3 class="sb-titre">À vérifier (${verif.length})</h3><div class="cf-ligne-grise" style="margin:0 0 8px;">Pas repris : corrigez sur la fiche s'il le faut.</div>` + verif.join('') : '')
     + (S.faits.length ? `<h3 class="sb-titre">Reportées (${S.faits.length})</h3>` + S.faits.map(f => carte(f.k, 'faits', f.eid, f.texte.charAt(0).toUpperCase() + f.texte.slice(1), [])).join('') + `<div class="prm-actions"><button type="button" class="btn btn-secondary" id="sb-tout-vu">Tout est vu</button></div>` : '')
     + (!verif.length && !S.faits.length ? '<div class="card"><div class="prm-note" style="margin:0;">Rien à vérifier.</div></div>' : '');
   app.appendChild(bloc);
-  const vu = (sorte, k) => { S[sorte] = S[sorte].filter(x => (sorte === 'attente' ? x.id : x.k) !== k); if (sorte === 'verif') S.vus = S.vus.concat([k]).slice(-300); };
-  bloc.querySelectorAll('.sb-vu').forEach(b => b.onclick = () => { vu(b.dataset.sorte, b.dataset.k); saveData(DB); render('saisies-bascule'); });
+  // « C'est vu » : la carte s'en va, la saisie reste archivée sur l'appareil (archives) ; Annuler la remet à sa place. Rien n'est écrit sur la fiche : l'éleveur la corrige lui-même
+  const cle = (sorte, x) => sorte === 'attente' ? x.id : x.k;
+  const vu = (sorte, k) => {
+    const i = S[sorte].findIndex(x => cle(sorte, x) === k); if (i < 0) return;
+    const x = S[sorte].splice(i, 1)[0], archive = Object.assign({}, x, { sorte, vuLe: Date.now() });
+    S.archives = S.archives.concat([archive]).slice(-300);
+    if (sorte === 'verif') S.vus = S.vus.concat([k]).slice(-300);
+    saveData(DB); render('saisies-bascule');
+    afficherSnackAnnuler('Carte retirée', () => {
+      const T = saisiesBascule();
+      T.archives = T.archives.filter(a => !(a.sorte === sorte && a.vuLe === archive.vuLe && cle(sorte, a) === k)); T.vus = T.vus.filter(v => v !== k);
+      if (!T[sorte].some(y => cle(sorte, y) === k)) T[sorte].splice(Math.min(i, T[sorte].length), 0, x);
+      saveData(DB); render('saisies-bascule');
+    });
+  };
+  bloc.querySelectorAll('.sb-vu').forEach(b => b.onclick = () => vu(b.dataset.sorte, b.dataset.k));
   bloc.querySelectorAll('.sb-fiche').forEach(b => b.onclick = () => render('detail', b.dataset.id));
   const tout = bloc.querySelector('#sb-tout-vu');
   if (tout) tout.onclick = () => { S.faits = []; saveData(DB); render(S.verif.length ? 'saisies-bascule' : 'home'); };
