@@ -2900,6 +2900,12 @@ function revenirAuxDonneesEnregistrees() {
   try { if (window.redessinerSurPlace) window.redessinerSurPlace(); else render(currentView); } finally { retourEnregistreEnCours = false; }
 }
 // Écrans dont le formulaire ne vit qu'à l'écran : jamais redessinés sous les doigts (même liste que la synchro)
+// Champ de scan prêt après un redessin (une image plus tard) : il ne reprend JAMAIS le curseur à une case où l'éleveur écrit déjà (sinon le chiffre partait dans le champ de scan)
+function curseurChampScan(champ) {
+  const a = document.activeElement;
+  if (a && a !== champ && a.isConnected && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+  champ.focus();
+}
 function vueDeSaisieEcran(vue) { return /^(add|edit)-/.test(vue || '') || vue === 'misebas-rapide' || vue === 'identifier-agneaux' || vue === 'echo-rapide'; }
 // Bandeaux « … · Annuler » : retirés de l'écran et de la mémoire des écrans qui les redessinent (la feuille de style les cache aussi : .ecritures-bloquees)
 function retirerBandeauxAnnuler() {
@@ -8739,13 +8745,14 @@ navDrawer.innerHTML = `
 function openNavDrawer() { navDrawerOverlay.classList.remove('hidden'); }
 function closeNavDrawer() { navDrawerOverlay.classList.add('hidden'); }
 btnMenu.onclick = openNavDrawer;
-document.getElementById('brand-lockup').onclick = () => render('home');
 navDrawerOverlay.onclick = (e) => { if (e.target === navDrawerOverlay) closeNavDrawer(); };
 navDrawer.querySelectorAll('.nav-item').forEach(btn => {
   btn.onclick = () => {
     closeNavDrawer();
-    if (btn.dataset.view === 'parametres') parametresRubrique = null; // depuis le menu : toujours l'écran d'arrivée des rubriques (mobile)
-    render(btn.dataset.view);
+    quitterSaisiePuis(() => {
+      if (btn.dataset.view === 'parametres') parametresRubrique = null; // depuis le menu : toujours l'écran d'arrivée des rubriques (mobile)
+      render(btn.dataset.view);
+    });
   };
 });
 
@@ -8831,13 +8838,18 @@ btnBack.onclick = () => {
 
 /* ---------- Quitter une saisie commencée (flèche retour de l'en-tête et retour Android) ----------
    Sur un écran de saisie (vueDeSaisieEnCours, Carnet sanitaire), un champ tapé ou un choix touché par l'éleveur (évènement réel, jamais un
-   remplissage de l'appli : n° proposé, bip) rend la saisie « commencée » ; quitter demande alors, par un message de la charte (jamais confirm()),
-   « Quitter sans enregistrer ? ». Un écran redessiné (après « Enregistrer et suivante ») repart de zéro. Les champs de recherche / scan ne comptent pas. */
+   remplissage de l'appli : n° proposé, bip) rend la saisie « commencée » ; quitter (flèche, retour Android, menu, logo, bip d'une autre brebis) demande
+   alors, par un message de la charte (jamais confirm()), « Quitter sans enregistrer ? ». Un champ redessiné par un choix voisin (ajout d'un agneau…)
+   compte toujours : il est retrouvé dans l'écran. Une nouvelle saisie (« Enregistrer et suivante », autre brebis) repart de zéro (champsSaisieTouches.clear()).
+   Les champs de recherche / scan et les réglages d'une séance d'échos ne comptent pas. */
 const champsSaisieTouches = new Set();
 const vueAvecSaisie = v => /^(add|edit)-/.test(v || '') || v === 'misebas-rapide' || v === 'identifier-agneaux' || v === 'echo-rapide' || v === 'sanitaire';   // mêmes écrans que vueDeSaisieEnCours (bloc de synchro), plus le Carnet
-function champRechercheSaisie(el) { return /^scan-/.test(el.id || '') || CLAVIER_RECHERCHES.has(el.id) || /scann|recherch|filtr/i.test(el.getAttribute('placeholder') || ''); }
+const CASES_NUMERO_SAISIE = 'input.eid-input, input.eid-input-rapide, input.adopt-eid, input.adopt-eid-rapide, input.eid-input-ident, #input-eid';   // n° d'un agneau, de sa mère adoptive, d'une nouvelle fiche : une saisie, même bippée
+function champRechercheSaisie(el) { return !el.matches(CASES_NUMERO_SAISIE) && (/^scan-/.test(el.id || '') || CLAVIER_RECHERCHES.has(el.id) || /scann|recherch|filtr/i.test(el.getAttribute('placeholder') || '')); }
 function noterChampSaisie(el) {
   if (!el || !vueAvecSaisie(currentView) || !app.contains(el) || champRechercheSaisie(el)) return;
+  if (currentView === 'echo-rapide' && !document.getElementById('scan-echo')) return;   // réglages de la séance d'échos : gardés par la séance, rien à perdre
+  if (currentView === 'sanitaire' && ongletCarnetDeVue('sanitaire') === 'soins') return;   // filtres de « Soins réalisés » : rien à enregistrer
   champsSaisieTouches.add(el);
 }
 document.addEventListener('input', e => { if (e.isTrusted) noterChampSaisie(e.target); }, true);
@@ -8845,14 +8857,24 @@ document.addEventListener('change', e => { if (e.isTrusted) noterChampSaisie(e.t
 document.addEventListener('click', e => {
   if (!e.isTrusted || !e.target.closest) return;
   if (e.target.closest('#clavier-ovilog .k') && clavierOvilog && clavierOvilog.el) { noterChampSaisie(clavierOvilog.el); return; }   // touche du clavier Ovilog : le champ servi est touché
-  const choix = e.target.closest('.opt-btn, .tab-btn, .sexe-opt, .sexe-opt-rapide, .seg button');
+  const choix = e.target.closest('.opt-btn, .tab-btn, .chip, .sexe-opt, .sexe-opt-rapide, .avo-traite-btn, .repro-question-btn, .seg button');
   if (choix) noterChampSaisie(choix);
 }, true);
+// Champ touché puis redessiné : son remplaçant à l'écran (même id, sinon mêmes classes et même agneau / même valeur)
+function champSaisieAffiche(el) {
+  if (el.isConnected) return app.contains(el);
+  if (el.id) { const x = document.getElementById(el.id); return !!x && app.contains(x); }
+  const cl = [...el.classList].filter(c => !/^(active|selected|un-appui|btn-primary|btn-secondary)$/.test(c)).map(c => '.' + CSS.escape(c)).join('');
+  if (!cl) return false;
+  return [...app.querySelectorAll(cl)].some(x => x.dataset.id === el.dataset.id && x.dataset.val === el.dataset.val);
+}
 function saisieCommencee() {
   if (!vueAvecSaisie(currentView)) return false;
-  for (const el of champsSaisieTouches) { if (el.isConnected && app.contains(el)) return true; }
+  for (const el of champsSaisieTouches) { if (champSaisieAffiche(el)) return true; }
   return false;
 }
+// Tout geste qui abandonnerait la saisie en cours passe par ici : la question d'abord s'il y a quelque chose à perdre, sinon le geste tout de suite
+function quitterSaisiePuis(faire) { if (saisieCommencee()) demanderQuitterSaisie(faire); else faire(); }
 function demanderQuitterSaisie(quitter) {
   if (document.getElementById('quitter-saisie')) return;
   const ov = document.createElement('div');
@@ -8870,7 +8892,8 @@ function demanderQuitterSaisie(quitter) {
   ov.addEventListener('click', e => { if (e.target === ov) fermer(); });
 }
 const retourEcranSansControle = btnBack.onclick;
-btnBack.onclick = () => { if (saisieCommencee()) { demanderQuitterSaisie(retourEcranSansControle); return; } retourEcranSansControle(); };
+btnBack.onclick = () => quitterSaisiePuis(retourEcranSansControle);
+document.getElementById('brand-lockup').onclick = () => quitterSaisiePuis(() => render('home'));
 
 /* ---------- Retour Android (bouton précédent ou geste de retour) : même logique que la flèche de l'en-tête ----------
    Dans l'ordre : clavier Ovilog, écran Lecteur, panneau de contact, fenêtre ouverte (son bouton Annuler / Fermer / ✕, sinon retirée), menu ;
@@ -8888,7 +8911,10 @@ function gererRetourAndroid() {
   if (fen) { fermerFenetreOuverte(fen); return 'fenetre'; }
   if (!navDrawerOverlay.classList.contains('hidden')) { closeNavDrawer(); return 'menu'; }
   if (!btnBack.classList.contains('hidden')) { btnBack.onclick(); return 'retour'; }
-  if (currentView !== 'home' && !document.body.classList.contains('porte-auth')) { render('home'); return 'accueil'; }
+  if (currentView !== 'home' && !document.body.classList.contains('porte-auth')) {
+    if (saisieCommencee()) { demanderQuitterSaisie(() => render('home')); return 'question'; }   // Mises bas, Échographies, Carnet : écrans de tête, sans flèche
+    render('home'); return 'accueil';
+  }
   const t = Date.now();
   if (t - dernierRetourAccueil < 2500) {
     const AppPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
@@ -8906,10 +8932,16 @@ function gererRetourAndroid() {
 
 /* ---------- Double appui sur un bouton principal (Enregistrer, Valider, Importer…) : UN seul helper ----------
    Dès le premier appui réel, le bouton est bloqué (classe « un-appui ») le temps que l'écran se redessine ; il redevient utilisable 800 ms après
-   s'il est encore affiché (ex. message d'erreur). Un second appui pendant ce temps est ignoré : jamais deux enregistrements. */
+   s'il est encore affiché (ex. message d'erreur). Un second appui pendant ce temps est ignoré : jamais deux enregistrements. L'écran redessiné entre les
+   deux appuis met parfois autre chose sous le doigt (« Supprimer » d'une ligne, une carte) : ce second appui, au même endroit, est ignoré aussi. */
+let dernierAppuiPrincipal = null;
+['input', 'keydown'].forEach(t => document.addEventListener(t, e => { if (e.isTrusted) dernierAppuiPrincipal = null; }, true));   // quelque chose de tapé entre les deux : deux gestes voulus
 document.addEventListener('click', e => {
   if (!e.isTrusted || !e.target.closest) return;
+  const d = dernierAppuiPrincipal, souris = e.detail > 0;   // detail 0 : touche Entrée ou Espace, sans position
+  if (d && souris && e.timeStamp - d.t < 300 && Math.abs(e.clientX - d.x) < 12 && Math.abs(e.clientY - d.y) < 12) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   const b = e.target.closest('button.btn-primary');
+  dernierAppuiPrincipal = b && souris ? { t: e.timeStamp, x: e.clientX, y: e.clientY } : null;
   if (!b) return;
   if (b.classList.contains('un-appui')) { e.preventDefault(); e.stopImmediatePropagation(); return; }
   b.classList.add('un-appui');
@@ -18575,6 +18607,7 @@ function renderEchoRapide() {
       currentSheep = null; unknownEid = null; conflitEid = null; candidatsAmbigus = null;
       stade = null; agneaux = null; nombreAgneaux = null; parasit = false; special = null;
       dejaPassee = null; enModif = false;
+      champsSaisieTouches.clear();
     }
     // brebis bipée : jamais gardée telle quelle, relue dans la base par son id
     function choisirBrebis(sheep) {
@@ -18785,7 +18818,7 @@ function renderEchoRapide() {
       // .focus() juste après avoir remplacé innerHTML échoue parfois sur
       // WebView mobile (le clavier virtuel n'a pas encore de quoi s'accrocher
       // tant que le reflow n'a pas eu lieu) — on le reporte d'une frame.
-      requestAnimationFrame(() => scanInput.focus());
+      requestAnimationFrame(() => curseurChampScan(scanInput));
       if (candidatsAmbigus) {
         renderCandidatsEidChips(candidatsAmbigus, document.getElementById('echo-ambigu-candidats'), (sheep) => {
           playBeepTrouve();
@@ -18802,31 +18835,37 @@ function renderEchoRapide() {
         const val = cleanEid(scanInput.value);
         if (!val) return;
         const r = trouverUnParEidOuNumero(DB.brebis, val);
-        if (r.statut === 'ambigu') {
-          playBeepAmbigu();
-          resetResult();
-          candidatsAmbigus = r.candidats;
-          draw();
-          return;
+        if (saisieCommencee()) {
+          scanInput.value = '';
+          if (r.statut !== 'ambigu' && r.statut !== 'absent' && currentSheep && r.item.id === currentSheep.id) return;   // la même brebis bipée deux fois : sa saisie reste
         }
-        if (r.statut === 'absent') {
-          resetResult();
-          const conflit = conflitEidToutesFormes(val);
-          if (conflit) {
-            playBeepRate();
-            conflitEid = conflit;
+        quitterSaisiePuis(() => {
+          if (r.statut === 'ambigu') {
+            playBeepAmbigu();
+            resetResult();
+            candidatsAmbigus = r.candidats;
             draw();
             return;
           }
-          playBeepRate();
-          unknownEid = val;
+          if (r.statut === 'absent') {
+            resetResult();
+            const conflit = conflitEidToutesFormes(val);
+            if (conflit) {
+              playBeepRate();
+              conflitEid = conflit;
+              draw();
+              return;
+            }
+            playBeepRate();
+            unknownEid = val;
+            draw();
+            return;
+          }
+          playBeepTrouve();
+          confirmation = '';
+          choisirBrebis(r.item);
           draw();
-          return;
-        }
-        playBeepTrouve();
-        confirmation = '';
-        choisirBrebis(r.item);
-        draw();
+        });
       });
       document.getElementById('btn-journal-echo').onclick = () => exporterJournalSeance(echoRapideSession).catch(e => afficherErreurExport(e));
       document.getElementById('btn-fin-session-echo').onclick = () => {
@@ -18836,7 +18875,7 @@ function renderEchoRapide() {
         if (count > 0) questionCharte('Terminer la session ?', 'Session d\'échographies : ' + count + ' saisie' + (count > 1 ? 's' : '') + ' enregistrée' + (count > 1 ? 's' : '') + '. Vous pourrez en commencer une nouvelle à tout moment.', 'Terminer la session', 'Continuer la session', terminer);
         else terminer();
       };
-      document.getElementById('btn-historique-echo-loop').onclick = () => render('historique-echo');
+      document.getElementById('btn-historique-echo-loop').onclick = () => quitterSaisiePuis(() => render('historique-echo'));
 
       if (unknownEid) {
         document.getElementById('btn-create-unknown').onclick = () => {
@@ -19948,7 +19987,7 @@ function renderIdentifierAgneaux() {
         <div id="id-erreur">${E.erreur && E.erreur !== apercuEidAgneau(E.saisie, p.date).texte ? `<div class="msg-charte alerte">${echapperHtml(E.erreur)}</div>` : ''}</div>
         ${snack}
         <div class="mn-barre"><button type="button" class="btn btn-secondary" id="btn-id-annuler">Annuler</button><button type="button" class="btn btn-primary" id="btn-id-enregistrer"${E.li === null ? ' disabled' : ''}>Enregistrer et suivant</button></div>`;
-      app.querySelectorAll('.id-agneau[data-li]').forEach(b => { b.onclick = () => { const li = parseInt(b.dataset.li, 10); if (E.li !== li) { const it = p.agneaux.find(x => x.li === li); choisir(it && it.lamb, li, numeroBoucleSuivant([])); } draw(); }; });
+      app.querySelectorAll('.id-agneau[data-li]').forEach(b => { b.onclick = () => { const li = parseInt(b.dataset.li, 10); if (E.li !== li) { const it = p.agneaux.find(x => x.li === li); choisir(it && it.lamb, li, [...champsSaisieTouches].some(x => x.id === 'id-eid') ? E.saisie : numeroBoucleSuivant([])); } draw(); }; });   // n° déjà tapé ou bippé : il suit l'agneau touché, jamais remplacé par la proposition
       app.querySelectorAll('.id-sexe-opt').forEach(b => { b.onclick = () => { E.sexe = b.dataset.val; app.querySelectorAll('.id-sexe-opt').forEach(x => { const on = x.dataset.val === E.sexe; x.classList.toggle('active', on); x.setAttribute('aria-pressed', on); }); }; });
       const caseAdopte = document.getElementById('id-adopte'), champAdopt = document.getElementById('id-adopt');
       if (caseAdopte) caseAdopte.onchange = () => { E.adopte = caseAdopte.checked; document.getElementById('id-adopt-zone').style.display = E.adopte ? 'block' : 'none'; };
@@ -19977,7 +20016,7 @@ function renderIdentifierAgneaux() {
         champ.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.keyCode === 13) { e.preventDefault(); enregistrer(); } });
         maj();
       }
-      document.getElementById('btn-id-annuler').onclick = () => { E.cle = null; E.li = null; E.saisie = ''; E.erreur = ''; draw(); };
+      document.getElementById('btn-id-annuler').onclick = () => { E.cle = null; E.li = null; E.saisie = ''; E.erreur = ''; champsSaisieTouches.clear(); draw(); };
       document.getElementById('btn-id-enregistrer').onclick = enregistrer;
       function enregistrer() {
         if (E.li === null) return;
@@ -19986,7 +20025,7 @@ function renderIdentifierAgneaux() {
         const lamb = p.sheep.agnelages[p.agIdx].lambs[E.li];
         E.nbFaits++;
         E.snack = { sheepId: p.sheep.id, agIdx: p.agIdx, li: E.li, avant: r.avant, texte: 'n°' + numeroVisuel(r.eid) + ' identifié · ' + agneauLibelle(lamb).toLowerCase() + ' de ' + numeroVisuel(p.sheep.eid) };
-        E.li = null; E.erreur = ''; E.saisie = '';
+        E.li = null; E.erreur = ''; E.saisie = ''; champsSaisieTouches.clear();
         if (!porteesAIdentifier('').some(x => x.cle === E.cle)) { E.cle = null; E.q = ''; }   // portée finie : retour au départ
         armerSnack();
         draw();
@@ -20001,7 +20040,7 @@ function renderIdentifierAgneaux() {
     };
   }
   function armerSnack() { clearTimeout(snackTimer); snackTimer = setTimeout(() => { if (currentView !== 'identifier-agneaux') return; identEtat && (identEtat.snack = null); const z = document.getElementById('id-snack'); if (z) z.remove(); }, 6000); }
-  function ouvrir(x) { E.cle = x.cle; E.li = null; E.saisie = ''; E.erreur = ''; draw(); }
+  function ouvrir(x) { E.cle = x.cle; E.li = null; E.saisie = ''; E.erreur = ''; champsSaisieTouches.clear(); draw(); }
   // « Mort sans n° » : fenêtre du bas (date du jour, jamais avant la mise bas ; cause facultative de la liste des agneaux, « Ajouter… »), rien d'écrit avant « Enregistrer »
   function ouvrirMortSansNumero(p, li) {
     const lamb = p.sheep.agnelages[p.agIdx].lambs[li];
@@ -20027,7 +20066,7 @@ function renderIdentifierAgneaux() {
       if (r.erreur) { overlay.querySelector('#id-mort-err').innerHTML = `<div class="msg-charte alerte" style="margin-bottom:10px;">${echapperHtml(r.erreur)}</div>`; return; }
       fermer();
       E.snack = { type: 'mort', sheepId: p.sheep.id, agIdx: p.agIdx, li, avant: r.avant, texte: nom + ' mort' };
-      E.li = null; E.erreur = ''; E.saisie = '';
+      E.li = null; E.erreur = ''; E.saisie = ''; champsSaisieTouches.clear();
       if (!porteesAIdentifier('').some(x => x.cle === E.cle)) { E.cle = null; E.q = ''; }   // portée finie : retour au départ
       armerSnack();
       draw();
@@ -20063,7 +20102,7 @@ function renderMiseBasRapide() {
     const situation = situationReproMiseBas(sheep, jourAujourdhuiISO());   // hors des fenêtres d'un lot IA / éponge : code à choisir (question)
     form = { date: jourAujourdhuiISO(), situation, codeRepro: situation.question ? null : situation.code, lambs: [agneauPropose([])], avortement: false, nbAvortons: '', traite: null };
   };
-  function resetForm() { currentSheep = null; unknownEid = null; conflitEid = null; candidatsAmbigus = null; form = null; }
+  function resetForm() { currentSheep = null; unknownEid = null; conflitEid = null; candidatsAmbigus = null; form = null; champsSaisieTouches.clear(); }
   const sexeLibelle = (l) => l.mortNe ? 'Mort-né' : (l.sexe || '');
 
   function lambRowHtml(l, i) {
@@ -20100,7 +20139,16 @@ function renderMiseBasRapide() {
     if (chipPortee) { const n = form.lambs.length; chipPortee.textContent = n === 0 ? 'Aucun agneau' : n === 1 ? 'Portée simple · 1 agneau' : n === 2 ? 'Portée double · 2 agneaux' : 'Portée de ' + n + ' agneaux'; }
     form.lambs.forEach((l, i) => {
       const q = (sel) => zone.querySelector(`${sel}[data-id="${i}"]`);
-      q('.mortne-check-rapide').onchange = (e) => { l.mortNe = e.target.checked; if (l.mortNe) { l.eid = ''; l.adopte = false; l.adoptNum = ''; } else { l.cause = ''; if (!l.eid) l.eid = numeroBoucleSuivant(nosSaisis()); } renderLambs(); };
+      q('.mortne-check-rapide').onchange = (e) => { l.mortNe = e.target.checked;
+        if (l.mortNe) { l.avantMortNe = { eid: l.eid, adopte: l.adopte, adoptNum: l.adoptNum }; l.eid = ''; l.adopte = false; l.adoptNum = ''; }
+        else {   // touché par erreur : le n° tapé et la mère adoptive reviennent (sauf si un autre agneau a pris ce n° entre-temps)
+          l.cause = '';
+          const a = l.avantMortNe || {}, pris = nosSaisis();
+          Object.assign(l, a, { eid: a.eid && !pris.includes(a.eid) ? a.eid : '' });
+          if (!l.eid) l.eid = numeroBoucleSuivant(pris);
+        }
+        renderLambs();
+      };
       brancherCauseMortNe(q('.cause-mortne-rapide'), () => l.cause, v => { l.cause = v; });
       zone.querySelectorAll(`.sexe-opt-rapide[data-id="${i}"]`).forEach(b => {
         b.onclick = () => {
@@ -20268,11 +20316,11 @@ function renderMiseBasRapide() {
     if (form && !bloc && currentSheep) renderLambs();
     brancherCarteNaissancesDecalees(() => { if (currentView === 'misebas-rapide') render('misebas-rapide'); });
     const tuileIdent = document.getElementById('mb-tuile-ident');
-    if (tuileIdent) tuileIdent.onclick = () => { identEtat = null; render('identifier-agneaux'); };
+    if (tuileIdent) tuileIdent.onclick = () => quitterSaisiePuis(() => { identEtat = null; render('identifier-agneaux'); });
 
     const scanInput = document.getElementById('scan-misebas');
     setActiveScanTarget(scanInput);
-    requestAnimationFrame(() => scanInput.focus());
+    requestAnimationFrame(() => curseurChampScan(scanInput));
     if (candidatsAmbigus) {
       renderCandidatsEidChips(candidatsAmbigus, document.getElementById('mb-ambigu-candidats'), (sheep) => { playBeepTrouve(); resetForm(); derniere = null; annulee = null; ouvrirFormulaire(sheep); draw(); });
     }
@@ -20282,14 +20330,20 @@ function renderMiseBasRapide() {
       const val = cleanEid(scanInput.value);
       if (!val) return;
       const r = chercherBrebisMiseBas(val);
-      derniere = null; annulee = null;
-      resetForm();
-      if (r.statut === 'ambigu') { playBeepAmbigu(); candidatsAmbigus = r.candidats; draw(); return; }
-      if (r.statut === 'conflit') { playBeepRate(); conflitEid = r.conflit; draw(); return; }
-      if (r.statut === 'inconnue') { playBeepRate(); unknownEid = r.eid; draw(); return; }
-      playBeepTrouve();
-      ouvrirFormulaire(r.sheep);
-      draw();
+      if (saisieCommencee()) {
+        scanInput.value = '';
+        if (r.statut === 'trouvee' && currentSheep && r.sheep.id === currentSheep.id) return;   // la même brebis bipée deux fois : sa saisie reste
+      }
+      quitterSaisiePuis(() => {
+        derniere = null; annulee = null;
+        resetForm();
+        if (r.statut === 'ambigu') { playBeepAmbigu(); candidatsAmbigus = r.candidats; draw(); return; }
+        if (r.statut === 'conflit') { playBeepRate(); conflitEid = r.conflit; draw(); return; }
+        if (r.statut === 'inconnue') { playBeepRate(); unknownEid = r.eid; draw(); return; }
+        playBeepTrouve();
+        ouvrirFormulaire(r.sheep);
+        draw();
+      });
     });
     document.getElementById('btn-fin-session-mb').onclick = () => {
       const count = nbMisesBasSeance();
@@ -40944,6 +40998,7 @@ const CLAVIER_LIBELLE_NUMERO = /scann|saisir (le |un )?(n°|numéro)|saisir l'ei
 function champNumeroParLibelle(el) { const ph = el.getAttribute('placeholder') || ''; return CLAVIER_LIBELLE_NUMERO.test(ph) && !/\bnom\b/i.test(ph); }
 const clavierRecherche = el => CLAVIER_RECHERCHES.has(el.id) || el.classList.contains('sp-filtre') || /^scan-/.test(el.id || '') || /scann|rechercher|filtrer/i.test(el.getAttribute('placeholder') || '');
 let clavierOvilog = null;   // { el, type, retour }
+let clavierARanger = null;  // toucher en cours en dehors du clavier : il se range quand le doigt est levé
 let clavierToucher = null;  // champ que le doigt vient de toucher (seul un toucher ouvre le clavier)
 function clavierActif() { return !isDesktopMode(); }
 function clavierHtml(type, labelOk) {
@@ -41569,23 +41624,30 @@ if (!window.__clavierOvilog) {
   // le clavier Ovilog s'ouvre au focus qui suit (ou au clic si le champ avait déjà le curseur). Souris, focus posé par l'appli, bip du lecteur : jamais.
   document.addEventListener('pointerdown', e => {
     if (!clavierActif()) return;
-    if (e.target && e.target.closest && e.target.closest('#clavier-ovilog')) return;
+    if (e.target && e.target.closest && e.target.closest('#clavier-ovilog')) { clavierARanger = null; return; }
     const el = e.target && e.target.closest ? e.target.closest('input') : null;
     const tactile = e.pointerType === 'touch' || e.pointerType === 'pen';
     if (el && tactile && typeClavierChamp(el)) {
       if (el.getAttribute('inputmode') !== 'none') { el.dataset.imOrig = el.getAttribute('inputmode') || ''; el.setAttribute('inputmode', 'none'); }
       // champ « nombre » : passé en texte pour accepter une saisie en cours (« 71. ») et le curseur ; la valeur reste un nombre écrit avec un point, lu comme avant
       if ((el.getAttribute('type') || '').toLowerCase() === 'number') { el.dataset.typeOrig = 'number'; el.setAttribute('type', 'text'); }
-      clavierToucher = el;
+      clavierToucher = el; clavierARanger = null;
       return;
     }
     clavierToucher = null;
-    if (clavierOvilog) fermerClavierOvilog(!!el);   // toucher ailleurs : le clavier se range
+    // toucher ailleurs : le clavier se range APRÈS le toucher. Rangé dès que le doigt se pose, la page et la barre « Enregistrer » bougeaient sous lui :
+    // le toucher tombait à côté (« Non » ou « Femelle » au lieu d'« Enregistrer »).
+    if (clavierOvilog) clavierARanger = { garderFocus: !!el };
   }, true);
+  const rangerClavier = r => { if (!r || clavierARanger !== r) return; clavierARanger = null; if (clavierOvilog) fermerClavierOvilog(r.garderFocus); };
+  const rangerClavierDans = ms => { const r = clavierARanger; if (r) setTimeout(() => rangerClavier(r), ms); };   // un nouveau toucher entre-temps a sa propre marque
+  document.addEventListener('click', () => rangerClavierDans(0), true);
+  document.addEventListener('pointerup', () => rangerClavierDans(350), true);                  // appui long, sans clic
+  document.addEventListener('pointercancel', () => rangerClavier(clavierARanger), true);       // le doigt fait défiler la page
   document.addEventListener('focusin', e => {
     if (!clavierActif()) return;
-    if (e.target === clavierToucher) ouvrirClavierOvilog(e.target);
-    else if (clavierOvilog && typeClavierChamp(e.target)) ouvrirClavierOvilog(e.target);   // l'appli passe au champ chiffré suivant : le clavier le suit
+    if (e.target === clavierToucher) { clavierARanger = null; ouvrirClavierOvilog(e.target); }
+    else if (clavierOvilog && !clavierARanger && typeClavierChamp(e.target)) ouvrirClavierOvilog(e.target);   // l'appli passe au champ chiffré suivant : le clavier le suit
   });
   document.addEventListener('click', e => {
     if (!clavierActif() || !clavierToucher) return;
@@ -41615,12 +41677,14 @@ function onEidScanned(eid) {
     playBeepBippe();
     caseBip.value = eid;
     caseBip.dispatchEvent(new Event('input', { bubbles: true }));
+    noterChampSaisie(caseBip);
     return;
   }
   if (!activeScanTarget || !activeScanTarget.isConnected) { activeScanTarget = null; return; }
   if (!bipsRechercheActifs()) playBeepBippe();   // bip neutre « c'est bipé » ; un écran de recherche donne lui-même le bip du résultat
   activeScanTarget.value = eid;
   activeScanTarget.dispatchEvent(new Event('input', { bubbles: true }));
+  noterChampSaisie(activeScanTarget);   // n° d'une nouvelle fiche ou d'un agneau à identifier (un champ de recherche ne compte pas)
   activeScanTarget.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
 }
 

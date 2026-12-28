@@ -40,7 +40,7 @@ for (const bureau of [false, true]) {
   check(/La naissance et les soins au bouclage des 2 agneaux passent aussi au 07\/11\/2026 \(délai d'attente viande jusqu'au 27\/11\/2026\)\. OK \?/.test(q), nom + ' : une question, délai compris : ' + q);
   eq(await photo(), avant, nom + ' : rien n\'est écrit avant la réponse');
   await p.click('#qc-non'); eq(await photo(), avant, nom + ' : « Revenir » : rien n\'est écrit');
-  await p.click('#btn-save-agnelage'); await p.click('#qc-oui'); await p.waitForTimeout(60);
+  await p.click('#btn-save-agnelage'); await p.waitForTimeout(320); await p.click('#qc-oui'); await p.waitForTimeout(60);
   eq(await question(), '', nom + ' : une seule question');
   eq(await dates(), '07 07/07/05 07/07 04/06 07/07 07/07', nom + ' : naissance et soins au bouclage suivent partout ; autre soin et dates changées à la main ne bougent pas');
   await p.click('.tri-snack button'); await p.waitForTimeout(60);

@@ -71,7 +71,7 @@ check(!(await ouvert(p)), 'Terminé : clavier rangé');
 await p.tap('.eid-input-rapide[data-id="1"]'); check(await ouvert(p), 'rouvert au toucher');
 await touche(p, 'fermer'); check(!(await ouvert(p)), 'Fermer : rangé');
 await p.tap('.eid-input-rapide[data-id="1"]'); check(await ouvert(p), 'rouvert');
-await p.tap('#f-date-rapide');
+await p.tap('#f-date-rapide'); await p.waitForTimeout(50);   // rangé quand le doigt est levé, jamais sous lui
 check(!(await ouvert(p)), 'toucher un autre champ (date) : clavier rangé');
 
 // 5. bip du lecteur : jamais de clavier
