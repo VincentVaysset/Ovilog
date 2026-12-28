@@ -42,7 +42,8 @@ on peut y faire un lien vers une installation globale de Playwright.
 ### Deux clics au même endroit
 
 L'appli ignore un second appui au même endroit dans les 300 ms qui suivent un bouton principal (double appui d'un éleveur pressé).
-Un robot qui valide puis touche aussitôt le bouton apparu à la même place doit attendre : `await page.waitForTimeout(320)` entre les deux clics.
+`lib/comme_une_main.mjs` (chargé par `lib/config.mjs`, donc par tous les tests) fait attendre le robot avant un clic qui suit de près un autre clic : le résultat
+ne dépend plus de la vitesse de la machine. Le vrai double appui se joue avec `page.mouse` ou `page.touchscreen`, jamais ralentis (`test_saisie_commencee`).
 
 ### Passe de fuseaux horaires
 
