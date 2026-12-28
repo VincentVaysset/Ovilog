@@ -140,7 +140,7 @@ await page.click('#mv-valider');
 const q6 = await repondreQuestion(page, false);
 check(confirms.length === 0 && /Vendre 3 brebis à Acheteur A le 03\/10\/2026/.test(q6) && /Encore sous délai d'attente viande : n°/.test(q6), 'une seule question qui résume (nombre, acheteur, date), délai d\'attente en rouge : ' + q6);
 check(await page.evaluate(() => window.__saves === 0 && JSON.stringify(DB) === window.__avant), '« Revenir » : rien écrit');
-await page.click('#mv-valider'); await repondreQuestion(page);
+await page.waitForTimeout(320); await page.click('#mv-valider'); await repondreQuestion(page);
 await page.waitForSelector('#mv-message');
 const w = await page.evaluate(() => ({ b: ['B', 'F', 'D'].map(id => { const s = DB.brebis.find(x => x.id === id); const m = s.mouvements[s.mouvements.length - 1]; return [s.statut, m.type, m.acheteur, m.date, m.cause, !!m.collectifId]; }), lot: JSON.parse(JSON.stringify(DB.mouvementsCollectifs)), saves: window.__saves, autres: DB.brebis.filter(s => s.statut !== 'active').map(s => s.id).sort().join() }));
 check(JSON.stringify(w.b) === JSON.stringify([['vendue', 'Vente', 'Acheteur A', '2026-10-03', null, true], ['vendue', 'Vente', 'Acheteur A', '2026-10-03', null, true], ['vendue', 'Vente', 'Acheteur A', '2026-10-03', null, true]]), 'les 3 brebis : statut vendue, mouvement Vente / acheteur / date / collectifId : ' + JSON.stringify(w.b));

@@ -222,7 +222,7 @@ for (const [quoi, id] of [['belier', 'rA'], ['belier', 'rB'], ['agnelle', 'gN'],
 }
 await pc.evaluate(() => { window.__fichiers = []; saveOrShareBinaryFile = async (nom, o) => { window.__fichiers.push([nom, o.length]); }; });
 await belier(pc, 'rA'); await pc.click('#btn-fiche-belier-pdf');
-await agnelle(pc, 'gN'); await pc.click('#btn-fiche-agnelle-pdf');
+await agnelle(pc, 'gN'); await pc.waitForTimeout(320); await pc.click('#btn-fiche-agnelle-pdf');
 await pc.waitForFunction(() => window.__fichiers.length === 2);
 eq(await pc.evaluate(() => window.__fichiers.map(f => f[0])), ['fiche-belier_B12_2026-12-04.pdf', 'fiche-agnelle_73001_2026-12-04.pdf'], 'PDF fiche : export direct, fichiers datés');
 console.log('OK 7 PDF des fiches bélier et agnelle');

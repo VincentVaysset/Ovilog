@@ -39,6 +39,11 @@ Si `npx playwright install chromium` n'est pas possible (cloud, réseau fermé),
 (ex. `/opt/pw-browsers/chromium`) : `export CHROMIUM_PATH=/opt/pw-browsers/chromium`. Le dossier `tests/node_modules/` est ignoré par git :
 on peut y faire un lien vers une installation globale de Playwright.
 
+### Deux clics au même endroit
+
+L'appli ignore un second appui au même endroit dans les 300 ms qui suivent un bouton principal (double appui d'un éleveur pressé).
+Un robot qui valide puis touche aussitôt le bouton apparu à la même place doit attendre : `await page.waitForTimeout(320)` entre les deux clics.
+
 ### Passe de fuseaux horaires
 
 Sans argument, `run_all.sh` rejoue en fin de batterie les tests sensibles aux dates en UTC puis en Europe/Paris

@@ -339,7 +339,7 @@ for (const n of selMob) { await pc.fill('#mv-q', n); await pc.click('#mv-table t
 await pc.fill('#mv-q', '');
 await pc.click('#mv-valider');
 eq(qMob, await repondreQuestion(pc, false), 'question identique à celle de la page PC');
-await mob.click('#mn-valider'); await repondreQuestion(mob); await pc.click('#mv-valider'); await repondreQuestion(pc); await pc.waitForTimeout(150);
+await pc.waitForTimeout(320); await mob.click('#mn-valider'); await repondreQuestion(mob); await pc.click('#mv-valider'); await repondreQuestion(pc); await pc.waitForTimeout(150);
 const ecrit = page => page.evaluate(() => ({
   brebis: DB.brebis.filter(b => b.mouvements.some(m => m.acheteur === 'Boucherie Martin')).map(b => [b.eid, b.statut, JSON.stringify(b.mouvements.filter(m => m.acheteur === 'Boucherie Martin').map(m => [m.type, m.date, m.cause || null, m.acheteur, !!m.collectifId]))]).sort(),
   lots: DB.mouvementsCollectifs.filter(l => l.acheteur === 'Boucherie Martin').map(l => [l.categorie, l.annulable, l.type, l.cause, l.acheteur, l.date, l.membres.slice().sort()])

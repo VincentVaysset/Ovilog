@@ -173,7 +173,7 @@ await page.click('#cs-tout');          // 5 brebis + 1 agnelle + 1 bélier
 await page.click('#cs-enregistrer');
 const qSoin = await repondreQuestion(page, false);
 check(await nbSoins() === 1 && await page.evaluate(() => window.__saves) === 0 && /pour 7 animaux le 02\/10\/2026 \?/.test(qSoin), 'une seule question ; « Revenir » : rien enregistré : ' + qSoin);
-await page.click('#cs-enregistrer'); await repondreQuestion(page);
+await page.waitForTimeout(320); await page.click('#cs-enregistrer'); await repondreQuestion(page);
 await page.waitForSelector('#cs-dernier-lot');
 check(await nbSoins() === 8 && await page.evaluate(() => window.__saves) === 1, '7 soins enregistrés (un par animal), une écriture');
 const soins = await page.evaluate(() => DB.brebis.concat(DB.beliers, DB.agnelles).map(a => (a.sanitaire || []).filter(s => s.collectifId).map(s => JSON.parse(JSON.stringify(s)))).flat());

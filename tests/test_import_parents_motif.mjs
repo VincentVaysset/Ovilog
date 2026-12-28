@@ -191,7 +191,7 @@ for (const pc of [true, false]) {
   await page.locator('.ca-groupe-chk').nth(2).check(); await page.locator('.ca-groupe-chk').nth(1).check();
   await page.click('.ca-motif[data-val="achat"]'); await page.click('#ca-valider');
   eq(await page.evaluate(() => JSON.stringify(DB) === window.__avant), true, T + ' : rien d\'écrit avant la confirmation');
-  await page.click('#ca-oui'); await page.waitForTimeout(100);
+  await page.waitForTimeout(320); await page.click('#ca-oui'); await page.waitForTimeout(100);
   eq(await page.evaluate(() => ({ types: registreMouvementsRows().map(r => r.eid.slice(-5) + ' ' + r.type).sort(), causes: DB.beliers.map(b => b.mouvements[0].cause), notif: DB.beliers.concat(DB.agnelles).some(b => causeEntreeEde(b.mouvements[0])) || causeEntreeEde(DB.registre.brebis['250000078959001'].mouvements[0]) || false, classer: importsAClasserEde().length, sansMarque: JSON.stringify(DB).replace(/,"motifEntree":"achat"/g, '') === window.__avant })),
     { types: ['42001 Achat', '42002 Achat', '42003 Achat', '59001 Achat', '71001 Autre entrée'], causes: ['Création (ajout manuel)', 'Création (ajout manuel)', 'Création (ajout manuel)'], notif: false, classer: 0, sansMarque: true }, T + ' : classées : Achat affiché, cause intacte, aucune entrée à notifier, rien d\'autre écrit');
   check(/1 « Autre entrée »/.test(await texte('#carte-classer-entrees')), T + ' : reste 1 entrée');

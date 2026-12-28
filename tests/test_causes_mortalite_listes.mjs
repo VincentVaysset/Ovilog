@@ -90,7 +90,7 @@ for (const bureau of [false, true]) {
   await p.selectOption('.lambsortie-cause', 'Froid'); await p.click('#lambsortie-confirm');
   eq(await p.evaluate(() => { const l = DB.brebis[0].agnelages[0].lambs[3]; return [l.statutFinal, l.mouvements.slice(-1)[0].type, l.mouvements.slice(-1)[0].cause]; }), ['mort', 'Mort', 'Froid'], nom + ' : Déclarer mort avec cause : cause enregistrée');
   await p.evaluate(() => { const l = DB.brebis[0].agnelages[0].lambs[3]; l.mouvements.pop(); l.statutFinal = undefined; showLambSortieModal(l, 'mort', () => {}); });
-  await p.click('#lambsortie-confirm');
+  await p.waitForTimeout(320); await p.click('#lambsortie-confirm');
   eq(await p.evaluate(() => DB.brebis[0].agnelages[0].lambs[3].mouvements.slice(-1)[0].cause), 'Mort', nom + ' : Déclarer mort sans cause : enregistré comme avant (« Non renseignée » à l\'accueil)');
   console.log('OK 3 ' + nom + ' : Déclarer mort un agneau, cause facultative de la liste agneaux.');
 

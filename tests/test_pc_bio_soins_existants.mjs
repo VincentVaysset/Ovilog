@@ -65,17 +65,17 @@ console.log('OK 1 liste : 4 soins de la 1.0.198 sans indicateur (anciens soins e
 
 // ================================================================ 2. confirmation refusée / sauvegarde en échec : rien n'est modifié
 reponse = false; confirms.length = 0;
-await page.click('#sb-appliquer');
+await page.waitForTimeout(320); await page.click('#sb-appliquer');
 check(await page.evaluate(() => window.__saves === 0 && window.__backups.length === 0 && JSON.stringify(DB) === window.__avant) && /3 soin\(s\)/.test(confirms[0]) && /sauvegarde complète/.test(confirms[0]), 'confirmation refusée : aucune sauvegarde, aucune écriture : ' + confirms[0]);
 reponse = true;
 await page.evaluate(() => { window.__backupOk = { ok: false, raison: 'disque plein' }; });
-await page.click('#sb-appliquer');
+await page.waitForTimeout(320); await page.click('#sb-appliquer');
 await page.waitForSelector('#sb-msg .brd-alert');
 check(/rien n'a été modifié/.test(await $t('#sb-msg')) && await page.evaluate(() => window.__saves === 0 && JSON.stringify(DB) === window.__avant && window.__backups.length === 1), 'sauvegarde en échec : message, rien modifié : ' + await $t('#sb-msg'));
 await page.evaluate(() => { window.__backupOk = { ok: false, cancelled: true, raison: 'annulé' }; });
-await page.click('#sb-appliquer');
+await page.waitForTimeout(320); await page.click('#sb-appliquer');
 check(/annulé/.test(await $t('#sb-msg')) && await page.evaluate(() => JSON.stringify(DB) === window.__avant), 'export annulé : rien modifié');
-await page.click('#sb-rien'); await page.click('#sb-appliquer');
+await page.click('#sb-rien'); await page.waitForTimeout(320); await page.click('#sb-appliquer');
 check(/Cochez au moins un soin/.test(await $t('#sb-msg')), 'aucun soin coché : refusé');
 console.log('OK 2 sécurité : confirmation refusée, sauvegarde en échec ou annulée, aucun soin coché : rien n\'est modifié.');
 
@@ -84,7 +84,7 @@ await jeu(true);
 await page.evaluate(() => { carnetSanitaireEtat = null; render('soins-sans-bio'); });
 await page.waitForSelector('#sb-table');
 const copieAvant = await page.evaluate(() => JSON.parse(window.__avant));
-await page.click('#sb-appliquer');
+await page.waitForTimeout(320); await page.click('#sb-appliquer');
 await page.waitForSelector('#sb-faits');
 const bk = await page.evaluate(() => window.__backups);
 check(bk.length === 1 && /^ovilog_backup_\d{8}_\d{6}\.json$/.test(bk[0].nom) && bk[0].avant === (await page.evaluate(() => window.__avant)), 'sauvegarde exportée AVANT l\'écriture (contenu d\'avant) : ' + bk[0].nom);

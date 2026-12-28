@@ -36,7 +36,7 @@ const jeu = (page, premiereEntree, annee, vendus, demarrage) => page.evaluate(([
 }, [premiereEntree, annee, vendus || [true, true, false, true, false], demarrage || '2024-01-01']);
 async function exporter(page) {
   await page.evaluate(() => { window.__saisies = []; });
-  await page.click('#btn-export-declaration-pdf');
+  await page.waitForTimeout(320); await page.click('#btn-export-declaration-pdf');
   await page.waitForFunction(() => window.__saisies.length === 1);
   return page.evaluate(() => window.__saisies[0]);
 }

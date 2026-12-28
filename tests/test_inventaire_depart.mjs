@@ -68,7 +68,7 @@ for (const pc of [true, false]) {
   check(/7 animaux comptés présents depuis le début de la campagne \(01\/08\/2026\)/.test(ef) && /2 animaux gardent leur date d'entrée/.test(ef), T + ' : effet annoncé : ' + ef);
   check(/Brebis au début de la campagne \(01\/08\/2026\) 1 → 6/.test(ef) && /Brebis entrées en cours de campagne 7 → 2/.test(ef) && /Ne changent pas : .*mortalité des brebis/.test(ef), T + ' : avant → après : ' + ef);
   eq(await page.evaluate(() => JSON.stringify(DB) === AVANT), true, T + ' : rien d\'écrit avant la confirmation');
-  await page.click('#ca-oui'); await page.waitForTimeout(100);
+  await page.waitForTimeout(320); await page.click('#ca-oui'); await page.waitForTimeout(100);
   const c1 = await chiffres();
   eq([c1.debut, c1.entrees, c1.base, c1.mortes, c1.mvt, c1.d27, c1.d26, c1.ecarts], [6, 2, 8, 1, [1, 1], [6, 1, 1], [null, null, null], c0.ecarts], T + ' : après : ' + JSON.stringify(c1));
   check(c1.pmb >= c0.pmb && c1.mb === c0.mb, T + ' : reproduction : présentes comptées, mises bas inchangées');
@@ -83,7 +83,7 @@ for (const pc of [true, false]) {
   await page.click('#btn-classer-entrees'); await page.click('#ca-classees');
   const poser = async (n, motif) => { await page.evaluate(() => { if (!document.getElementById('classer-entrees')) document.getElementById('btn-classer-entrees').click(); if (!/Masquer/.test(document.getElementById('ca-classees').textContent)) document.getElementById('ca-classees').click(); });
     await page.evaluate(eid => { document.querySelectorAll('.ca-voir').forEach((b, i) => { const x = document.querySelectorAll('.ca-voir')[i]; if (x.textContent === 'Voir les n°') x.click(); }); const c = [...document.querySelectorAll('.ca-chk')].find(x => x.dataset.cle.includes(eid)); c.checked = true; c.onchange(); }, n);
-    await page.click('.ca-motif[data-val="' + motif + '"]'); await page.click('#ca-valider'); await page.click('#ca-oui'); await page.waitForTimeout(80); };
+    await page.click('.ca-motif[data-val="' + motif + '"]'); await page.click('#ca-valider'); await page.waitForTimeout(320); await page.click('#ca-oui'); await page.waitForTimeout(80); };
   const b6 = () => page.evaluate(() => { const b = DB.brebis.find(x => x.id === 'b6'), r = registreMouvementsRows().find(x => x.eid === b.eid); return [r.type, r.detail, b.mouvements[0].cause]; });
   eq(await b6(), ['Achat', 'Import Nouveaux animaux (achetée)', 'Import Nouveaux animaux (achetée)'], T + ' : achat du fichier');
   await poser('21006', 'inventaire'); eq((await b6())[0], 'Inventaire de départ', T + ' : achat reclassé en inventaire');
