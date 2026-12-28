@@ -122,9 +122,9 @@ const mob = await page.evaluate(() => {
 });
 check(mob && mob.lignes.length === 5 && mob.nb === 5, 'carte mobile : 5 lignes : ' + JSON.stringify(mob));
 check(/Ont mis bas, sans contrôle laitier/.test(mob.texte) && /5 brebis/.test(mob.texte) && /2 attendues à la traite : signal fort/.test(mob.texte), 'titre, compteur, signal fort : ' + mob.texte);
-check(/n°0002 .*mise bas le 12\/11 · 2 agneaux.*attendue à la traite.*Ouvrir la fiche/.test(mob.lignes[0]) || /mise bas le 12\/11 · 2 agneaux/.test(mob.lignes[0]) && /attendue à la traite/.test(mob.lignes[0]) && !/pas encore/.test(mob.lignes[0]) && /Ouvrir la fiche/.test(mob.lignes[0]), 'ligne B : date, agneaux, attendue (fort), lien : ' + mob.lignes[0]);
-check(/mise bas le 20\/11 · 2 agneaux/.test(mob.lignes[2]) && /pas encore attendue \(1 agneau non réglé\)/.test(mob.lignes[2]), 'ligne C : pas encore attendue (1 agneau non réglé) : ' + mob.lignes[2]);
-check(/mise bas le 02\/12 · 0 agneau/.test(mob.lignes[3]) && /aucun agneau enregistré/.test(mob.lignes[3]), 'ligne D : aucun agneau enregistré : ' + mob.lignes[3]);
+check(/n°0002 .*mise bas le 12\/11\/2026 · 2 agneaux.*attendue à la traite.*Ouvrir la fiche/.test(mob.lignes[0]) || /mise bas le 12\/11\/2026 · 2 agneaux/.test(mob.lignes[0]) && /attendue à la traite/.test(mob.lignes[0]) && !/pas encore/.test(mob.lignes[0]) && /Ouvrir la fiche/.test(mob.lignes[0]), 'ligne B : date, agneaux, attendue (fort), lien : ' + mob.lignes[0]);
+check(/mise bas le 20\/11\/2026 · 2 agneaux/.test(mob.lignes[2]) && /pas encore attendue \(1 agneau non réglé\)/.test(mob.lignes[2]), 'ligne C : pas encore attendue (1 agneau non réglé) : ' + mob.lignes[2]);
+check(/mise bas le 02\/12\/2026 · 0 agneau/.test(mob.lignes[3]) && /aucun agneau enregistré/.test(mob.lignes[3]), 'ligne D : aucun agneau enregistré : ' + mob.lignes[3]);
 check(/\(dont 1 mort-né\)/.test(mob.lignes[1]), 'ligne M : « dont 1 mort-né » : ' + mob.lignes[1]);
 // « Ouvrir la fiche » ouvre la fiche de la brebis, sans rien écrire
 await page.click('#carte-sans-controle-laitier .sans-controle-ligne >> nth=0');

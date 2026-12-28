@@ -140,7 +140,7 @@ const APRES = [['20043', '543', '250043'], ['20101', '601', '250101'], ['20612',
 {
   const p = await ouvrir();
   await p.evaluate(() => render('import-lactation-modele')); await p.waitForTimeout(150);
-  await p.setInputFiles('#import-lact-modele-file', { name: 'lact.xlsx', mimeType: XM, buffer: await xl(p, [{ name: 'Lactation', rows: [['Lactation'], [], [], ['N° de travail', 'Lait total', 'Jours', 'Moyenne', 'Indice', 'Classe'], ...NUMS.map((n, i) => [n, 300 + i * 10, 200, 1.5, 2, '3'])] }]) });
+  await p.setInputFiles('#import-lact-modele-file', { name: 'lact.xlsx', mimeType: XM, buffer: await xl(p, [{ name: 'Lactation', rows: [['Lactation'], [], [], ['N° de travail', 'Lactation totale (L, campagne)', 'Jours de traite (campagne)', 'Lactation moyenne', 'Classe par quart'], ...NUMS.map((n, i) => [n, 300 + i * 10, 200, 1.5, '3'])] }]) });
   await p.waitForTimeout(400);
   await retrouver(p, 'import-lact-modele-preview');
   check(/5 à enregistrer/.test(await p.textContent('#import-lact-modele-preview')), 'Lactation : 5 à enregistrer');

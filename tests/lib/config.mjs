@@ -4,6 +4,8 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 import { existsSync, readFileSync } from 'fs';
 
+import './comme_une_main.mjs';   // clics au rythme d'une main (double appui)
+
 const ici = path.dirname(fileURLToPath(import.meta.url));
 export const LIB_DIR = ici;
 // Appli servie en HTTP (par run_all.sh : python3 -m http.server 8998 dans www/).

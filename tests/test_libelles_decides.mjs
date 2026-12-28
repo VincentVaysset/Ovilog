@@ -3,7 +3,7 @@
    on ne change une ligne d'ici qu'avec son accord.
    1. fonctions d'affichage : mouvements, motifs d'entrée, statuts, devenir d'un agneau, mode repro de naissance ;
    2. à l'écran et en PDF, mâle et femelle : fiche agneau (PC, mobile), fiche agnelle, registre, boutons de choix ;
-   3. code : aucune forme abandonnée (« Née IA », « Renouvelée », « Vendue », « Morte », « Perdue », « Morts-nés »…) dans un texte. Jeu synthétique. */
+   3. code : aucune forme abandonnée (« Née IA », « Renouvelée », « Vendue », « Morte », « Perdue », « Morts-nés », « Gardée au tri »…) dans un texte. Jeu synthétique. */
 import { chromium } from 'playwright';
 import { readFileSync } from 'fs';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
@@ -18,6 +18,8 @@ const ABANDONNES = /Née (IA|EP|RE|MN)\b|Née (par |en )?(insém|retour|monte|é
 const TABLE = l => /^const CONVERSION_TYPES_MOUVEMENT = /.test(l.trim());
 const fautes = src.map((l, i) => [i + 1, (l.match(new RegExp(ABANDONNES.source, 'g')) || [])]).filter(([n, m]) => m.length && !TABLE(src[n - 1])).map(([n, m]) => n + ' : ' + m.join(', '));
 eq(fautes, [], 'forme abandonnée écrite dans le code');
+// « Gardée au tri » : abandonné, « Gardée (renouvellement) » partout, fiches comprises (décidé le 08/12)
+eq(src.map((l, i) => [i + 1, l]).filter(([, l]) => /[Gg]ardées? au tri|gardées'\) \+ ' au tri'/.test(l)).map(([n]) => n), [], '« Gardée au tri » écrit dans le code (doit être « Gardée (renouvellement) »)');
 // « Achetée » : valeur interne de deux tableaux seulement (jamais affichée), le mot affiché est « Acheté »
 eq(src.map((l, i) => [i + 1, l]).filter(([, l]) => /['"`>]Achetée(?![a-z])/.test(l) && !/a\.origine === 'née' \? 'Née' : 'Achetée'|\['Achetée', 'Acheté'\]/.test(l)).map(([n]) => n), [], '« Achetée » affiché (doit être « Acheté »)');
 

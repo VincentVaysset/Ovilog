@@ -84,7 +84,7 @@ for (const bureau of [false, true]) {
 
   // ============ 6. ouvert depuis la fiche : retour sur la fiche (inchangé)
   await p.evaluate(() => { DB.brebis[0].agnelages[0].lambs[0].eid = ''; currentSheepId = 'b501'; editContext = { kind: 'agnelages', idx: 0 }; render('add-agnelage', 'b501'); });
-  await p.click('#btn-save-agnelage');
+  await p.waitForTimeout(320); await p.click('#btn-save-agnelage');
   eq(await vue(p), 'detail', nom + ' : ouvert depuis la fiche : Enregistrer = fiche');
   await p.evaluate(() => { currentSheepId = 'b501'; editItem('agnelages', 0); });
   await p.evaluate(() => btnBack.onclick());

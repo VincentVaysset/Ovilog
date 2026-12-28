@@ -30,7 +30,7 @@ for (const bureau of [false, true]) {
   await p.evaluate(() => render('home'));
   const t = await p.evaluate((pc) => pc ? [document.getElementById('apc-agneaux-nes').textContent, document.getElementById('apc-agneaux-sortis').textContent, document.getElementById('apc-agneaux-restants').textContent, document.getElementById('compteur-agneaux-actifs').textContent.replace(/\s+/g, ' ').trim()]
     : [document.getElementById('ac-agneaux-nes').textContent, document.getElementById('ac-agneaux-sortis').textContent, document.getElementById('ac-agneaux-restants').textContent], bureau);
-  eq(t.slice(0, 3), ['Nés : 1 mort-né · 4 mâles / 3 femelles', 'Sortis : 2 morts · 1 vendu · 1 en inventaire · 1 gardée au tri', 'Restants : 1 mâle / 1 femelle · dont 1 sans n°'], nom + ' : lignes Nés, Sortis, Restants (4 + 3 = 7 nés vivants = 5 sortis + 2 restants)');
+  eq(t.slice(0, 3), ['Nés : 1 mort-né · 4 mâles / 3 femelles', 'Sortis : 2 morts · 1 vendu · 1 en inventaire · 1 gardée (renouvellement)', 'Restants : 1 mâle / 1 femelle · dont 1 sans n°'], nom + ' : lignes Nés, Sortis, Restants (4 + 3 = 7 nés vivants = 5 sortis + 2 restants)');
   if (bureau) check(/Agneaux actifs\s*2\s*1 mâle · 1 femelle · dont 1 sans n°/.test(t[3]), 'PC : tuile « Agneaux actifs » = restants de la campagne : ' + t[3]);
   check(await p.evaluate(() => JSON.stringify(DB) === window.__avant), nom + ' : lecture seule');
   await p.evaluate(() => { DB.brebis.forEach(b => (b.agnelages || []).forEach(ag => ag.lambs.forEach(l => { delete l.statutFinal; delete l.triStatut; }))); render('home'); });

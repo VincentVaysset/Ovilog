@@ -2,6 +2,7 @@
    minimum 48 h (2 jours) seulement si l'option « minimum 48 h bio » du produit = oui (non : rien ; à confirmer : non appliqué, mention visible) ;
    délais APPLIQUÉS + indicateur bio figés dans le soin (changer le réglage ou la fiche ne modifie jamais un soin passé) ; option « compte dans les
    3 traitements » par produit ; mobile « Sous délai d'attente » et fiche brebis en bio. saveData est REMPLACÉ par un compteur. Jeu synthétique. */
+import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -28,7 +29,7 @@ const jeu = (bio) => page.evaluate((bio) => {
   window.E = eid;
 }, bio);
 const $t = sel => page.evaluate(s => document.querySelector(s) ? document.querySelector(s).textContent.replace(/\s+/g, ' ').trim() : null, sel);
-const dates = async () => ((await $t('#cs-dates')).match(/\d{2}\/\d{2}\/\d{4}/g) || []);
+const dates = async () => ((await $t('#cs-dates')).match(/\d{2}\/\d{2}\/\d{4}(?! \+)/g) || []);   // sans la date de départ des formules « 20/09/2026 + 14 jours »
 const ouvrir = async () => { await page.evaluate(() => { carnetSanitairePcEtat = null; carnetDernierLot = null; carnetOnglet = 'nouveau'; render('sanitaire'); }); await page.waitForSelector('#cs-produit'); };
 const preparer = async (type, categorie, produit) => {
   await page.click(`.cs-type[data-val="${type}"]`);
@@ -69,7 +70,7 @@ await preparer('Traitement', 'Antibiotique', 'Intramicine');
 check(await page.evaluate(() => document.getElementById('cs-lait').value === '7' && document.getElementById('cs-viande').value === '28'), 'les champs gardent les délais LÉGAUX (7 / 28), pas les doubles');
 check((await dates()).join() === '20\/09\/2026,05\/10\/2026,16\/11\/2026', 'dates bio : dernière 20/09, reprise du lait 05/10, vente dès le 16/11 : ' + (await dates()).join());
 const dtxt = await $t('#cs-dates');
-check(/20\/09 \+ 14 jours \(7 × 2, bio\), reprise le lendemain/.test(dtxt) && /20\/09 \+ 56 jours \(28 × 2, bio\), vente le lendemain/.test(dtxt) && /Élevage bio : délais légaux ×2/.test(dtxt), 'formules bio et pastille : ' + dtxt);
+check(/20\/09\/2026 \+ 14 jours \(7 × 2, bio\), reprise le lendemain/.test(dtxt) && /20\/09\/2026 \+ 56 jours \(28 × 2, bio\), vente le lendemain/.test(dtxt) && /Élevage bio : délais légaux ×2/.test(dtxt), 'formules bio et pastille : ' + dtxt);
 check(/Délais légaux/.test(await $t('.pc-main')) && /Délai viande \(légal\)/.test(await $t('#cs-fiche')) && /Minimum 48 h bio[^a-z]*Oui/.test(await $t('#cs-fiche')) && /Compte dans les 3 traitements[^a-z]*Oui/.test(await $t('#cs-fiche')), 'libellés « légal », options du produit sur la fiche');
 // modification d'un délai dans le formulaire : suit en direct
 await page.fill('#cs-lait', '3');
@@ -105,11 +106,11 @@ console.log('OK 4 légal 0 : minimum 48 h appliqué si oui, rien si non, mention
 // ================================================================ 5. enregistrement : délais appliqués et indicateur bio FIGÉS dans le soin
 await jeu(true);
 await ouvrir(); await preparer('Traitement', 'Antibiotique', 'Intramicine');
-await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('#cs-tout'); await page.click('#cs-enregistrer');
+await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('#cs-tout'); await page.click('#cs-enregistrer'); await repondreQuestion(page);
 await page.waitForSelector('#cs-dernier-lot');
 await page.evaluate(() => { DB.produitsInfo['Bravoxin 10'].minimum48hBio = 'a_confirmer'; });   // vaccins exclus par défaut : option réglée à la main pour vérifier la mention
 await ouvrir(); await preparer('Vaccin', null, 'Bravoxin 10');
-await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('tr[data-eid="' + await page.evaluate(() => E(3, 1)) + '"]'); await page.click('#cs-enregistrer');
+await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('tr[data-eid="' + await page.evaluate(() => E(3, 1)) + '"]'); await page.click('#cs-enregistrer'); await repondreQuestion(page);
 await page.waitForSelector('#cs-dernier-lot');
 const soins = await page.evaluate(() => DB.brebis[0].sanitaire.map(s => JSON.parse(JSON.stringify(s))));
 const sA = soins.find(s => s.produit === 'Intramicine'), sV = soins.find(s => s.produit === 'Bravoxin 10');
@@ -133,7 +134,7 @@ const datesApres = await page.evaluate(() => JSON.stringify(soinsEnDelaiCarnet()
 check(avant6 === apres6 && datesAvant === datesApres, 'réglage bio désactivé + fiche modifiée : soins et dates inchangés');
 await page.evaluate(() => { DB.exploitation.elevageBio = false; });
 await ouvrir(); await preparer('Traitement', 'Antiparasitaire', 'Ivomec');
-await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('tr[data-eid="' + await page.evaluate(() => E(3, 2)) + '"]'); await page.click('#cs-enregistrer');
+await page.click('#cs-suivant'); await page.waitForSelector('#cs-table'); await page.click('tr[data-eid="' + await page.evaluate(() => E(3, 2)) + '"]'); await page.click('#cs-enregistrer'); await repondreQuestion(page);
 await page.waitForSelector('#cs-dernier-lot');
 const sNon = await page.evaluate(() => JSON.parse(JSON.stringify(DB.brebis[1].sanitaire.find(s => s.produit === 'Ivomec'))));
 check(sNon.bio === false && sNon.delaiLaitJours === 3 && sNon.delaiViandeJours === 14 && sNon.delaiLaitLegalJours === 3 && !('min48h' in sNon), 'soin enregistré hors bio : bio false, délais appliqués = légaux (3 / 14) : ' + JSON.stringify(sNon));
@@ -191,14 +192,14 @@ await page.evaluate(() => { window.electronAPI.isDesktop = false;
   DB.brebis[2].sanitaire = [{ type: 'Traitement', sousType: 'Antibiotique', produit: 'Intramicine', date: '2026-09-26', quantiteCc: 8, intervenant: 'Éleveur', dureeJours: 1, bio: false, delaiLaitLegalJours: 7, delaiLaitJours: 7, delaiViandeLegalJours: 28, delaiViandeJours: 28 }];  // figé hors bio : 7 → 03/10 (libre le 04/10)
 });
 const rowsHors = await page.evaluate(() => sousDelaiBrebisRows().map(r => [numeroVisuel(r.eid), r.finDelai]));
-check(JSON.stringify(rowsHors) === JSON.stringify([['00002', '2026-10-02'], ['00003', '2026-10-03']]) || JSON.stringify(rowsHors) === JSON.stringify([['00003', '2026-10-03'], ['00002', '2026-10-02']].sort((a, b) => a[1].localeCompare(b[1]))), 'hors bio : calcul d\'origine (date du soin + 7 j du produit) : ' + JSON.stringify(rowsHors));
+check(JSON.stringify(rowsHors) === JSON.stringify([['00002', '2026-10-02'], ['00003', '2026-10-03'], ['00001', '2026-10-04']]), 'hors bio : même règle que la viande, délai COPIÉ sur le soin (00001 : 20/09 + 14, 00003 : 26/09 + 7), sinon fiche produit (00002 : 25/09 + 7) : ' + JSON.stringify(rowsHors));
 await page.evaluate(() => { DB.exploitation.elevageBio = true; });
 const rowsBio = await page.evaluate(() => sousDelaiBrebisRows().map(r => [numeroVisuel(r.eid), r.finDelai]));
 check(JSON.stringify(rowsBio) === JSON.stringify([['00003', '2026-10-03'], ['00001', '2026-10-04'], ['00002', '2026-10-09']]), 'en bio : figé (00001 : 20/09 + 14 = 04/10), figé hors bio conservé (00003 : 03/10), ancien soin = légal doublé (00002 : 25/09 + 14 = 09/10) : ' + JSON.stringify(rowsBio));
 await page.evaluate(() => { ficheBrebisTab = 'sanit'; ficheBrebisTabSheepId = DB.brebis[0].id; render('detail', DB.brebis[0].id); });
 check(/délai d'attente lait jusqu'au 04\/10\/2026/.test(await page.evaluate(() => document.getElementById('app').textContent.replace(/\s+/g, ' '))), 'fiche brebis : « jusqu\'au 04\/10\/2026 » (délai appliqué figé)');
 await page.evaluate(() => { window.electronAPI.isDesktop = true; });
-console.log('OK 9 mobile : en bio, délai appliqué figé dans le soin, ancien soin = légal doublé ; hors bio calcul d\'origine.');
+console.log('OK 9 mobile : en bio, délai appliqué figé dans le soin, ancien soin = légal doublé ; hors bio, délai copié aussi, sinon fiche produit.');
 
 // ================================================================ 10. Séléphérol : plus de soin d'office ; un ANCIEN soin sans copie de délais est lu d'après la fiche (bio ×2)
 await jeu(true);

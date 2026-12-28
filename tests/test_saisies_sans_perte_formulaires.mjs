@@ -117,7 +117,7 @@ const controler = attendu => {
             : e.startsWith('AG-') ? 'sansn:' + DB.brebis.find(b => b.agnelages.some(a => a.lambs.some(l => l.ref === e))).eid : e;
           const attendus = [...choisies].map(versAttendu);
           window.__peutEtre(0.7);
-          document.getElementById('cs-enregistrer').click();
+          document.getElementById('cs-enregistrer').click(); document.getElementById('qc-oui')?.click();
           attendus.forEach(e => att.soins.push([e, date]));
         } else {                  // tri des agnelles : Garder ou Écarter
           triMobileScan = null; triMobileToast = null; render('agnelles');
@@ -202,7 +202,7 @@ const controler = attendu => {
           while (choisies.size < n) choisies.add(lignes[Math.floor(h() * lignes.length)].dataset.id);
           choisies.forEach(id => document.querySelector('#mv-table tr.clic[data-id="' + id + '"]').click());
           window.__peutEtre(0.7);
-          document.getElementById('mv-valider').click();
+          document.getElementById('mv-valider').click(); document.getElementById('qc-oui')?.click();
           choisies.forEach(id => att.morts.push(id));
         } else {                  // Carnet PC : un soin pour 1 ou 2 brebis
           const date = '2026-11-' + String(10 + (k % 15)).padStart(2, '0');
@@ -216,7 +216,7 @@ const controler = attendu => {
           while (choisies.size < n) choisies.add(lignes[Math.floor(h() * lignes.length)].dataset.eid);
           choisies.forEach(e => document.querySelector('#cs-table tr.clic[data-eid="' + e + '"]').click());
           window.__peutEtre(0.7);
-          document.getElementById('cs-enregistrer').click();
+          document.getElementById('cs-enregistrer').click(); document.getElementById('qc-oui')?.click();
           choisies.forEach(e => att.soins.push([e, date]));
         }
         if (document.getElementById('saisie-non-enregistree')) return { erreur: 'message « NON enregistrée » sans raison (op ' + k + ')' };

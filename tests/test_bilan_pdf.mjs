@@ -117,7 +117,7 @@ let env = await page.evaluate(() => window.__envois[0]);
 check(/^bilan-reproduction-complet_campagne-2026_\d{4}-\d{2}-\d{2}\.pdf$/.test(env.nom) && env.mime === 'application/pdf' && env.debut.startsWith('%PDF-1.4') && env.taille > 5000, 'export de la campagne en cours : ' + JSON.stringify(env));
 await page.selectOption('#brd-campagne-select', '2024');
 await page.waitForFunction(() => /Campagne 2025/.test(document.querySelector('.brd-sub').textContent));
-await page.click('#btn-export-bilan-complet-pdf');
+await page.waitForTimeout(320); await page.click('#btn-export-bilan-complet-pdf');
 await page.waitForFunction(() => window.__envois.length === 2);
 env = await page.evaluate(() => window.__envois[1]);
 check(/campagne-2025_/.test(env.nom), 'le PDF suit la campagne affichée : ' + env.nom);

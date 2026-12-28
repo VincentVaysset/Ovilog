@@ -6,6 +6,7 @@
    du feuillet d'arrivée et « Envoyé ». Désactivé : rien de tout cela. Noms et numéros fictifs. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { TITRES_NOUVEAUX_ANIMAUX } from './lib/titres_modeles.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
@@ -213,11 +214,11 @@ for (const pc of [true, false]) {
     // import : la PREMIÈRE campagne, question « Inventaire de départ | Achat » ; ensuite la colonne Origine décide (vérifié plus bas)
     await page.evaluate(() => { DB.campagneInitialisee = false; });
     const fichier = async (feuilles) => { const octets = await page.evaluate(async (f) => Array.from(await buildXlsxWorkbook(f)), feuilles); return { name: 'Modele_Nouveaux_Animaux.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(octets) }; };
-    const entete = [[], [], [], []];
+    const entete = [[], [], []];
     await page.evaluate(() => render('import-nouveaux-animaux'));
     await page.setInputFiles('#import-nouveaux-animaux-file', await fichier([
-      { name: 'Brebis', rows: [...entete, ['achetée', '00000046001', '10\/11\/2026', 'actif', '', '', '', '', 'coop exemple'], ['née', '00000046002', '10\/11\/2026', 'actif', '', '', '', ''], ['achetée', '00000046003', '', 'actif', '', '', '', '', 'Vendeur Nouveau']] },
-      { name: 'Béliers', rows: [...entete] }, { name: 'Agnelles', rows: [...entete] }]));
+      { name: 'Brebis', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Brebis'], ['achetée', '00000046001', '10\/11\/2026', 'actif', '', '', '', '', 'coop exemple'], ['née', '00000046002', '10\/11\/2026', 'actif', '', '', '', ''], ['achetée', '00000046003', '', 'actif', '', '', '', '', 'Vendeur Nouveau']] },
+      { name: 'Béliers', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Béliers']] }, { name: 'Agnelles', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Agnelles']] }]));
     await page.waitForTimeout(500);
     check(await page.isVisible('#import-na-nature'), nom + ' : question « Ce fichier est : » affichée');
     eq(await page.evaluate(() => document.querySelectorAll('.na-nature.selected').length), 0, nom + ' : aucune réponse par défaut');
@@ -234,7 +235,7 @@ for (const pc of [true, false]) {
 
     // campagnes suivantes : plus d'inventaire de départ, aucune question si toutes les lignes ont une origine, l'achat reste à notifier
     await page.evaluate(() => { DB.campagneInitialisee = true; render('import-nouveaux-animaux'); });
-    await page.setInputFiles('#import-nouveaux-animaux-file', await fichier([{ name: 'Brebis', rows: [...entete, ['achetée', '00000046004', '10/11/2026', 'actif', '', '', '', '', 'Coop Exemple']] }, { name: 'Béliers', rows: [...entete] }, { name: 'Agnelles', rows: [...entete] }]));
+    await page.setInputFiles('#import-nouveaux-animaux-file', await fichier([{ name: 'Brebis', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Brebis'], ['achetée', '00000046004', '10/11/2026', 'actif', '', '', '', '', 'Coop Exemple']] }, { name: 'Béliers', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Béliers']] }, { name: 'Agnelles', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Agnelles']] }]));
     await page.waitForTimeout(500);
     eq([await page.isVisible('#import-na-nature'), await page.evaluate(() => [...document.querySelectorAll('.na-nature')].map(b => b.textContent))], [false, ['Achat', 'Né ici, oublié', 'Autre entrée']], nom + ' : campagnes suivantes : pas de question, jamais « Inventaire de départ »');
     await page.click('#btn-confirm-import-nouveaux-animaux');

@@ -15,15 +15,16 @@ for (const bureau of [true, false]) {
   if (bureau) await page.addInitScript(() => { window.electronAPI = { isDesktop: true, version: '1.0.test' }; });
   page.on('pageerror', e => { throw new Error('PAGEERROR: ' + e.message); });
   await page.goto(URL_APP, { waitUntil: 'load' }); await page.waitForTimeout(300);
-  const jeu = (premiereEntree) => page.evaluate((pe) => {
+  // demarrage = jour de création des fiches (= démarrage d'Ovilog), séparé de la date d'entrée des animaux
+  const jeu = (premiereEntree, demarrage) => page.evaluate(([pe, dem]) => {
     window.__saves = 0; DB = migrateData({}); saveData = function () { window.__saves++; return true; };
     DB.campagneDebut = 2026; DB.campagneInitialisee = true;
-    const b = (n, entree, agn) => ({ id: 'b' + n, eid: '250 0000121000' + n, statut: 'active', dateEntree: entree, mouvements: [], sanitaire: [], echographies: [], notes: [], agnelages: agn || [], createdAt: 1 });
+    const b = (n, entree, agn) => ({ id: 'b' + n, eid: '250 0000121000' + n, statut: 'active', dateEntree: entree, mouvements: [], sanitaire: [], echographies: [], notes: [], agnelages: agn || [], createdAt: new Date(dem + 'T10:00:00').getTime() });
     const lamb = (vendu) => ({ eid: 'l' + Math.random(), sexe: 'Mâle', mouvements: vendu ? [{ type: 'Vendu', date: '2025-05-10', acheteur: 'X' }] : [] });
     DB.brebis = [b(1, pe, [{ date: '2025-02-01', lambs: [lamb(true), lamb(true), lamb(false)] }]), b(2, pe, [{ date: '2025-03-01', lambs: [lamb(true), lamb(false)] }]), b(3, pe), b(4, pe)];
     DB.beliers = [{ id: 'be1', eid: '250 0000121000b1', statut: 'actif', dateEntree: pe, mouvements: [] }]; DB.agnelles = [];
     declarationAnneeSelectionnee = 2026; render('declaration-annuelle');
-  }, premiereEntree);
+  }, [premiereEntree, demarrage || premiereEntree]);
   await jeu('2024-06-01');
   const c = await page.evaluate(() => declarationAnnuelleChiffres(2026));
   // ---- en-tête et export
@@ -64,13 +65,13 @@ for (const bureau of [true, false]) {
   await page.selectOption('#declaration-annee', '2025');
   eq(await page.evaluate(() => document.querySelector('.brd-title').textContent), 'Déclaration 2025', nom + ' : changement d\'année');
   // ---- non disponible (aucune brebis au 1er janvier de l'année précédente)
-  await jeu('2025-06-01');
+  await jeu('2025-06-01', '2024-06-01');
   const rt2 = await tuiles('#decl-ratio');
   eq(rt2[2].slice(0, 2), ['Ratio', 'Non disponible'], nom + ' : « Non disponible » conservé');
   check(await page.evaluate(() => !!document.querySelector('.decl-tuile-nd') && !document.querySelector('.decl-tuile-ratio')), nom + ' : tuile grise, pas verte');
   // ---- données insuffisantes
-  await jeu('2026-01-01'); await page.evaluate(() => { declarationAnneeSelectionnee = 2026; render('declaration-annuelle'); });
-  check(await page.evaluate(() => /Données insuffisantes \(aucune donnée dans l'appli avant 2026\)/.test(document.getElementById('decl-ratio').textContent) && !document.querySelector('#decl-ratio .decl-tuile')), nom + ' : « Données insuffisantes » conservé');
+  await jeu('2020-06-01', '2026-01-01');   // animaux entrés en 2020 : la date d'entrée ne fait jamais commencer Ovilog plus tôt
+  check(await page.evaluate(() => /Données insuffisantes \(Ovilog commencé le 01\/01\/2026\)/.test(document.getElementById('decl-ratio').textContent) && !document.querySelector('#decl-ratio .decl-tuile')), nom + ' : « Données insuffisantes » conservé');
   console.log('OK ' + nom + ' : année, « Non disponible », « Données insuffisantes ».');
   await page.context().close();
 }

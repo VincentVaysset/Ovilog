@@ -16,6 +16,7 @@
    Référence régénérée volontairement lors du chantier « Bilan technique » : barre d'onglets (À régulariser · Technique · Économique, sous-onglets
    Synthèse · Repro · Lactation), message « Type de suivi laitier à définir » dans Brebis à régulariser (jeu sans type de suivi), Lactation de la
    campagne en cours = comptage Ovilog, chiffre saisi gardé comme contrôle ; saisie_mises_bas identique.
+   Référence régénérée volontairement lors du chantier « Bip pendant une saisie » : seul « saisie_mises_bas » change (zone vide `mb-suite`, où s'écrit la brebis pas prise).
    Les écrans ne doivent changer que par ce qui est demandé : la règle elle-même est testée dans
    test_controle_laitier_manquant. Régénérer volontairement : OVILOG_MAJ_REF=1 node test_mobile_ecrans_reference.mjs */
 import { chromium } from 'playwright';

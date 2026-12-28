@@ -105,7 +105,7 @@ const genMob = await mob.evaluate(() => { currentAgnelleId = 'gN'; ficheAgnelleT
 const genPc = await texte(pc, '#carte-genealogie');
 check(genPc.replace(/ ?210 j de traite \(2026\)/, '').includes(genMob.replace(/ $/, '')), 'gN : généalogie = fiche mobile (même fonction) : ' + genMob + ' / ' + genPc);
 check(/Mère : FR 000456 \d{5}.*210 j de traite \(2026\)/.test(genPc) && !/\d ans?\b/.test(genPc) && /Lot de reproduction de la mère : IA juin/.test(genPc) && /Grand-mère maternelle 5001/i.test(genPc), 'gN : jours de traite, lot de la mère, grand-mère : ' + genPc);
-check(/Gardée au tri/.test(await texte(pc, '.fbp-pastilles')) && /Né IA/.test(await texte(pc, '.fbp-pastilles')) && !/Née IA/.test(await texte(pc, '.fbp-pastilles')) && /Portée double/.test(await texte(pc, '.fbp-pastilles')), 'gN : pastilles (« Né IA », invariable)');
+check(/Gardée \(renouvellement\)/.test(await texte(pc, '.fbp-pastilles')) && /Né IA/.test(await texte(pc, '.fbp-pastilles')) && !/Née IA/.test(await texte(pc, '.fbp-pastilles')) && /Portée double/.test(await texte(pc, '.fbp-pastilles')), 'gN : pastilles (« Né IA », invariable)');
 // libellé du mode repro : « Né IA » pour une pastille seule (écran et sous-titre du PDF) ; code seul dans la ligne titrée « Mode repro »
 check(/Mode repro IA(?! \()/.test(await texte(pc, '#fbp-naissance')) && !/Insémination/.test(await texte(pc, '#fbp-naissance')), 'gN : ligne « Mode repro » = code seul : ' + await texte(pc, '#fbp-naissance'));
 check(await pc.evaluate(() => { const t = []; const o = pdfTextBytes; pdfTextBytes = x => { t.push(String(x)); return o(x); }; try { buildFicheAgnellePdfBytes(DB.agnelles.find(a => a.id === 'gN')); } finally { pdfTextBytes = o; } return t.some(x => / · Né IA/.test(x)) && !t.some(x => /Née IA/.test(x)); }), 'gN : sous-titre du PDF « Né IA »');
@@ -222,7 +222,7 @@ for (const [quoi, id] of [['belier', 'rA'], ['belier', 'rB'], ['agnelle', 'gN'],
 }
 await pc.evaluate(() => { window.__fichiers = []; saveOrShareBinaryFile = async (nom, o) => { window.__fichiers.push([nom, o.length]); }; });
 await belier(pc, 'rA'); await pc.click('#btn-fiche-belier-pdf');
-await agnelle(pc, 'gN'); await pc.click('#btn-fiche-agnelle-pdf');
+await agnelle(pc, 'gN'); await pc.waitForTimeout(320); await pc.click('#btn-fiche-agnelle-pdf');
 await pc.waitForFunction(() => window.__fichiers.length === 2);
 eq(await pc.evaluate(() => window.__fichiers.map(f => f[0])), ['fiche-belier_B12_2026-12-04.pdf', 'fiche-agnelle_73001_2026-12-04.pdf'], 'PDF fiche : export direct, fichiers datés');
 console.log('OK 7 PDF des fiches bélier et agnelle');

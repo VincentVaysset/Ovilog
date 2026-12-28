@@ -1,5 +1,7 @@
 # Cahier des charges — Application de gestion de troupeau (ovins laitiers Lacaune)
 
+> Document du début du projet, gardé pour mémoire. **En cas d'écart, `CLAUDE.md` fait foi** (n° officiel, dates de campagne, nombre de contrôles laitiers, paternité des IA, libellés des mouvements, soins d'office…).
+
 **Plateforme** : Android (téléphone + tablette), avec synchronisation automatique entre les deux appareils — modifications possibles sur l'un ou l'autre
 **Stockage** : base de données cloud avec mode hors-ligne (ex: Firebase ou Supabase) — l'appli fonctionne sans réseau en bergerie et se resynchronise automatiquement dès que la connexion revient. Gratuit ou très peu coûteux pour un cheptel de cette taille.
 **Lecteur** : Allflex LPR en mode clavier (HID) — le scan d'une boucle EID insère automatiquement le numéro dans le champ actif

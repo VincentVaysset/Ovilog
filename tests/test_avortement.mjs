@@ -41,7 +41,12 @@ async function avortementRapide(p, n, j, nb, traite) {
   await p.click('.mb-mode-btn[data-val="avo"]');
   await p.waitForSelector('#avo-nb');
   await fixerDate(p, '#f-date-rapide', await p.evaluate(j => J(j), j));
-  if (nb !== null) await p.fill('#avo-nb', String(nb));
+  // le nombre doit être DANS la case avant de continuer (machine chargée : le robot peut l'envoyer dans le champ de scan qui vient de prendre le curseur)
+  for (let k = 0; nb !== null && k < 3; k++) {
+    await p.fill('#avo-nb', String(nb)); const vu = await p.evaluate(() => [document.getElementById('avo-nb').value, document.activeElement.id, document.getElementById('scan-misebas').value]);
+    if (vu[0] === String(nb)) break;
+    console.log('NOTE : nombre d\'avortons pas dans la case (case, curseur, champ de scan) : ' + JSON.stringify(vu));
+  }
   if (traite !== null) { await p.click(`.avo-traite-btn[data-val="${traite}"]`); await p.waitForSelector(`.avo-traite-btn.btn-primary[data-val="${traite}"]`); }
   await p.click('#btn-valider-misebas');
   // on compte APRÈS la confirmation, jamais avant ; un message d'erreur à la place = échec qui dit pourquoi

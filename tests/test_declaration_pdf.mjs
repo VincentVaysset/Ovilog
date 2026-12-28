@@ -21,10 +21,11 @@ async function ouvrir(bureau) {
   await page.goto(URL_APP, { waitUntil: 'load' }); await page.waitForTimeout(300);
   return page;
 }
-const jeu = (page, premiereEntree, annee, vendus) => page.evaluate(([pe, an, vd]) => {
+// demarrage = jour de création des fiches (démarrage d'Ovilog), séparé de la date d'entrée des animaux
+const jeu = (page, premiereEntree, annee, vendus, demarrage) => page.evaluate(([pe, an, vd, dem]) => {
   window.__saves = 0; DB = migrateData({}); saveData = function () { window.__saves++; return true; };
   DB.campagneDebut = 2026; DB.campagneInitialisee = true;
-  const b = (n, entree, agn) => ({ id: 'b' + n, eid: '250 0000121000' + n, statut: 'active', dateEntree: entree, mouvements: [], sanitaire: [], echographies: [], notes: [], agnelages: agn || [], createdAt: 1 });
+  const b = (n, entree, agn) => ({ id: 'b' + n, eid: '250 0000121000' + n, statut: 'active', dateEntree: entree, mouvements: [], sanitaire: [], echographies: [], notes: [], agnelages: agn || [], createdAt: new Date(dem + 'T10:00:00').getTime() });
   const lamb = (vendu, k) => ({ eid: 'l' + k, sexe: 'Mâle', mouvements: vd[k - 1] ? [{ type: 'Vendu', date: '2025-05-10', acheteur: 'X' }] : [] });
   DB.brebis = [b(1, pe, [{ date: '2025-02-01', lambs: [lamb(true, 1), lamb(true, 2), lamb(false, 3)] }]), b(2, pe, [{ date: '2025-03-01', lambs: [lamb(true, 4), lamb(false, 5)] }]), b(3, pe), b(4, pe)];
   DB.beliers = [{ id: 'be1', eid: '250 0000121000b1', statut: 'actif', dateEntree: pe, mouvements: [] }]; DB.agnelles = [];
@@ -32,10 +33,10 @@ const jeu = (page, premiereEntree, annee, vendus) => page.evaluate(([pe, an, vd]
   window.__saisies = [];
   saveOrShareBinaryFile = async function (nom, bytes, mime) { window.__saisies.push({ nom, mime, b64: (() => { let s = ''; for (const x of bytes) s += String.fromCharCode(x); return btoa(s); })() }); };
   declarationAnneeSelectionnee = an; render('declaration-annuelle');
-}, [premiereEntree, annee, vendus || [true, true, false, true, false]]);
+}, [premiereEntree, annee, vendus || [true, true, false, true, false], demarrage || '2024-01-01']);
 async function exporter(page) {
   await page.evaluate(() => { window.__saisies = []; });
-  await page.click('#btn-export-declaration-pdf');
+  await page.waitForTimeout(320); await page.click('#btn-export-declaration-pdf');
   await page.waitForFunction(() => window.__saisies.length === 1);
   return page.evaluate(() => window.__saisies[0]);
 }
@@ -98,11 +99,11 @@ for (const [nom, page] of [['mobile', mob], ['PC', pc]]) {
   const t2 = norm(lirePdf(nom + '_nd.pdf', s2.b64).texte[0]);
   check(t2.includes('Non disponible') && t2.includes('Ratio'), nom + ' : « Non disponible » dans le PDF');
   // ---- Données insuffisantes
-  await jeu(page, '2026-01-01', 2026);
+  await jeu(page, '2020-06-01', 2026, undefined, '2026-01-01');   // animaux entrés en 2020, Ovilog commencé le 01/01/2026
   const s3 = await exporter(page); sorties[nom].insuf = s3;
   const pdf3 = lirePdf(nom + '_insuf.pdf', s3.b64);
   const t3 = norm(pdf3.texte[0]);
-  check(t3.includes('Données insuffisantes (aucune donnée dans l\'appli avant 2026)') && !t3.includes('Seuil réglementaire') && pdf3.pages === 1, nom + ' : « Données insuffisantes » dans le PDF, sans seuil');
+  check(t3.includes('Données insuffisantes (Ovilog commencé le 01/01/2026)') && !t3.includes('Seuil réglementaire') && pdf3.pages === 1, nom + ' : « Données insuffisantes » dans le PDF, sans seuil');
   // ---- autre année : nom de fichier
   await jeu(page, '2024-06-01', 2025);
   const s4 = await exporter(page);

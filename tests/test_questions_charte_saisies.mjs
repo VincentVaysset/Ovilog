@@ -27,6 +27,7 @@ eq(await p.evaluate(() => currentView), 'home', '« Terminer la session » : Acc
 // 2. échographie de la campagne à venir : question, puis le geste est rejoué une seule fois
 eq(await p.evaluate(() => { window.__n = 0; return [confirmerCampagneEcho(2027, () => window.__n++), !!document.getElementById('question-charte')]; }), [true, false], 'campagne en cours : aucune question');
 eq(await p.evaluate(() => [confirmerCampagneEcho(2028, () => { window.__n++; confirmerCampagneEcho(2028, () => {}) && window.__n++; }), !!document.getElementById('question-charte')]), [false, true], 'campagne à venir : question, rien de fait');
+await p.waitForTimeout(320);   // pas un double appui sur le « Oui » d'avant, au même endroit
 await p.click('#qc-oui');
 eq(await p.evaluate(() => [window.__n, !!document.getElementById('question-charte')]), [2, false], '« Oui » : le geste est rejoué et passe (une seule fois)');
 eq(await p.evaluate(() => confirmerCampagneEcho(2028, () => {})), false, 'la réponse ne vaut que pour ce geste : la question revient la fois suivante');

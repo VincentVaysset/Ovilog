@@ -2,6 +2,7 @@
    long, n° de travail du bélier, EID) ; un agneau sans n° est retrouvé par TOUS les n° de sa mère ; n° tapé puis OK / Entrée ou bippé (resoudreNumeroCarnet) :
    un seul = coché, plusieurs = liste réduite (rien d'office), aucun = message ambre ; un bip = l'animal bippé, jamais ses agneaux.
    saveData REMPLACÉ ; jeu synthétique (indicatif 000456), aucune donnée réelle. */
+import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -92,7 +93,7 @@ for (const mobile of [true, false]) {
     eq(await sel(), ['250000045500777', '250000045601023', 'sansn:b2:0:0'], 'bip de la mère : la brebis cochée, pas son agneau');
   }
   // enregistrer : le soin va sur l'agneau sans n° touché
-  await p.click('#cs-enregistrer'); await p.waitForSelector('#cs-dernier-lot');
+  await p.click('#cs-enregistrer'); await repondreQuestion(p); await p.waitForSelector('#cs-dernier-lot');
   check(await p.evaluate(() => DB.brebis[1].agnelages[0].lambs[0].sanitaire.length === 1 && !DB.brebis[1].agnelages[0].lambs[1].sanitaire), T + ' : soin sur l\'agneau sans n° choisi');
   await ctx.close();
 }

@@ -25,6 +25,7 @@ Où : Mobile
 ## Première configuration
 
 1. « Votre exploitation » : « Nom de l'exploitation », « N° EDE », « Indicatif de marquage », « Adresse », « Téléphone ».
+   Sans nom ou sans indicatif, Ovilog demande « … Continuer quand même ? » : vous pouvez compléter plus tard dans Paramètres.
 2. « Vos données » : « Partir de zéro », « Nouveaux animaux » (import d'un fichier) ou « Restaurer une sauvegarde ».
    Puis la « Campagne de départ » : « Début » et « Fin » (rien à saisir si vous restaurez une sauvegarde).
 3. « Lecteur de boucles » : allumez le bâton, touchez « Rechercher », puis « Connecter ». « Plus tard » est possible.
@@ -40,5 +41,5 @@ Où : Mobile
 
 - Dans les champs de numéros et de quantités, Ovilog ouvre son propre clavier de chiffres : « Suivant » passe au champ suivant.
 - Le bouton Retour d'Android fait comme la flèche de l'en-tête. Sur l'Accueil : « Appuyez encore sur Retour pour quitter Ovilog ».
-- Quitter une saisie commencée : « Quitter sans enregistrer ? », avec « Continuer la saisie ».
+- Quitter une saisie commencée (flèche, retour du téléphone, menu) : « Quitter sans enregistrer ? », avec « Continuer la saisie ».
 - En bas des pages longues : « Revenir en haut ».

@@ -135,10 +135,12 @@ const tape = async (p, sel, v) => { await p.fill(sel, v); await p.press(sel, 'En
     const apres = photo();
     const lambs = b11.agnelages[0].lambs;
     // ancien comptage (statutFinal lu tel quel) : la Déclaration et le Registre PAC ne bougent pas
+    // « Vendre » écrivait « vendu » sur l'agneau avant le 27/12 : données d'avant simulées, puis remises
+    const ecrit = lambs[0].statutFinal || null; lambs[0].statutFinal = 'vendu'; const donneesAvant = photo();
     const vrai = statutSortieCompte; statutSortieCompte = l => (l ? l.statutFinal || null : null);
-    const ancien = photo(); statutSortieCompte = vrai;
+    const ancien = photo(); statutSortieCompte = vrai; delete lambs[0].statutFinal;
     const lambs14 = b14.agnelages[0].lambs;
-    return { avant, apres, ancien, sitAvant, sitApres: [situationTraiteCampagne(b11).code, situationTraiteCampagne(b14).code], fa: [dateFinAllaitement(b11).date, dateFinAllaitement(b14).date],
+    return { ecrit, donneesAvant, avant, apres, ancien, sitAvant, sitApres: [situationTraiteCampagne(b11).code, situationTraiteCampagne(b14).code], fa: [dateFinAllaitement(b11).date, dateFinAllaitement(b14).date],
       devenir: lambs.concat(lambs14).map(l => devenirAgneauFiche(l, b11)), statutFinal: lambs.concat(lambs14).map(l => l.statutFinal || null), mvtAgneau: lambs.concat(lambs14).map(l => l.mouvements.length), fiches: DB.agnelles.length,
       registre: ['111', '112', '113', '114', '141', '142', '143', '144'].map(n => (DB.registre.agnelles['250000004561' + n] || { mouvements: [] }).mouvements.filter(m => m.type !== 'Naissance' && m.type !== 'Entrée').length), libPerte: libelleTypeMouvement({ type: TYPE_MVT.PERTE }), libAuto: libelleTypeMouvement({ type: TYPE_MVT.AUTOCONSO }) };
   });
@@ -149,6 +151,7 @@ const tape = async (p, sel, v) => { await p.fill(sel, v); await p.press(sel, 'En
  eq(r2.registre, [1, 1, 1, 1, 1, 1, 1, 1], 'une sortie par agnelle au registre des agnelles (aucune comptée deux fois)');
   eq([r2.avant.acc.gardees, r2.apres.acc.gardees, r2.apres.acc.vendus - r2.avant.acc.vendus, r2.apres.acc.morts - r2.avant.acc.morts], [8, 8, 0, 0], 'Accueil : les huit comptées « gardées » avant et après, jamais vendues ni mortes (D10)');
   eq([r2.avant.g.mortsApres, r2.apres.g.mortsApres, r2.avant.mort, r2.apres.mort], [0, 0, [1, 0], [1, 0]], 'Bilan et mortalité des agneaux : aucune agnelle comptée en perte d\'agneau');
+  eq([r2.ecrit, r2.donneesAvant.acc.vendus - r2.avant.acc.vendus, r2.donneesAvant.acc.gardees], [null, 0, 8], '« Vendre » n\'écrit plus rien sur l\'agneau ; données d\'avant : toujours comptée « gardée »');
   eq([r2.ancien.acc.vendus - r2.avant.acc.vendus, r2.ancien.g.mortsApres], [1, 0], 'ancien comptage : seule la vente depuis le tri (statutFinal) passait en « vendus » (chemins incohérents, corrigé)');
   eq([r2.apres.decl, r2.apres.reg], [r2.ancien.decl, r2.ancien.reg], 'Déclaration annuelle et Registre PAC : identiques avant / après le changement de comptage');
   eq(JSON.parse(r2.apres.decl).slice(0, 2), JSON.parse(r2.avant.decl).slice(0, 2), 'Déclaration annuelle : agneaux vendus inchangés par les sorties d\'agnelles (mouvements des agneaux seulement)');
@@ -187,7 +190,7 @@ for (const bureau of [false, true]) {
     saveData(DB); render('sevrage-agnelles');
   });
   eq(await p.evaluate(() => document.getElementById('sv-compteur').innerText.replace(/\s+/g, ' ')), '0 sevrées sur 2 2 restantes', nom + ' : compteur = gardées nées ici et présentes (ni achetée, ni vendue)');
-  check(await p.evaluate(() => /3 gardées au tri, dont 1 sortie depuis \(1 vendu\) : plus comptées/.test(document.getElementById('sv-sorties').innerText)), nom + ' : ligne des sorties');
+  check(await p.evaluate(() => /3 gardées \(renouvellement\), dont 1 sortie depuis \(1 vendu\) : plus comptées/.test(document.getElementById('sv-sorties').innerText)), nom + ' : ligne des sorties');
   // date : jamais dans le futur ; on choisit le 19/03
   await p.evaluate(() => { const d = document.getElementById('sv-date'); d.value = '2027-03-25'; d.dispatchEvent(new Event('change')); });
   check(await p.evaluate(() => /futur/.test(document.getElementById('sv-err').textContent) && document.getElementById('sv-date').value === '2027-03-20'), nom + ' : date future refusée');

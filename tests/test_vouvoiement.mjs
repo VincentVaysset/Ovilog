@@ -1,7 +1,7 @@
 /* Vouvoiement : Ovilog vouvoie l'éleveur, jamais de « tu ».
    A. Paramètres › Synchro et sauvegarde (PC et mobile) : texte affiché de tout l'écran (« En savoir plus » compris), question de la
       déconnexion et question de l'import d'une sauvegarde : aucun tutoiement ; nouveau texte « En savoir plus » (rien à exporter ni à
-      réimporter, l'import remplace tout le troupeau sur tous les appareils) et question d'import « sur tous les appareils du compte ».
+      réimporter, l'import remplace tout le troupeau sur tous les appareils) et question d'import « sur tous vos appareils ».
    B. Toute l'appli : aucun texte de www/index.html (chaînes, hors commentaires) ne tutoie : pronoms tu / te / toi / ton / ta / tes / t',
       impératifs qui ne peuvent être que du « tu » (choisis, reviens, fais, mets…), et verbe en tête de phrase (« Sélectionne au moins… »,
       « Touche une brebis… ») ou juste après « : » (« … : coche la bonne »). Les noms de variables, de styles et le code ne comptent pas.
@@ -43,7 +43,7 @@ for (const pc of [true, false]) {
   await page.waitForFunction(() => window.__questions.length >= 2, null, { timeout: 5000 });
   const questions = await page.evaluate(() => window.__questions);
   check(questions.some(q => /^Se déconnecter \? Vous devrez vous reconnecter/.test(q)), nom + ' : question de déconnexion au vouvoiement, obtenu ' + JSON.stringify(questions));
-  check(questions.some(q => q === 'Remplacer toutes les données actuelles par cette sauvegarde, sur tous les appareils du compte ? Cette action est irréversible.'), nom + ' : question d\'import « sur tous les appareils du compte », obtenu ' + JSON.stringify(questions));
+  check(questions.some(q => /Remplacer vos \d+ brebis par .* sur tous vos appareils \?$/.test(q)), nom + ' : question d\'import « sur tous vos appareils », obtenu ' + JSON.stringify(questions));
   questions.forEach(q => { const t = tutoiement(q); check(!t, nom + ' : aucun tutoiement dans les questions, trouvé ' + t); });
   check(!erreurs.length, nom + ' : aucune erreur JS : ' + erreurs.join(' | '));
   console.log('A. ' + nom + ' : Synchro et sauvegarde au vouvoiement, nouveau texte et nouvelle question');

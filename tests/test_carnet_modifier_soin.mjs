@@ -3,6 +3,7 @@
    animal, historique à jour), Suppr. (tout le lot) ; agneau sans n° compris ; suppression en UN geste, bandeau 6 s « Annuler » = soins exacts d'avant ;
    un champ vidé à la modification est retiré du soin (soinModifie) ; suppression depuis la fiche : l'historique collectif suit ; « Voir tous les soins ».
    saveData REMPLACÉ ; jeu synthétique (indicatif 000456), aucune donnée réelle. */
+import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -41,7 +42,7 @@ for (const mobile of [true, false]) {
     if (ordonnance) await p.selectOption('#cs-ordonnance', ordonnance);
     await p.click('#cs-suivant'); await p.waitForSelector(mobile ? '#cs-cards' : '#cs-table');
     for (const e of eids) await p.click((mobile ? '#cs-cards .sheep-item' : '#cs-table tr.clic') + `[data-eid="${e}"]`);
-    await p.click('#cs-enregistrer'); await p.waitForSelector('#cs-dernier-lot');
+    await p.click('#cs-enregistrer'); await repondreQuestion(p); await p.waitForSelector('#cs-dernier-lot');
     await p.click('#cs-onglet-soins'); await p.waitForSelector(SOINS);   // les soins enregistrés sont dans l'onglet « Soins réalisés »
   };
   const san = i => p.evaluate(i => JSON.parse(JSON.stringify(DB.brebis[i].sanitaire)), i);

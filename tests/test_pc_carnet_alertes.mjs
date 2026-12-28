@@ -6,6 +6,7 @@
    - import contrôle laitier : liste (sans rien modifier) des contrôles tombant pendant un délai d'attente du lait (PC) ;
    - mobile : alerte de vente aussi (individuel, collectif, agneau, agnelle), jamais bloquante ; sans alerte l'écran reste identique (test_alertes_mobile_reference).
    saveData est REMPLACÉ par un compteur (rien n'est persisté). Jeu synthétique, aucun EID réel. */
+import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 
@@ -79,9 +80,11 @@ await t('Autoconsommation'); check(await page.evaluate(() => !!document.getEleme
 await t('Mort'); check(await page.evaluate(() => !document.getElementById('alerte-vente-delai')), 'Mort : pas d\'alerte');
 await t('Perte'); check(await page.evaluate(() => !document.getElementById('alerte-vente-delai')), 'Perte : pas d\'alerte');
 // jamais bloquante : on valide la vente malgré l'alerte, la date saisie n'est pas corrigée
+await page.clock.setFixedTime(new Date('2026-10-10T09:00:00'));   // une vente ne se saisit jamais à l'avance (refus, 27/12) : l'horloge est au jour de la vente
 await t('Vente'); await page.fill('#f-date', '2026-10-10');
 await page.click('#acheteur-list .chip');
 await page.click('#btn-save-mouvement');
+check(/Délai d'attente viande/.test(await repondreQuestion(page)), 'une seule brebis sous délai : une question, rien n\'est bloqué');
 await page.waitForFunction(() => DB.brebis[0].mouvements.some(x => x.type === 'Vente'));
 const mv = await page.evaluate(() => DB.brebis[0].mouvements.find(x => x.type === 'Vente'));
 check(mv.date === '2026-10-10' && mv.acheteur === 'Acheteur test', 'la vente est enregistrée telle que saisie (alerte non bloquante, date non corrigée) : ' + JSON.stringify(mv));
@@ -115,7 +118,7 @@ await page.fill('#lambsortie-date', '2026-10-24');
 check(await page.evaluate(() => !document.getElementById('alerte-vente-delai')), 'le 23/10 : plus d\'alerte');
 await page.fill('#lambsortie-date', '2026-10-05');
 await page.click('#lambsortie-acheteur-list .chip');
-await page.click('#lambsortie-confirm');
+await page.click('#lambsortie-confirm'); await repondreQuestion(page);
 await page.waitForFunction(() => window.__lamb.mouvements.some(x => x.type === 'Vente'));
 check(await page.evaluate(() => window.__lamb.mouvements.find(x => x.type === 'Vente').date === '2026-10-05'), 'vente de l\'agneau enregistrée malgré l\'alerte, date non corrigée');
 // le soin Séléphérol existant n'a pas été modifié
@@ -183,7 +186,7 @@ const venteMobile = await page.evaluate(async () => {
   window.electronAPI.isDesktop = false;
   currentSheepId = 'C'; editContext = null; render('add-mouvement');
   document.querySelector('.type-opt[data-val="Vente"]').click(); document.getElementById('f-date').value = '2026-10-10'; document.getElementById('f-date').dispatchEvent(new Event('input'));
-  document.querySelector('#acheteur-list .chip').click(); document.getElementById('btn-save-mouvement').click();
+  document.querySelector('#acheteur-list .chip').click(); document.getElementById('btn-save-mouvement').click(); document.getElementById('qc-oui').click();
   await new Promise(r => setTimeout(r, 100));
   window.electronAPI.isDesktop = true;
   const m = DB.brebis[2].mouvements.find(x => x.type === 'Vente'); return m ? m.date : null;

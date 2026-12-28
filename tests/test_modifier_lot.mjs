@@ -58,7 +58,7 @@ for (const pc of [true, false]) {
     await page.evaluate(c => { document.querySelectorAll('.sheet-overlay, .sup-snack').forEach(x => x.remove()); if (typeof mvMobEtat !== 'undefined') mvMobEtat = { cat: c, type: '', q: '', nb: 20, etendu: false, ouverts: new Set(), message: '' }; render('inventaire'); }, cat);
     await page.click((pc ? '.mv-modifier-lot' : '.mm-modifier-lot') + '[data-id="' + await page.evaluate(c => LOT[c], cat) + '"]');
   };
-  const continuer = async (date, acheteur) => { await page.fill('#ml-date', date); if (acheteur) await page.selectOption('#ml-acheteur', acheteur); await page.click('#ml-continuer'); };
+  const continuer = async (date, acheteur) => { await page.fill('#ml-date', date); if (acheteur) await page.selectOption('#ml-acheteur', acheteur); await page.waitForTimeout(320); await page.click('#ml-continuer'); };
   const texte = s => page.evaluate(x => { const e = document.querySelector(x); return e ? e.innerText.replace(/\s+/g, ' ').trim() : ''; }, s);
   const dates = cat => page.evaluate(c => [...new Set(mouvementsDuLotMv(LOT[c]).map(x => x.m.date + '|' + (x.m.acheteur || '')))], cat);
   const intact = () => page.evaluate(() => JSON.stringify(DB) === AVANT);
@@ -80,7 +80,7 @@ for (const pc of [true, false]) {
   check(suit.includes('Document de circulation du 23/12/2026 · Acheteur C'), T + ' : document annoncé');
   check(await intact(), T + ' : l\'aperçu n\'écrit rien');
   await page.click('#ml-revenir'); eq(await page.inputValue('#ml-date'), T17, T + ' : Revenir garde la date'); await page.click('#ml-continuer');
-  await page.click('#ml-valider'); await page.waitForTimeout(50);
+  await page.waitForTimeout(320); await page.click('#ml-valider'); await page.waitForTimeout(50);
   check((await texte('.sup-snack')).includes('Lot modifié : 6 agneaux · 17/12/2026'), T + ' : bandeau');
   eq(await dates('agneaux'), [T17 + '|Acheteur C'], T + ' : les 6 mouvements');
   eq(await page.evaluate(() => ['A', 'B', 'C', 'F', 'G'].map(i => S(i).miseTraite[0].date.slice(8))), ['17', '22', '23', '17', '17'], T + ' : traites : calculées suivies, posée à la main et mère avec un agneau inchangées');
@@ -96,25 +96,25 @@ for (const pc of [true, false]) {
   await remise(); await ouvrir('agneaux'); await continuer(T23, 'Acheteur D');
   eq(await texte('#ml-recap'), '6 agneaux, acheteur : Acheteur C → Acheteur D', T + ' : acheteur seul');
   check(!(await texte('#ml-suit')).includes('mise'), T + ' : acheteur seul : aucune traite touchée');
-  await page.click('#ml-valider'); eq(await dates('agneaux'), [T23 + '|Acheteur D'], T + ' : acheteur écrit partout');
+  await page.waitForTimeout(320); await page.click('#ml-valider'); eq(await dates('agneaux'), [T23 + '|Acheteur D'], T + ' : acheteur écrit partout');
   // un animal corrigé à part est annoncé puis remplacé
   await page.evaluate(() => { mouvementsDuLotMv(LOT.agneaux)[0].m.date = '2026-12-20'; });
   await ouvrir('agneaux'); await continuer(T17, 'Acheteur C');
   check((await texte('#ml-avertit')).includes('1 agneau déjà corrigé à part') && (await texte('#ml-avertit')).includes('20/12/2026'), T + ' : animal corrigé à part annoncé');
-  await page.click('#ml-valider'); eq(await dates('agneaux'), [T17 + '|Acheteur C'], T + ' : tous à la nouvelle date et au nouvel acheteur');
+  await page.waitForTimeout(320); await page.click('#ml-valider'); eq(await dates('agneaux'), [T17 + '|Acheteur C'], T + ' : tous à la nouvelle date et au nouvel acheteur');
 
   // ---------- 3. brebis (mort, sans acheteur ; date de saisie jamais une entrée ; marques datées de la sortie), béliers (entrée), agnelles archivées
   await remise(); await ouvrir('brebis');
   check(!(await page.$('#ml-acheteur')), T + ' : mort : pas d\'acheteur');
   await continuer(T17);
   check((await texte('#ml-avertit')).includes('Vaccin Test'), T + ' : brebis : soin postérieur'); check((await texte('#ml-suit')).includes('2 marques'), T + ' : brebis : marques qui suivent : ' + await texte('#ml-suit'));
-  await page.click('#ml-valider');
+  await page.waitForTimeout(320); await page.click('#ml-valider');
   eq(await page.evaluate(() => [S('V1').videesDefinitives[0].date, S('V2').reproInconnue[0].date, S('V3').mouvements[1].date, S('V3').statut, mortaliteBrebisCampagne().mortes]), [T17, T17, T17, 'morte', 3], T + ' : brebis : marques, statut et mortalité');
   await page.click('#sup-snack-annuler'); check(await intact(), T + ' : brebis : Annuler exact');
   await remise(); await ouvrir('beliers'); await continuer(T17);
   check((await texte('#ml-refus')).includes('n°41002 : entré le 18/12/2026') && !(await texte('#ml-refus')).includes('41001'), T + ' : bélier entré après : refusé');
-  await continuer('2026-12-19'); await page.click('#ml-valider'); eq(await dates('beliers'), ['2026-12-19|Acheteur D'], T + ' : béliers');
-  await remise(); await ouvrir('agnelles'); await continuer(T17, 'Acheteur C'); await page.click('#ml-valider');
+  await continuer('2026-12-19'); await page.waitForTimeout(320); await page.click('#ml-valider'); eq(await dates('beliers'), ['2026-12-19|Acheteur D'], T + ' : béliers');
+  await remise(); await ouvrir('agnelles'); await continuer(T17, 'Acheteur C'); await page.waitForTimeout(320); await page.click('#ml-valider');
   eq(await page.evaluate(() => [Object.keys(DB.registre.agnelles).length, DB.agnelles.length, registreMouvementsRows().filter(r => r.type === 'Vente reproduction').map(r => r.date + r.detail)]), [2, 0, [T17 + 'Acheteur C', T17 + 'Acheteur C']], T + ' : agnelles archivées : registre à la nouvelle date');
   await page.click('#sup-snack-annuler'); check(await intact(), T + ' : agnelles : Annuler exact');
 
@@ -122,19 +122,19 @@ for (const pc of [true, false]) {
   const docs = () => page.evaluate(() => documentsCirculationCalcules().docs.filter(x => x.agneaux.length).map(x => [x.doc.id.startsWith('p:') ? 'proposé' : x.doc.id, x.doc.date, x.items.length, x.etat, x.change]));
   await remise();
   await page.evaluate(() => { const x = documentsCirculationCalcules().docs.find(d => d.agneaux.length); const nd = materialiserDocumentCirculation(x, { heure: '08:30' }); window.ID = nd.id; });
-  await ouvrir('agneaux'); await continuer(T17); await page.click('#ml-valider');
+  await ouvrir('agneaux'); await continuer(T17); await page.waitForTimeout(320); await page.click('#ml-valider');
   let D = await docs(); eq([D.length, D[0][1], D[0][2], D[0][4]], [1, T17, 6, false], T + ' : document ouvert : même document, nouvelle date');
   eq(await page.evaluate(() => [documentsCirculationCalcules().docs.find(d => d.agneaux.length).doc.id === ID, documentsCirculationCalcules().docs.find(d => d.agneaux.length).doc.heure]), [true, '08:30'], T + ' : ses champs restent');
   // document partagé avec d'autres animaux (béliers, même jour, même acheteur) : seuls ceux du lot le quittent
   await remise();
   await page.evaluate(() => { mouvementsDuLotMv(LOT.beliers).forEach(x => { x.m.acheteur = 'Acheteur C'; }); materialiserDocumentCirculation(documentsCirculationCalcules().docs.find(d => d.agneaux.length), { heure: '08:30' }); });
   await ouvrir('agneaux'); await continuer(T17); check((await texte('#ml-suit')).includes('ceux du lot le quittent'), T + ' : document partagé annoncé');
-  await page.click('#ml-valider');
+  await page.waitForTimeout(320); await page.click('#ml-valider');
   eq(await page.evaluate(() => documentsCirculationCalcules().docs.filter(x => x.partenaire === 'Acheteur C').map(x => [x.doc.date, x.items.length, x.doc.heure || ''])), [[T23, 2, '08:30'], [T17, 6, '']], T + ' : document partagé : chacun à sa date, sans doublon');
   await remise();
   await page.evaluate(() => { const x = documentsCirculationCalcules().docs.find(d => d.agneaux.length); materialiserDocumentCirculation(x, { valideLe: '2026-12-23' }); });
   await ouvrir('agneaux'); await continuer(T17); check((await texte('#ml-avertit')).includes('déjà validé'), T + ' : document validé : averti');
-  await page.click('#ml-valider'); D = await docs(); eq([D.length, D[0][1], D[0][3], D[0][4]], [1, T23, 'valide', true], T + ' : validé : figé, « modifié depuis la validation »');
+  await page.waitForTimeout(320); await page.click('#ml-valider'); D = await docs(); eq([D.length, D[0][1], D[0][3], D[0][4]], [1, T23, 'valide', true], T + ' : validé : figé, « modifié depuis la validation »');
   await page.evaluate(() => { const x = documentsCirculationCalcules().docs.find(d => d.agneaux.length); materialiserDocumentCirculation(x, { valideLe: undefined }); });
   D = await docs(); eq([D[0][1], D[0][2], D[0][4]], [T17, 6, false], T + ' : rouvert : il prend la nouvelle date');
   // un seul mouvement corrigé à part : il quitte le document ouvert, sans doublon
@@ -143,14 +143,14 @@ for (const pc of [true, false]) {
 
   // ---------- 5. écriture refusée par l'appareil, puis « Réessayer »
   await remise(); await ouvrir('agneaux'); await continuer(T17);
-  await page.evaluate(() => { window.refuser = true; }); await page.click('#ml-valider');
+  await page.evaluate(() => { window.refuser = true; }); await page.waitForTimeout(320); await page.click('#ml-valider');
   check((await texte('#saisie-non-enregistree')).includes('NON enregistrée') && !(await page.$('.sup-snack')), T + ' : refus de l\'appareil dit, pas de bandeau');
-  await page.evaluate(() => { window.refuser = false; }); await page.click('#sne-reessayer');
+  await page.evaluate(() => { window.refuser = false; }); await page.waitForTimeout(320); await page.click('#sne-reessayer');
   eq(await dates('agneaux'), [T17 + '|Acheteur C'], T + ' : Réessayer'); check((await texte('.sup-snack')).includes('Lot modifié'), T + ' : bandeau après Réessayer');
   await page.click('#sup-snack-annuler'); check(await intact(), T + ' : puis Annuler exact');
   // changé sur un autre appareil pendant l'aperçu : relire, rien d'écrit
   await remise(); await ouvrir('agneaux'); await continuer(T17); await page.evaluate(() => { DB.mouvementsCollectifs.find(l => l.id === LOT.agneaux).acheteur = 'Acheteur D'; });
-  await page.click('#ml-valider'); check((await texte('#ml-erreur')).includes('autre appareil'), T + ' : lot changé ailleurs : relire'); eq(await dates('agneaux'), [T23 + '|Acheteur C'], T + ' : rien d\'écrit');
+  await page.waitForTimeout(320); await page.click('#ml-valider'); check((await texte('#ml-erreur')).includes('autre appareil'), T + ' : lot changé ailleurs : relire'); eq(await dates('agneaux'), [T23 + '|Acheteur C'], T + ' : rien d\'écrit');
   // rien ne déborde, boutons de 44 px sur mobile
   if (!pc) { check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), T + ' : pas de défilement sur le côté'); check(await page.evaluate(() => [...document.querySelectorAll('#modifier-lot .btn')].every(b => b.getBoundingClientRect().height >= 44)), T + ' : boutons 44 px'); }
 
@@ -160,7 +160,7 @@ for (const pc of [true, false]) {
     await page.evaluate(() => { document.querySelectorAll('.sheet-overlay, .sup-snack').forEach(x => x.remove()); window.AVANT = JSON.stringify(DB); });
     await page.evaluate(([c, x]) => ouvrirModificationMouvementMv(mouvementsPassesPc().find(r => r.cle === c && r.eid === EID(x))), [cat, n]);
   };
-  const enregistrer = async date => { await page.fill('#f-date', date); await page.click('#btn-save-mouvement'); await page.waitForTimeout(30); };
+  const enregistrer = async date => { await page.fill('#f-date', date); await page.waitForTimeout(320); await page.click('#btn-save-mouvement'); await page.waitForTimeout(30); };
   const mvt = (cat, n) => page.evaluate(([c, x]) => { const y = mouvementsDuLotMv(LOT[c]).find(z => z.eid === EID(x)); return y ? [y.m.date, y.m.acheteur || '', y.m.destination || ''] : null; }, [cat, n]);
   await seul('agneaux', '71006', () => { mouvementsDuLotMv(LOT.agneaux).find(x => x.eid === EID('71006')).m.destination = 'boucherie'; });
   await enregistrer(T17);
@@ -168,7 +168,7 @@ for (const pc of [true, false]) {
   check((await texte('#ml-suit')).includes('1 mise à la traite') && (await texte('#ml-suit')).includes('31005') && (await texte('#ml-suit')).includes('celui-ci le quitte pour un document à part'), T + ' : un seul : mère adoptive et document montrés : ' + await texte('#ml-suit'));
   check(await intact(), T + ' : un seul : rien d\'écrit avant de valider');
   await page.click('#ml-revenir'); check(await intact() && await page.isVisible('#btn-save-mouvement'), T + ' : un seul : Revenir garde le formulaire');
-  await page.click('#btn-save-mouvement'); await page.waitForTimeout(30); await page.click('#ml-valider'); await page.waitForTimeout(50);
+  await page.click('#btn-save-mouvement'); await page.waitForTimeout(30); await page.waitForTimeout(320); await page.click('#ml-valider'); await page.waitForTimeout(50);
   eq([await mvt('agneaux', '71006'), await page.evaluate(() => S('F').miseTraite[0].date), await page.evaluate(() => currentView), await page.evaluate(() => mouvementsDuLotMv(LOT.agneaux).length)], [[T17, 'Acheteur C', 'boucherie'], T17, 'agneau-detail', 6], T + ' : un seul : date, traite de la mère, lot et destination gardés, retour sur la fiche');
   check((await texte('.sup-snack')).includes('Mouvement modifié : Agneau n°71006'), T + ' : un seul : bandeau');
   await page.evaluate(() => { DB = JSON.parse(JSON.stringify(DB)); }); await page.click('#sup-snack-annuler'); await page.waitForTimeout(50);
@@ -182,11 +182,11 @@ for (const pc of [true, false]) {
   await enregistrer(T17); check((await texte('#ml-rouge')).includes('Intramicine') && (await texte('#ml-avertit')).includes('Vaccin Test'), T + ' : un seul : délai viande et soin postérieur montrés');
   await page.evaluate(() => document.querySelector('#modifier-mouvement')?.remove());
   // bélier : reste dans son lot ; brebis : date de saisie jamais une entrée, statut gardé, marque datée de la sortie
-  await seul('beliers', '41001'); await enregistrer('2026-12-19'); if (await page.$('#ml-valider')) await page.click('#ml-valider');
+  await seul('beliers', '41001'); await enregistrer('2026-12-19'); if (await page.$('#ml-valider')) { await page.waitForTimeout(320); await page.click('#ml-valider'); }
   eq(await mvt('beliers', '41001'), ['2026-12-19', 'Acheteur D', ''], T + ' : bélier seul : date changée, toujours dans son lot');
-  await seul('brebis', '21003'); await enregistrer(T17); if (await page.$('#ml-valider')) await page.click('#ml-valider');
+  await seul('brebis', '21003'); await enregistrer(T17); if (await page.$('#ml-valider')) { await page.waitForTimeout(320); await page.click('#ml-valider'); }
   eq([await mvt('brebis', '21003'), await page.evaluate(() => S('V3').statut)], [[T17, '', ''], 'morte'], T + ' : brebis seule : date de saisie d\'entrée jamais un refus, statut gardé');
-  await seul('brebis', '21001'); await enregistrer(T17); check((await texte('#ml-suit')).includes('1 marque'), T + ' : brebis seule : marque montrée'); await page.click('#ml-valider');
+  await seul('brebis', '21001'); await enregistrer(T17); check((await texte('#ml-suit')).includes('1 marque'), T + ' : brebis seule : marque montrée'); await page.waitForTimeout(320); await page.click('#ml-valider');
   eq(await page.evaluate(() => S('V1').videesDefinitives[0].date), T17, T + ' : brebis seule : marque « vide » suivie');
   // une date d'entrée corrigée ne perd pas ses repères
   await remise(); await page.evaluate(() => { currentBelierId = 'X1'; const e = DB.beliers[0].mouvements[0]; e.cause = 'Import Nouveaux animaux (achetée)'; e.importNature = 'achat'; e.provenance = 'Acheteur C'; editBelierContext = { kind: 'mouvements', idx: 0 }; render('add-mouvement-belier'); });

@@ -3,6 +3,7 @@
    « Nouveau mouvement » (chips catégorie / type, date, acheteur ou cause, animaux concernés : sélection, recherche par n° ou n° SIEOL, tout cocher, bip en série, bandeau de délai
    d'attente, barre fixe Annuler / Valider N…). Mêmes données et mêmes fonctions que la page PC : chaque chiffre, chaque texte de confirmation, chaque écriture est comparé à la page PC
    chargée avec le MÊME jeu. Parcours : sélection, bip en série, délai d'attente, annulation d'un groupé (y compris partiellement archivé). saveData REMPLACÉ, jeu SYNTHÉTIQUE, aucune donnée réelle. */
+import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -328,17 +329,17 @@ await saisieMob();
 await mob.click('#mn-liste .mn-it >> nth=1');
 check((await mob.textContent('#mn-valider')) === 'Valider 2 ventes', 'libellé au pluriel : ' + await mob.textContent('#mn-valider'));
 const selMob = await mob.evaluate(() => [...document.querySelectorAll('#mn-liste .mn-it.on .mn-num')].map(n => n.textContent.replace('n°', '')));
-mob.reponse = false; mob.confirms.length = 0; await mob.click('#mn-valider');
-check(mob.confirms.length === 1 && await intact(mob), 'Valider demande une confirmation ; refusée : rien n\'est écrit');
+mob.confirms.length = 0; await mob.click('#mn-valider');
+const qMob = await repondreQuestion(mob, false);
+check(/Vendre 2 brebis à Boucherie Martin le /.test(qMob) && mob.confirms.length === 0 && await intact(mob), 'Valider un lot : une question qui résume ; « Revenir » : rien n\'est écrit : ' + qMob);
 // même sélection sur la page PC
 await pc.evaluate(() => { mvPcEtat = null; render('inventaire'); });
 await pc.click('.mv-type[data-val="Vente"]'); await pc.selectOption('#mv-acheteur', 'Boucherie Martin');
 for (const n of selMob) { await pc.fill('#mv-q', n); await pc.click('#mv-table tr.clic >> nth=0'); }
 await pc.fill('#mv-q', '');
-pc.reponse = false; pc.confirms.length = 0; await pc.click('#mv-valider');
-eq(mob.confirms[0], pc.confirms[0], 'texte de confirmation identique à celui de la page PC');
-mob.reponse = true; pc.reponse = true;
-await mob.click('#mn-valider'); await pc.click('#mv-valider'); await pc.waitForTimeout(150);
+await pc.click('#mv-valider');
+eq(qMob, await repondreQuestion(pc, false), 'question identique à celle de la page PC');
+await pc.waitForTimeout(320); await mob.click('#mn-valider'); await repondreQuestion(mob); await pc.click('#mv-valider'); await repondreQuestion(pc); await pc.waitForTimeout(150);
 const ecrit = page => page.evaluate(() => ({
   brebis: DB.brebis.filter(b => b.mouvements.some(m => m.acheteur === 'Boucherie Martin')).map(b => [b.eid, b.statut, JSON.stringify(b.mouvements.filter(m => m.acheteur === 'Boucherie Martin').map(m => [m.type, m.date, m.cause || null, m.acheteur, !!m.collectifId]))]).sort(),
   lots: DB.mouvementsCollectifs.filter(l => l.acheteur === 'Boucherie Martin').map(l => [l.categorie, l.annulable, l.type, l.cause, l.acheteur, l.date, l.membres.slice().sort()])
@@ -360,7 +361,7 @@ await mob.click('#mn-liste .mn-it >> nth=0');
 eq([await lib('Mort'), await lib('Vente reproduction'), await lib('Perte'), await lib('Autoconsommation')], ['Valider 1 mort', 'Valider 1 vente repro', 'Valider 1 perte', 'Valider 1 autoconsommation'], 'libellés du bouton selon le type');
 await mob.click('#mn-categories [data-cat="agneaux"]'); await mob.click('#mn-types [data-val="Vente"]'); await mob.click('#mn-liste .mn-it >> nth=0'); await mob.click('#mn-liste .mn-it >> nth=1');
 eq(await mob.textContent('#mn-valider'), 'Valider 2 agneaux vendus', 'agneaux : « Valider 2 agneaux vendus »');
-await mob.selectOption('#mn-acheteur', 'Acheteur C'); mob.reponse = true; await mob.click('#mn-valider');
+await mob.selectOption('#mn-acheteur', 'Acheteur C'); mob.reponse = true; await mob.click('#mn-valider'); await repondreQuestion(mob);
 const agn = await mob.evaluate(() => ({ vues: currentView, vendus: DB.brebis.flatMap(b => (b.agnelages || []).flatMap(a => a.lambs)).filter(l => l.statutFinal === 'vendu').length, cat: document.querySelector('#mm-cats .tab-btn.active').textContent, cartes: document.querySelectorAll('#mm-liste .mm-lot').length }));
 check(agn.vues === 'inventaire' && agn.vendus === 3 && agn.cat === 'Agneaux' && agn.cartes === 1, 'agneaux : 2 agneaux vendus (+1 déjà vendu), liste ouverte sur Agneaux, une carte de lot : ' + JSON.stringify(agn));
 console.log('OK 13 Annuler revient à la liste sans écrire ; libellés « Valider N … » par type (morte, vente repro, perte, autoconsommation, agneaux vendus) ; agneaux : Vendu + acheteur.');
