@@ -1,6 +1,6 @@
 # État d'avancement — Ovilog (document de passation)
 
-*Mis à jour le 27/12/2026. Ce fichier sert de mémoire d'une session à l'autre : où en est le projet, ce qui attend une décision, comment on travaille. Les règles détaillées de l'appli sont dans `CLAUDE.md` (relu à chaque session) ; le rôle de chaque test dans `tests/README.md` ; les écrans restant à migrer vers la charte dans `docs/ecrans_a_migrer.md`. Le dépôt est PUBLIC : n'y écrire aucune adresse e-mail, aucun mot de passe ni aucune donnée d'élevage réelle.*
+*Mis à jour le 28/12/2026. Ce fichier sert de mémoire d'une session à l'autre : où en est le projet, ce qui attend une décision, comment on travaille. Les règles détaillées de l'appli sont dans `CLAUDE.md` (relu à chaque session) ; le rôle de chaque test dans `tests/README.md` ; les écrans restant à migrer vers la charte dans `docs/ecrans_a_migrer.md`. Le dépôt est PUBLIC : n'y écrire aucune adresse e-mail, aucun mot de passe ni aucune donnée d'élevage réelle.*
 
 ---
 
@@ -15,11 +15,15 @@ Plan validé par le propriétaire le 27/12, un commit par lot. Ordre : 1, 3, 2, 
 - **Lot 4 (fait, validé)** : vente ou mort future, sortie sans date ou avant la naissance refusées ; date douteuse = UNE question « Date à vérifier », jamais deux de suite (`test_dates_impossibles`).
 - **Écran « Changement de campagne » (codé, à montrer avant de pousser)** : « Voir la fiche » et « C'est vu » seulement ; la saisie vue reste archivée sur l'appareil, avec Annuler. « Prendre la saisie hors réseau » : abandonné par le propriétaire.
 - **Ordre validé le 27/12** : raccourcis, lot 5, lot 7, « Confirmer ? » (lot à part), lot 8. Rien de cela n'est poussé avant d'avoir été montré au propriétaire. Puis (28/12) : saisie commencée jamais perdue (`test_saisie_commencee`) et lot 6, un commit chacun.
-- **Lot 8 (codé, à montrer)** : petites corrections de l'audit (dates en entier, modèles Excel à barres, Synthèse d'un compte vide, vide définitive datée de la sortie, première configuration, dates de campagne sur petit téléphone, « roster »).
-- **« Confirmer ? » (codé, à montrer)** : un animal = aucune question, plusieurs = une seule qui résume, bandeau Annuler exact.
-- **Lot 7 (codé, à montrer)** : doublons nés hors réseau (fiche créée deux fois, vendu / mort, même n° sur deux agneaux) dans l'écran des doublons.
-- **Lot 5 (codé, à montrer)** : la date de mise bas corrigée fait suivre naissance, soins au bouclage et mise à la traite, en une question ; carte des naissances déjà décalées.
-- **Raccourcis des lots 2 et Imports (codés, à montrer avant de pousser)** : bandeau au lieu du message, écran sans « Reportées », « Vos autres appareils » seulement s'il y en a, une phrase pour restaurer, moins de messages à l'import.
+- **Lot 8 (fait, poussé le 28/12)** : petites corrections de l'audit (dates en entier, modèles Excel à barres, Synthèse d'un compte vide, vide définitive datée de la sortie, première configuration, dates de campagne sur petit téléphone, « roster »).
+- **« Confirmer ? » (fait, poussé le 28/12)** : un animal = aucune question, plusieurs = une seule qui résume, bandeau Annuler exact.
+- **Lot 7 (fait, poussé le 28/12)** : doublons nés hors réseau (fiche créée deux fois, vendu / mort, même n° sur deux agneaux) dans l'écran des doublons.
+- **Lot 5 (fait, poussé le 28/12)** : la date de mise bas corrigée fait suivre naissance, soins au bouclage et mise à la traite, en une question ; carte des naissances déjà décalées.
+- **Raccourcis des lots 2 et Imports (faits, poussés le 28/12)** : bandeau au lieu du message, écran sans « Reportées », « Vos autres appareils » seulement s'il y en a, une phrase pour restaurer, moins de messages à l'import.
+- **Poussé le 28/12 (accord du propriétaire)** : raccourcis, lots 5, 7, 8 et 6, « Confirmer ? », saisie commencée. Tests GitHub des tours 599 et 600 en échec (le robot cliquait deux fois au même endroit en moins de 300 ms ; l'appli n'est pas en cause), donc aucune version 1.0.600. Correction : `tests/lib/comme_une_main.mjs`.
+- **Bip pendant une saisie commencée (maquette montrée, rien de codé)** : attend l'accord du propriétaire. Nommer la brebis non prise ; à l'écho, jamais de question, la suivante s'ouvre et « … pas enregistré · Reprendre » ; n° inconnu : aucune question ; bip d'une brebis dans la case du n° de l'agneau : le n° tapé reste.
+- **Pour plus tard, sans coder (propriétaire, 28/12)** : brouillon si Android ferme l'appli pendant une saisie. À la réouverture, la saisie commencée est proposée (« Reprendre » | « Effacer »), jamais enregistrée toute seule.
+- **Petits défauts de l'audit qui restent** : supprimer un lot de reproduction sans « Annuler » ; lot « 4 agneaux » après l'annulation d'un seul ; « Export Excel » des Mouvements limité à l'onglet sur mobile ; saisies en attente d'envoi pas dites à l'Accueil ; dernières boîtes `confirm()` ; message anglais d'un PDF abîmé ; document racine `users/{uid}` hors du verrou de version. Avant le grand public : historique Git.
 - **Pour plus tard, sans coder** : simplifier les imports pour les éleveurs peu à l'aise en informatique. Un seul bouton « Importer » qui reconnaît le fichier, démarrage sans Excel (bip en série ou saisie dans Ovilog), aperçu en mots simples, Annuler.
 
 ---
