@@ -4,6 +4,7 @@ Où : PC
 
 - Tapez le n° de la brebis, puis Entrée. Le reste est comme sur le téléphone : « Mise bas » ou « Avortement », date, code de
   reproduction (posé d'office ou question), une carte par agneau, « Mort-né ».
+- Un autre n° tapé pendant une saisie : Ovilog demande de rester ou de passer, avec les deux n°. Un n° inconnu ne change pas la saisie.
 - Date future ou hors de la campagne : « Date à vérifier », à vous de trancher. Même question depuis la fiche de la brebis, aussi si
   elle est déjà sortie du troupeau.
 - La liste montre les 10 dernières mises bas de la campagne, puis « Voir toutes ».

@@ -1,7 +1,7 @@
 /* Une saisie commencée ne se perd jamais sans le dire (demande du propriétaire, 27/12/2026 : nombre d'avortons) : jeu SYNTHÉTIQUE, gestes réels (doigt, souris, clavier).
    1) retour Android, menu, logo, flèche, tuile « Identifier » depuis Mises bas, Échographies et la fiche : « Quitter sans enregistrer ? » dès qu'un champ est touché, même
       redessiné par un choix voisin ; « Continuer la saisie » garde tout ; rien touché = aucune question ;
-   2) bip : le champ de scan ne reprend pas le curseur à une case ; la même brebis deux fois = la saisie reste ; une autre brebis = la question ;
+   2) bip : le champ de scan ne reprend pas le curseur à une case ; la même brebis deux fois = la saisie reste ; une autre brebis = la question (mises bas) ;
    3) double appui sur « Enregistrer » : une seule mise bas, et rien d'autre ne s'ouvre dessous (« Supprimer » d'une ligne sur PC) ;
    4) clavier Ovilog (mobile) : toucher « Enregistrer » ou « Femelle » clavier ouvert touche bien ce bouton (la page ne bouge pas sous le doigt) ;
    5) « Mort-né » touché par erreur puis retiré : n° tapé et mère adoptive reviennent ; Identifier les agneaux : le n° tapé suit l'agneau touché. */
@@ -59,8 +59,7 @@ for (const pc of [false, true]) {
     await echo(); await p.tap('#btn-start-echo-session'); await p.fill('#scan-echo', E(31003)); await p.press('#scan-echo', 'Enter'); await p.tap('.stade-opt[data-val="Pleine"]');
     await sorties['retour Android'](); check(await question(p), 'échos : résultat choisi, la question vient'); await p.tap('#qs-continuer');
     await p.evaluate(e => onEidScanned(e), E(31003)); check(await p.evaluate(() => !!document.querySelector('.stade-opt.active')) && !(await question(p)), 'échos : même brebis bipée deux fois, le résultat choisi reste');
-    await p.evaluate(e => onEidScanned(e), E(31004)); check(await question(p), 'échos : autre brebis bipée, la question vient');
-    await p.tap('#qs-quitter'); check(/31004/.test(await p.textContent('#carte-echo-brebis, [data-brebis-trouvee]')), 'échos : « Quitter » passe à la brebis bipée');
+    await p.evaluate(e => onEidScanned(e), E(31004)); check(!(await question(p)) && /31004/.test(await p.textContent('#carte-echo-brebis, [data-brebis-trouvee]')), 'échos : autre brebis bipée, aucune question (détail : test_bip_pendant_saisie)');
   }
 
   // 2. bip pendant la saisie

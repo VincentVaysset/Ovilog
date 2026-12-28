@@ -41,5 +41,5 @@ Où : Mobile
 
 - Dans les champs de numéros et de quantités, Ovilog ouvre son propre clavier de chiffres : « Suivant » passe au champ suivant.
 - Le bouton Retour d'Android fait comme la flèche de l'en-tête. Sur l'Accueil : « Appuyez encore sur Retour pour quitter Ovilog ».
-- Quitter une saisie commencée (flèche, retour du téléphone, menu, bip d'une autre brebis) : « Quitter sans enregistrer ? », avec « Continuer la saisie ».
+- Quitter une saisie commencée (flèche, retour du téléphone, menu) : « Quitter sans enregistrer ? », avec « Continuer la saisie ».
 - En bas des pages longues : « Revenir en haut ».

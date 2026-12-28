@@ -11,7 +11,8 @@ export const jouerBloque = (page, mise, geste) => page.evaluate(async ({ mise, g
     const f = [];
     if (!refus) f.push('aucune écriture refusée (geste pas joué ?)');
     if (localStorage.getItem(DB_KEY) !== texte) f.push('stockage changé');
-    if (JSON.stringify(DB) !== JSON.stringify(migrateData(JSON.parse(texte)))) f.push('mémoire pas revenue aux données enregistrées');
+    const memoire = JSON.stringify(DB);   // mémoire = données enregistrées, relues (migrateData) ou jamais bougées (écho refusée : la fiche est remise aussitôt)
+    if (memoire !== texte && memoire !== JSON.stringify(migrateData(JSON.parse(texte)))) f.push('mémoire pas revenue aux données enregistrées');
     if (document.querySelector('.tri-snack')) f.push('bandeau « ' + document.querySelector('.tri-snack').innerText + ' »');
     if (document.getElementById('saisie-non-enregistree')) f.push('« NON enregistrée » au lieu de « Mise à jour obligatoire »');
     if (!/Mise à jour obligatoire/.test((document.getElementById('question-charte') || {}).innerText || '')) f.push('pas de message « Mise à jour obligatoire »');

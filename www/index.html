@@ -8843,6 +8843,17 @@ btnBack.onclick = () => {
    compte toujours : il est retrouvé dans l'écran. Une nouvelle saisie (« Enregistrer et suivante », autre brebis) repart de zéro (champsSaisieTouches.clear()).
    Les champs de recherche / scan et les réglages d'une séance d'échos ne comptent pas. */
 const champsSaisieTouches = new Set();
+/* Photo du formulaire juste avant le premier champ touché : remis exactement comme avant (choix touché puis retiré), il n'y a rien à perdre, donc aucune question.
+   Pas au Carnet : sa saisie vit sur plusieurs étapes et des listes filtrées, l'écran seul ne dit pas tout. Une photo différente = saisie commencée (le doute garde la question). */
+const CHOIX_SAISIE = '.opt-btn, .tab-btn, .chip, .sexe-opt, .sexe-opt-rapide, .avo-traite-btn, .repro-question-btn, .seg button';
+let photoAvantSaisie = null;
+function photoSaisie() {
+  return JSON.stringify([...app.querySelectorAll('input, select, textarea, ' + CHOIX_SAISIE)].filter(el => !el.matches('input') || !champRechercheSaisie(el)).map(el => [el.id, Object.assign({}, el.dataset),
+    el.matches('input, select, textarea') ? (/^(checkbox|radio)$/.test(el.type) ? el.checked : el.value) : [el.textContent, el.className, el.style.cssText, el.getAttribute('aria-pressed')]]));
+}
+function prendrePhotoSaisie() { if (!champsSaisieTouches.size && vueAvecSaisie(currentView) && currentView !== 'sanitaire') photoAvantSaisie = { vue: currentView, texte: photoSaisie() }; }
+['pointerdown', 'focusin', 'keydown'].forEach(t => document.addEventListener(t, prendrePhotoSaisie, true));
+let echoEnCoursRemplie = null;   // séance d'échos : son propre état (résultat, comptage, cas) dit s'il y a quelque chose à perdre
 const vueAvecSaisie = v => /^(add|edit)-/.test(v || '') || v === 'misebas-rapide' || v === 'identifier-agneaux' || v === 'echo-rapide' || v === 'sanitaire';   // mêmes écrans que vueDeSaisieEnCours (bloc de synchro), plus le Carnet
 const CASES_NUMERO_SAISIE = 'input.eid-input, input.eid-input-rapide, input.adopt-eid, input.adopt-eid-rapide, input.eid-input-ident, #input-eid';   // n° d'un agneau, de sa mère adoptive, d'une nouvelle fiche : une saisie, même bippée
 function champRechercheSaisie(el) { return !el.matches(CASES_NUMERO_SAISIE) && (/^scan-/.test(el.id || '') || CLAVIER_RECHERCHES.has(el.id) || /scann|recherch|filtr/i.test(el.getAttribute('placeholder') || '')); }
@@ -8857,7 +8868,7 @@ document.addEventListener('change', e => { if (e.isTrusted) noterChampSaisie(e.t
 document.addEventListener('click', e => {
   if (!e.isTrusted || !e.target.closest) return;
   if (e.target.closest('#clavier-ovilog .k') && clavierOvilog && clavierOvilog.el) { noterChampSaisie(clavierOvilog.el); return; }   // touche du clavier Ovilog : le champ servi est touché
-  const choix = e.target.closest('.opt-btn, .tab-btn, .chip, .sexe-opt, .sexe-opt-rapide, .avo-traite-btn, .repro-question-btn, .seg button');
+  const choix = e.target.closest(CHOIX_SAISIE);
   if (choix) noterChampSaisie(choix);
 }, true);
 // Champ touché puis redessiné : son remplaçant à l'écran (même id, sinon mêmes classes et même agneau / même valeur)
@@ -8870,26 +8881,29 @@ function champSaisieAffiche(el) {
 }
 function saisieCommencee() {
   if (!vueAvecSaisie(currentView)) return false;
-  for (const el of champsSaisieTouches) { if (champSaisieAffiche(el)) return true; }
-  return false;
+  if (currentView === 'echo-rapide' && document.getElementById('scan-echo') && echoEnCoursRemplie) return echoEnCoursRemplie();
+  if (![...champsSaisieTouches].some(champSaisieAffiche)) return false;
+  return !(currentView !== 'sanitaire' && photoAvantSaisie && photoAvantSaisie.vue === currentView && photoAvantSaisie.texte === photoSaisie());
 }
 // Tout geste qui abandonnerait la saisie en cours passe par ici : la question d'abord s'il y a quelque chose à perdre, sinon le geste tout de suite
-function quitterSaisiePuis(faire) { if (saisieCommencee()) demanderQuitterSaisie(faire); else faire(); }
-function demanderQuitterSaisie(quitter) {
+// o (bip d'une autre brebis) : { texte, rester, passer (libellés des boutons), siReste() }
+function quitterSaisiePuis(faire, o) { if (saisieCommencee()) demanderQuitterSaisie(faire, o); else faire(); }
+function demanderQuitterSaisie(quitter, o) {
+  o = o || {};
   if (document.getElementById('quitter-saisie')) return;
   const ov = document.createElement('div');
   ov.className = 'sheet-overlay'; ov.id = 'quitter-saisie';
   ov.innerHTML = `<div class="sheet-card" role="dialog" aria-labelledby="qs-titre">
       <div id="qs-titre" style="font-weight:700;font-size:16px;margin-bottom:6px;">Quitter sans enregistrer ?</div>
-      <div style="font-size:14px;color:var(--ch-texte2);margin-bottom:14px;">Ce que vous avez saisi sur cet écran ne sera pas enregistré.</div>
-      <button type="button" class="btn btn-primary" id="qs-continuer">Continuer la saisie</button>
-      <button type="button" class="btn btn-secondary" id="qs-quitter" style="margin-top:8px;">Quitter sans enregistrer</button>
+      <div style="font-size:14px;color:var(--ch-texte2);margin-bottom:14px;">${echapperHtml(o.texte || 'Ce que vous avez saisi sur cet écran ne sera pas enregistré.')}</div>
+      <button type="button" class="btn btn-primary" id="qs-continuer">${echapperHtml(o.rester || 'Continuer la saisie')}</button>
+      <button type="button" class="btn btn-secondary" id="qs-quitter" style="margin-top:8px;">${echapperHtml(o.passer || 'Quitter sans enregistrer')}</button>
     </div>`;
   document.body.appendChild(ov);
-  const fermer = () => ov.remove();
-  ov.querySelector('#qs-continuer').onclick = fermer;
+  const fermer = () => ov.remove(), rester = () => { fermer(); if (o.siReste) o.siReste(); };
+  ov.querySelector('#qs-continuer').onclick = rester;
   ov.querySelector('#qs-quitter').onclick = () => { fermer(); champsSaisieTouches.clear(); quitter(); };
-  ov.addEventListener('click', e => { if (e.target === ov) fermer(); });
+  ov.addEventListener('click', e => { if (e.target === ov) rester(); });
 }
 const retourEcranSansControle = btnBack.onclick;
 btnBack.onclick = () => quitterSaisiePuis(retourEcranSansControle);
@@ -8900,7 +8914,7 @@ document.getElementById('brand-lockup').onclick = () => quitterSaisiePuis(() => 
    puis la flèche retour (avec « Quitter sans enregistrer ? ») ; sur un écran de tête, l'Accueil ; sur l'Accueil, un deuxième appui (2,5 s) pour quitter. */
 let dernierRetourAccueil = 0;
 function fermerFenetreOuverte(fen) {
-  const bouton = [...fen.querySelectorAll('button')].find(b => b.classList.contains('sheet-close-btn') || /^(Annuler|Fermer|✕|×|Continuer la saisie)$/.test(b.textContent.trim()));
+  const bouton = fen.querySelector('#qs-continuer') || [...fen.querySelectorAll('button')].find(b => b.classList.contains('sheet-close-btn') || /^(Annuler|Fermer|✕|×|Continuer la saisie)$/.test(b.textContent.trim()));
   if (bouton) bouton.click(); else fen.remove();
 }
 function gererRetourAndroid() {
@@ -18424,34 +18438,36 @@ async function exporterJournalSeance(seance) {
    la page de sélection du type"). Réinitialisée uniquement quand l'écran
    d'accueil (ou tout autre écran) est explicitement quitté vers autre chose
    ET qu'on revient plus tard : voir resetEchoRapideSession(). */
-const echoRapideSessionVide = () => ({ demarree: false, resultMethod: 'stade', comptageMode: 'exact', dernierEcho: false, campagne: null, lot: 'tous', date: null, id: null, ecran: 'echo', debut: null, journal: [], ecrites: [] });
+const echoRapideSessionVide = () => ({ demarree: false, resultMethod: 'stade', comptageMode: 'exact', dernierEcho: false, campagne: null, lot: 'tous', date: null, id: null, ecran: 'echo', debut: null, journal: [], ecrites: [], incompletes: [], nonPrises: [] });
 let echoRapideSession = echoRapideSessionVide();
 function resetEchoRapideSession() { echoRapideSession = echoRapideSessionVide(); }
 // Fin de séance avec des écarts : liste en ROUGE (vraie alerte) avant de fermer ; « Réenregistrer » remet les échos du journal (vérifiées)
 function afficherControleFinSeanceEcho(ctl, terminer, continuer) {
-  afficherControleFinSeance({ seance: echoRapideSession, quoi: 'écho', quois: 'échos', bipeSans: 'sans écho enregistrée', controler: () => controleFinSeanceEcho(), reecrire: reecrireDepuisJournalEcho, texte: j => j.contenu ? (j.contenu.stade || j.contenu.special || '') : '' }, ctl, terminer, continuer);
+  afficherControleFinSeance({ seance: echoRapideSession, quoi: 'écho', quois: 'échos', bipeSans: 'sans écho enregistrée', controler: ctl.controler || (() => controleFinSeanceEcho()), reecrire: reecrireDepuisJournalEcho, texte: j => j.contenu ? (j.contenu.stade || j.contenu.special || '') : '' }, ctl, terminer, continuer);
 }
 function afficherControleFinSeance(o, ctl, terminer, continuer) {
   document.getElementById('fin-seance-echo')?.remove();
   const ov = document.createElement('div');
   ov.className = 'sheet-overlay'; ov.id = 'fin-seance-echo';
   const ligne = j => `<li>${echapperHtml(numeroAnimal(j.eid))}${o.texte(j) ? ' : ' + echapperHtml(o.texte(j)) : ''}</li>`;
-  const n = ctl.manquantes.length, b = ctl.sansResultat.length;
+  const n = ctl.manquantes.length, b = ctl.sansResultat.length, inc = ctl.incompletes || [];   // inc : résultat choisi mais pas enregistré (échos)
   ov.innerHTML = `<div class="sheet-card" role="alertdialog" aria-labelledby="fse-titre">
       <div id="fse-titre" style="font-weight:700;font-size:16px;margin-bottom:6px;color:var(--ch-rouge);">Vérifiez avant de terminer</div>
       ${n ? `<div id="fse-manquantes" style="color:var(--ch-rouge);font-size:14px;margin-bottom:10px;"><b>${n} ${n > 1 ? o.quois : o.quoi} enregistrée${n > 1 ? 's' : ''} absente${n > 1 ? 's' : ''} de la base</b><ul style="margin:4px 0 0 18px;padding:0;">${ctl.manquantes.map(ligne).join('')}</ul></div>` : ''}
       ${b ? `<div id="fse-sans-resultat" style="color:var(--ch-rouge);font-size:14px;margin-bottom:10px;"><b>${b} brebis bipée${b > 1 ? 's' : ''} ${o.bipeSans}</b><ul style="margin:4px 0 0 18px;padding:0;">${ctl.sansResultat.map(ligne).join('')}</ul></div>` : ''}
-      ${n ? `<button type="button" class="btn btn-primary" id="fse-reecrire">Réenregistrer les ${o.quois} manquantes</button>` : ''}
+      ${inc.length ? `<div id="fse-incompletes" style="color:var(--ch-rouge);font-size:14px;margin-bottom:10px;"><b>${inc.length} écho${inc.length > 1 ? 's' : ''} pas enregistrée${inc.length > 1 ? 's' : ''}</b><ul style="margin:4px 0 0 18px;padding:0;">${inc.map(i => `<li>${echapperHtml(numeroAnimal(i.eid) + ' : ' + i.texte)}</li>`).join('')}</ul></div><button type="button" class="btn btn-primary" id="fse-reprendre">Reprendre ${echapperHtml(numeroAnimal(inc[0].eid))}</button>` : ''}
+      ${n ? `<button type="button" class="btn btn-primary" id="fse-reecrire"${inc.length ? ' style="margin-top:8px;"' : ''}>Réenregistrer les ${o.quois} manquantes</button>` : ''}
       <button type="button" class="btn btn-secondary" id="fse-continuer" style="margin-top:8px;">Continuer la séance</button>
       <button type="button" class="btn btn-secondary" id="fse-terminer" style="margin-top:8px;">Terminer quand même</button>
     </div>`;
   document.body.appendChild(ov);
+  if (inc.length) ov.querySelector('#fse-reprendre').onclick = () => { ov.remove(); ctl.reprendre(inc[0]); };
   const r = ov.querySelector('#fse-reecrire');
   if (r) r.onclick = () => {
     ctl.manquantes.forEach(j => { if (o.reecrire(j).ok) noterJournalSeance(o.seance, { action: 'reecrit', eid: j.eid, ficheId: j.ficheId, elementId: j.echoId || j.elementId }); });
     ov.remove();
     const ctl2 = o.controler();
-    if (ctl2.manquantes.length || ctl2.sansResultat.length) afficherControleFinSeance(o, ctl2, terminer, continuer); else { messageCharte('Saisies réenregistrées', 'Toutes les saisies de la séance sont dans la base.'); continuer(); }
+    if (ctl2.manquantes.length || ctl2.sansResultat.length || (ctl2.incompletes || []).length) afficherControleFinSeance(o, ctl2, terminer, continuer); else { messageCharte('Saisies réenregistrées', 'Toutes les saisies de la séance sont dans la base.'); continuer(); }
   };
   ov.querySelector('#fse-continuer').onclick = () => { ov.remove(); continuer(); };
   ov.querySelector('#fse-terminer').onclick = () => { ov.remove(); terminer(); };
@@ -18474,12 +18490,23 @@ function compteursSeanceEcho(seance) {
   });
   return { pleines, vides, enregistrees };
 }
+// Bip pendant une saisie (échos, mises bas) : ce qui n'a pas été pris, dit avec les mêmes mots
+function texteNonPrises(l) {
+  const nums = l.map(n => numeroAnimal(n.eid)), pl = nums.length > 1, geste = isDesktopMode() ? (pl ? 'Saisissez-les' : 'Saisissez-la') : (pl ? 'Bipez-les' : 'Bipez-la');
+  return nums.join(', ') + (pl ? ' n\'ont pas été prises. ' : ' n\'a pas été prise. ') + geste + ' après cette saisie.';
+}
+// Ligne écrite en haut de l'écran alors que l'éleveur est plus bas (carte d'un agneau) : redite en bas, rien ne défile sous ses doigts
+function direSiHorsVue(id) {
+  const e = document.getElementById(id), r = e && e.getBoundingClientRect(), haut = document.querySelector('header');
+  if (r && (r.top < (haut ? haut.getBoundingClientRect().bottom : 0) || r.bottom > window.innerHeight)) showToast(e.innerText.replace(/\s+/g, ' ').trim());
+}
+function texteInconnusSaisie(l) { return l.map(e => numeroAnimal(e)).join(', ') + ' : pas une brebis du troupeau. Votre saisie n\'a pas changé.'; }
 /* Contrôle de fin de séance : journal comparé à la base. manquantes = échos enregistrées (puis vérifiées) que la base n'a plus ; sansResultat =
    brebis bipées qui n'ont aucune écho à la date de la séance (passées, abandonnées ou perdues). */
 function controleFinSeanceEcho(seance) {
   seance = seance || echoRapideSession;
   const derniere = new Map();
-  (seance.journal || []).forEach(j => { if ((j.action === 'enregistre' || j.action === 'modifie') && j.echoId) derniere.set(j.ficheId + '|' + j.echoId, j); });
+  (seance.journal || []).forEach(j => { if ((j.action === 'enregistre' || j.action === 'modifie') && j.echoId) derniere.set(j.ficheId + '|' + j.echoId, j); if (j.action === 'annule' && j.echoId) derniere.delete(j.ficheId + '|' + j.echoId); });
   const manquantes = [];
   derniere.forEach(j => {
     const ec = echoSeanceEnBase(j);
@@ -18585,7 +18612,7 @@ function renderEchoRapide() {
       echoRapideSession.id = 'se' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       echoRapideSession.debut = new Date().toISOString();
       echoRapideSession.date = echoRapideSession.date || jourAujourdhuiISO();
-      echoRapideSession.journal = []; echoRapideSession.ecrites = [];
+      echoRapideSession.journal = []; echoRapideSession.ecrites = []; echoRapideSession.incompletes = []; echoRapideSession.nonPrises = [];
       persisterJournalSeance(echoRapideSession);
       screenLoop();
     };
@@ -18600,20 +18627,58 @@ function renderEchoRapide() {
     let stade = null, agneaux = null, nombreAgneaux = null, parasit = false, special = null;
     let dejaPassee = null, enModif = false;   // re-bip : écho déjà saisie à la date de la séance ; « Modifier » la remplace (même id)
     let confirmation = '';
+    /* « Enregistrer » oublié (propriétaire, 28/12/2026) : le bip suivant n'arrête jamais la série. Résultat complet = enregistré (vérifié) AVANT d'ouvrir la suivante,
+       avec « Annuler » ; incomplet = rien d'inventé, gardé à l'écran « pas enregistré · Reprendre » et rappelé à « Terminer la session ». */
+    let depart = '';                 // résultat de départ de la brebis à l'écran : rien touché (ou remis comme avant) = rien à enregistrer
+    let derniereAuto = null;         // dernière écho enregistrée par un bip : { ficheId, eid, echoId, texte, contenu, avant, videAvant, etat }
+    let inconnus = [];               // n° inconnus bippés pendant une saisie : dits, sans toucher à la saisie
+    const etatResultat = () => ({ stade, special, parasit, agneaux, nombreAgneaux });
+    const poserResultat = e => { stade = e.stade; special = e.special; parasit = e.parasit; agneaux = e.agneaux; nombreAgneaux = e.nombreAgneaux; };
+    const RIEN = JSON.stringify({ stade: null, special: null, parasit: false, agneaux: null, nombreAgneaux: null });
+    const remplie = () => !!currentSheep && !(dejaPassee && !enModif) && JSON.stringify(etatResultat()) !== depart;
+    echoEnCoursRemplie = remplie;
+    // ce qui manque pour enregistrer : null si le résultat est complet
+    const manqueResultat = () => {
+      if (!stade && !special) return { court: 'résultat manquant', err: 'Choisissez un résultat (ou un cas particulier).' };
+      if (stade && stade !== 'Vide' && echoRapideSession.comptageMode === 'simple_double' && !agneaux) return { court: 'nombre manquant', err: "Précisez si c'est 1 agneau ou 2 et plus." };
+      if (stade && stade !== 'Vide' && echoRapideSession.comptageMode === 'exact' && !nombreAgneaux) return { court: 'nombre manquant', err: "Précisez le nombre d'agneaux." };
+      return null;
+    };
+    const texteResultat = (e, m) => '« ' + libelleEcho({ stade: e.stade, special: e.special, parasitisme: e.parasit, agneaux: e.agneaux, nombreAgneaux: e.nombreAgneaux }) + ' » pas enregistré' + (m ? ' (' + m + ')' : '');
+    // mises de côté encore à reprendre (une brebis enregistrée depuis n'y est plus)
+    const incompletes = () => (echoRapideSession.incompletes || []).filter(i => { const f = ficheDeBase('brebis', i.ficheId, i.eid); return !!f && (i.modif || !echoDuJour(f)); });
+    const retirerIncomplete = id => { echoRapideSession.incompletes = (echoRapideSession.incompletes || []).filter(i => i.ficheId !== id); };
+    function mettreDeCote(sheep, etat, manque, modif) {
+      retirerIncomplete(sheep.id);
+      echoRapideSession.incompletes.push({ ficheId: sheep.id, eid: sheep.eid, etat, texte: texteResultat(etat, manque), modif: !!modif });
+      noterJournalSeance(echoRapideSession, { action: 'incomplet', eid: sheep.eid, ficheId: sheep.id, contenu: etat });
+    }
+    const nonPrises = () => (echoRapideSession.nonPrises || []).filter(n => { const f = ficheDeBase('brebis', n.ficheId, n.eid); return !!f && !echoDuJour(f) && !(currentSheep && currentSheep.id === n.ficheId); });
+    function noterNonPrise(sheep) {
+      if (!echoRapideSession.nonPrises.some(n => n.ficheId === sheep.id)) { echoRapideSession.nonPrises.push({ ficheId: sheep.id, eid: sheep.eid }); noterJournalSeance(echoRapideSession, { action: 'bip', eid: sheep.eid, ficheId: sheep.id, nonPrise: true }); }
+      majSuite();
+    }
     const dateSeance = () => echoRapideSession.date || jourAujourdhuiISO();
     const echoDuJour = (f) => (f && f.echographies || []).find(e => e && e.date === dateSeance()) || null;
 
     function resetResult() {
       currentSheep = null; unknownEid = null; conflitEid = null; candidatsAmbigus = null;
       stade = null; agneaux = null; nombreAgneaux = null; parasit = false; special = null;
-      dejaPassee = null; enModif = false;
+      dejaPassee = null; enModif = false; depart = RIEN;
       champsSaisieTouches.clear();
     }
+    const resultatDe = e => ({ stade: e.stade || null, special: e.special || null, parasit: !!e.parasitisme, agneaux: e.agneaux || null, nombreAgneaux: e.nombreAgneaux || null });
     // brebis bipée : jamais gardée telle quelle, relue dans la base par son id
     function choisirBrebis(sheep) {
       resetResult();
       currentSheep = sheep;
-      dejaPassee = echoDuJour(sheep);
+      dejaPassee = echoDuJour(sheep); inconnus = [];
+      const cote = incompletes().find(i => i.ficheId === sheep.id);   // mise de côté tout à l'heure : son résultat revient tel quel
+      echoRapideSession.nonPrises = (echoRapideSession.nonPrises || []).filter(n => n.ficheId !== sheep.id);
+      if (cote) {
+        if (dejaPassee) { enModif = true; depart = JSON.stringify(resultatDe(dejaPassee)); }
+        poserResultat(cote.etat); retirerIncomplete(sheep.id);
+      }
       noterJournalSeance(echoRapideSession, { action: 'bip', eid: sheep.eid, ficheId: sheep.id, dejaPassee: !!dejaPassee });
     }
     function libelleEcho(e) {
@@ -18623,6 +18688,63 @@ function renderEchoRapide() {
 
     function clearGroup(sel) {
       document.querySelectorAll(sel).forEach(b => b.classList.remove('selected', 'active'));
+    }
+
+    // Ce qui vient de se passer, sous le champ de scan : enregistrée par le bip · Annuler ; pas enregistrée · Reprendre ; pas prise ; n° inconnu
+    function suiteHtml() {
+      const inc = incompletes(), np = nonPrises(), vues = inc.slice(-3).reverse(), l = 'display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;';
+      const bouton = (attrs, t) => `<button type="button" class="btn btn-secondary" ${attrs} style="width:auto;margin:0;flex-shrink:0;padding-left:14px;padding-right:14px;">${t}</button>`;
+      return (derniereAuto ? `<div class="mb-msg ok" id="echo-auto" style="${l}"><span>${echapperHtml(numeroAnimal(derniereAuto.eid) + ' : ' + derniereAuto.texte)} enregistré</span>${bouton('id="echo-auto-annuler"', 'Annuler')}</div>` : '')
+        + (inc.length ? `<div class="mb-msg alerte" id="echo-incompletes">${vues.map(i => `<div style="${l}"><span>${echapperHtml(numeroAnimal(i.eid) + ' : ' + i.texte)}</span>${bouton('data-reprendre="' + echapperHtml(i.ficheId) + '"', 'Reprendre')}</div>`).join('')}${inc.length > 3 ? `<span id="echo-incompletes-reste">et ${inc.length - 3} autre${inc.length > 4 ? 's' : ''}, rappelée${inc.length > 4 ? 's' : ''} à « Terminer la session »</span>` : ''}</div>` : '')
+        + (np.length ? `<div class="mb-msg alerte" id="echo-non-prise"><span>${echapperHtml(texteNonPrises(np))}</span></div>` : '')
+        + (inconnus.length ? `<div class="mb-msg alerte" id="echo-inconnu"><span>${echapperHtml(texteInconnusSaisie(inconnus))}</span></div>` : '');
+    }
+    function majSuite() {
+      const z = document.getElementById('echo-suite');
+      if (!z) return;
+      z.innerHTML = suiteHtml();
+      const a = z.querySelector('#echo-auto-annuler');
+      if (a) a.onclick = annulerDerniereAuto;
+      z.querySelectorAll('[data-reprendre]').forEach(b => { b.onclick = () => reprendre(b.dataset.reprendre); });
+    }
+    function reprendre(ficheId) {
+      const i = incompletes().find(x => x.ficheId === ficheId), f = i && ficheDeBase('brebis', i.ficheId, i.eid);
+      if (!f) { draw(); return; }
+      quitterCourante(() => { confirmation = ''; choisirBrebis(f); draw(); }, f);
+    }
+    // On quitte la brebis à l'écran pour la suivante : rien touché = rien ; incomplet = mis de côté ; complet = enregistré, et la suite SEULEMENT une fois l'écriture vérifiée
+    function quitterCourante(suite, prochaine) {
+      if (!remplie()) { derniereAuto = null; suite(); return; }
+      const m = manqueResultat();
+      if (m) { mettreDeCote(currentSheep, etatResultat(), m.court, enModif); derniereAuto = null; suite(); return; }
+      const existante = echoDuJour(ficheDeBase('brebis', currentSheep.id, currentSheep.eid));
+      if (existante && !enModif) {   // une écho est arrivée d'un autre appareil entre-temps : jamais écrasée ; résultat différent = à reprendre par l'éleveur
+        if (JSON.stringify(resultatDe(existante)) !== JSON.stringify(etatResultat())) mettreDeCote(currentSheep, etatResultat(), 'autre résultat déjà enregistré', true);
+        derniereAuto = null; suite(); return;
+      }
+      enregistrerEcho(true, suite, () => { if (prochaine) noterNonPrise(prochaine); });
+    }
+    function annulerDerniereAuto() {
+      const a = derniereAuto;
+      if (!a) return;
+      const f = ficheDeBase('brebis', a.ficheId, a.eid), ec = f && (f.echographies || []).find(x => x && x.id === a.echoId);
+      if (!ec || JSON.stringify(resultatDe(ec)) !== JSON.stringify(a.etat)) { derniereAuto = null; messageCharte('Rien n\'est annulé', 'Cette écho a été changée entre-temps. Ouvrez la fiche de ' + numeroAnimal(a.eid) + ' pour la voir.'); majSuite(); return; }
+      const defaire = () => {
+        const r = ecrireSaisieVerifiee({ col: 'brebis', ficheId: a.ficheId, eid: a.eid,
+          appliquer: x => {
+            const i = (x.echographies || []).findIndex(y => y && y.id === a.echoId);
+            if (i >= 0) { if (a.avant) x.echographies[i] = copieProfonde(a.avant); else x.echographies.splice(i, 1); }
+            if (a.videAjoutee) { x.videesDefinitives = (x.videesDefinitives || []).filter(v => !v || v.campagne !== a.campagne); if (!a.videChamp && !x.videesDefinitives.length) delete x.videesDefinitives; }
+          },
+          verifier: x => { const y = (x.echographies || []).find(z => z && z.id === a.echoId); return a.avant ? !!y && JSON.stringify(resultatDe(y)) === JSON.stringify(resultatDe(a.avant)) : !y; } });
+        if (!r.ok) { alerteSaisieNonEnregistree('Annulation NON enregistrée', numeroAnimal(a.eid) + ' : ' + r.raison + '.', defaire); return; }
+        if (a.avant) noterJournalSeance(echoRapideSession, { action: 'modifie', eid: a.eid, ficheId: a.ficheId, echoId: a.echoId, contenu: a.avant });
+        else { echoRapideSession.ecrites = echoRapideSession.ecrites.filter(x => !(x.ficheId === a.ficheId && x.echoId === a.echoId)); noterJournalSeance(echoRapideSession, { action: 'annule', eid: a.eid, ficheId: a.ficheId, echoId: a.echoId }); mettreDeCote(r.fiche, a.etat, ''); }
+        derniereAuto = null;
+        if (currentSheep && currentSheep.id === a.ficheId) resetResult();
+        draw();
+      };
+      defaire();
     }
 
     // Comptage figé pour toute la session (echoRapideSession.comptageMode),
@@ -18756,6 +18878,12 @@ function renderEchoRapide() {
       `;
     }
 
+    // Brebis bippée (ou choisie) : la même deux fois = rien ; une autre = la série avance
+    function passerA(sheep) {
+      if (currentSheep && currentSheep.id === sheep.id) { majSuite(); return; }
+      quitterCourante(() => { confirmation = ''; choisirBrebis(sheep); draw(); }, sheep);
+    }
+
     function draw() {
       if (currentSheep) currentSheep = ficheDeBase('brebis', currentSheep.id, currentSheep.eid) || currentSheep;
       pageTitle.textContent = 'Échographies — ' + typeLabel();
@@ -18803,6 +18931,7 @@ function renderEchoRapide() {
           <label>${currentSheep ? 'Prochaine brebis' : 'Brebis'}</label>
           <input type="text" id="scan-echo" placeholder="Scanner ou saisir le n°" autofocus style="margin-bottom:0;">
         </div>
+        <div id="echo-suite"></div>
         ${confirmation && !currentSheep ? `<div class="info" id="echo-confirme" style="color:var(--ch-vert-texte);background:var(--ch-vert-pastel);border-radius:12px;padding:8px 12px;margin-bottom:10px;">${echapperHtml(confirmation)}</div>` : ''}
         ${unknownHtml}
         ${ambiguHtml}
@@ -18813,6 +18942,7 @@ function renderEchoRapide() {
         <button type="button" class="btn btn-secondary" id="btn-journal-echo" style="margin-top:10px;">Exporter le journal de la séance</button>
       `;
 
+      majSuite();
       const scanInput = document.getElementById('scan-echo');
       setActiveScanTarget(scanInput);
       // .focus() juste après avoir remplacé innerHTML échoue parfois sur
@@ -18822,9 +18952,8 @@ function renderEchoRapide() {
       if (candidatsAmbigus) {
         renderCandidatsEidChips(candidatsAmbigus, document.getElementById('echo-ambigu-candidats'), (sheep) => {
           playBeepTrouve();
-          confirmation = '';
-          choisirBrebis(sheep);
-          draw();
+          candidatsAmbigus = null;
+          passerA(sheep);
         });
       }
       scanInput.addEventListener('keydown', (e) => {
@@ -18835,43 +18964,35 @@ function renderEchoRapide() {
         const val = cleanEid(scanInput.value);
         if (!val) return;
         const r = trouverUnParEidOuNumero(DB.brebis, val);
-        if (saisieCommencee()) {
-          scanInput.value = '';
-          if (r.statut !== 'ambigu' && r.statut !== 'absent' && currentSheep && r.item.id === currentSheep.id) return;   // la même brebis bipée deux fois : sa saisie reste
-        }
-        quitterSaisiePuis(() => {
-          if (r.statut === 'ambigu') {
-            playBeepAmbigu();
-            resetResult();
-            candidatsAmbigus = r.candidats;
-            draw();
-            return;
-          }
-          if (r.statut === 'absent') {
-            resetResult();
-            const conflit = conflitEidToutesFormes(val);
-            if (conflit) {
-              playBeepRate();
-              conflitEid = conflit;
-              draw();
-              return;
-            }
-            playBeepRate();
-            unknownEid = val;
-            draw();
-            return;
-          }
-          playBeepTrouve();
-          confirmation = '';
-          choisirBrebis(r.item);
+        scanInput.value = '';
+        // message d'une écho non enregistrée ouvert : rien ne s'ouvre dessous, la brebis bippée est dite « pas prise »
+        if (document.getElementById('saisie-non-enregistree')) { if (r.item && !(currentSheep && r.item.id === currentSheep.id)) noterNonPrise(r.item); return; }
+        ['question-charte', 'fin-seance-echo', 'quitter-saisie'].forEach(id => document.getElementById(id)?.remove());   // on bippe encore : la séance continue
+        if (r.statut === 'ambigu') { playBeepAmbigu(); if (!remplie()) resetResult(); candidatsAmbigus = r.candidats; draw(); return; }
+        if (r.statut === 'absent') {
+          playBeepRate();
+          const conflit = conflitEidToutesFormes(val);
+          if (remplie()) { if (!inconnus.includes(val)) inconnus.push(val); noterJournalSeance(echoRapideSession, { action: 'inconnu', eid: val }); majSuite(); direSiHorsVue('echo-inconnu'); return; }   // la saisie en cours ne bouge pas
+          resetResult(); derniereAuto = null;
+          if (conflit) conflitEid = conflit; else unknownEid = val;
           draw();
-        });
+          return;
+        }
+        playBeepTrouve();
+        passerA(r.item);
       });
       document.getElementById('btn-journal-echo').onclick = () => exporterJournalSeance(echoRapideSession).catch(e => afficherErreurExport(e));
       document.getElementById('btn-fin-session-echo').onclick = () => {
         const terminer = () => { noterJournalSeance(echoRapideSession, { action: 'fin' }); resetEchoRapideSession(); render('home'); };
-        const ctl = controleFinSeanceEcho();
-        if (ctl.manquantes.length || ctl.sansResultat.length) { afficherControleFinSeanceEcho(ctl, terminer, () => draw()); return; }
+        const controler = () => {
+          const c = controleFinSeanceEcho(), inc = incompletes().slice();
+          if (remplie()) { const m = manqueResultat(); inc.unshift({ ficheId: currentSheep.id, eid: currentSheep.eid, texte: texteResultat(etatResultat(), m && m.court) }); }   // celle qui est à l'écran
+          c.incompletes = inc; c.sansResultat = c.sansResultat.filter(j => !inc.some(x => x.ficheId === j.ficheId));
+          c.controler = controler; c.reprendre = x => { if (currentSheep && currentSheep.id === x.ficheId) draw(); else reprendre(x.ficheId); };
+          return c;
+        };
+        const ctl = controler();
+        if (ctl.manquantes.length || ctl.sansResultat.length || ctl.incompletes.length) { afficherControleFinSeanceEcho(ctl, terminer, () => draw()); return; }
         if (count > 0) questionCharte('Terminer la session ?', 'Session d\'échographies : ' + count + ' saisie' + (count > 1 ? 's' : '') + ' enregistrée' + (count > 1 ? 's' : '') + '. Vous pourrez en commencer une nouvelle à tout moment.', 'Terminer la session', 'Continuer la session', terminer);
         else terminer();
       };
@@ -18916,8 +19037,7 @@ function renderEchoRapide() {
         document.getElementById('btn-modifier-echo').onclick = () => {
           const e = dejaPassee;
           enModif = true;
-          stade = e.stade || null; special = e.special || null; parasit = !!e.parasitisme;
-          agneaux = e.agneaux || null; nombreAgneaux = e.nombreAgneaux || null;
+          poserResultat(resultatDe(e)); depart = JSON.stringify(etatResultat());
           draw();
         };
         document.getElementById('btn-passer-echo').onclick = () => { noterJournalSeance(echoRapideSession, { action: 'passe', eid: currentSheep.eid, ficheId: currentSheep.id }); resetResult(); draw(); };
@@ -18942,77 +19062,74 @@ function renderEchoRapide() {
             btn.classList.add('active');
           };
         });
-        document.getElementById('btn-passer-echo').onclick = () => { noterJournalSeance(echoRapideSession, { action: 'passe', eid: currentSheep.eid, ficheId: currentSheep.id }); resetResult(); draw(); };   // on passe à la brebis suivante sans rien enregistrer
+        document.getElementById('btn-passer-echo').onclick = () => { noterJournalSeance(echoRapideSession, { action: 'passe', eid: currentSheep.eid, ficheId: currentSheep.id }); derniereAuto = null; resetResult(); draw(); };   // on passe à la brebis suivante sans rien enregistrer
 
-        const btnValider = document.getElementById('btn-valider-echo');
-        btnValider.onclick = () => {
-          const err = document.getElementById('err');
-          if (!stade && !special) {
-            err.textContent = "Choisissez un résultat (ou un cas particulier).";
-            err.classList.remove('hidden');
-            return;
-          }
-          // Comptage facultatif, jamais pour "Vide" (cohérence stricte, voir
-          // le plan validé) -- figé pour la session (echoRapideSession.comptageMode).
-          const comptageActif = stade && stade !== 'Vide' && echoRapideSession.comptageMode !== 'aucun';
-          if (comptageActif && echoRapideSession.comptageMode === 'simple_double' && !agneaux) {
-            err.textContent = "Précisez si c'est 1 agneau ou 2 et plus.";
-            err.classList.remove('hidden');
-            return;
-          }
-          if (comptageActif && echoRapideSession.comptageMode === 'exact' && !nombreAgneaux) {
-            err.textContent = "Précisez le nombre d'agneaux.";
-            err.classList.remove('hidden');
-            return;
-          }
-          const dateEcho = dateSeance();
-          const fiche = ficheDeBase('brebis', currentSheep.id, currentSheep.eid);
-          const existante = echoDuJour(fiche);
-          if (existante && !enModif) {   // une écho est arrivée pour cette brebis entre-temps : on la montre, rien n'est écrasé
-            dejaPassee = existante; draw(); return;
-          }
-          btnValider.disabled = true; // évite un double-clic/double-tap qui rejouerait la validation
-          const contenu = {
-            type: echoRapideSession.resultMethod,
-            date: dateEcho,
-            stade: stade,
-            agneaux: (comptageActif && echoRapideSession.comptageMode === 'simple_double') ? agneaux : null,
-            nombreAgneaux: (comptageActif && echoRapideSession.comptageMode === 'exact') ? nombreAgneaux : null,
-            special: special, parasitisme: parasit,
-            campagne: echoRapideSession.campagne
-          };
-          const echoId = existante && existante.id ? existante.id : idAleatoireElement();
-          const modif = !!existante;
-          const ficheId = currentSheep.id, eidB = currentSheep.eid;
-          const ecrire = () => {
-            const r = ecrireSaisieVerifiee({ col: 'brebis', ficheId, eid: eidB,
-              appliquer: f => {
-                f.echographies = f.echographies || [];
-                const i = f.echographies.findIndex(x => x && (x.id === echoId || (modif && x.date === dateEcho)));   // « Réessayer » rejoue la même écriture : jamais deux échos
-                if (i >= 0) f.echographies[i] = Object.assign({}, f.echographies[i], contenu, { id: f.echographies[i].id || echoId });
-                else f.echographies.push(Object.assign({ id: echoId }, contenu));
-                // "Dernière écho de la campagne" cochée : une brebis notée "Vide" ici est vide définitive (voir marquerVideDefinitive),
-                // rattachée à la campagne de la séance (echoRapideSession.campagne), pas forcément DB.campagneDebut.
-                if (echoRapideSession.dernierEcho && stade === 'Vide') marquerVideDefinitive(f, echoRapideSession.campagne);
-              },
-              verifier: f => (f.echographies || []).filter(x => x && x.date === dateEcho).length === 1 && (f.echographies || []).some(x => x && x.date === dateEcho && (x.stade || null) === (contenu.stade || null) && (x.special || null) === (contenu.special || null)) });
-            if (!r.ok) {
-              noterJournalSeance(echoRapideSession, { action: 'echec', eid: eidB, ficheId, raison: r.raison });
-              alerteSaisieNonEnregistree('Écho NON enregistrée', numeroAnimal(eidB) + ' : ' + r.raison + '. Réessayez avant de passer à la brebis suivante.', ecrire, () => { btnValider.disabled = false; });
-              return;
-            }
-            const ec = echoDuJour(r.fiche);
-            noterJournalSeance(echoRapideSession, { action: modif ? 'modifie' : 'enregistre', eid: eidB, ficheId: r.fiche.id, echoId: ec.id, contenu: Object.assign({}, contenu) });
-            if (!echoRapideSession.ecrites.some(x => x.ficheId === r.fiche.id && x.echoId === ec.id)) echoRapideSession.ecrites.push({ ficheId: r.fiche.id, eid: eidB, echoId: ec.id });
-            persisterJournalSeance(echoRapideSession);
-            vibrerConfirmation();
-            confirmation = numeroAnimal(eidB) + ' : ' + libelleEcho(ec) + (modif ? ' (corrigée)' : '') + ' enregistrée';
-            resetResult();
-            draw();
-          };
-          ecrire();
+        document.getElementById('btn-valider-echo').onclick = () => {
+          const m = manqueResultat();
+          if (m) { const err = document.getElementById('err'); err.textContent = m.err; err.classList.remove('hidden'); return; }
+          enregistrerEcho(false, () => draw());
         };
       }
+    }
+    // Écriture d'une écho (« Enregistrer et suivante », ou le bip de la suivante) : fiche relue, écriture vérifiée ; ensuite() seulement après, siLaisse() si « Laisser de côté »
+    function enregistrerEcho(auto, ensuite, siLaisse) {
+      const btnValider = document.getElementById('btn-valider-echo') || {};
+      // Comptage facultatif, jamais pour "Vide" (cohérence stricte, voir
+      // le plan validé) -- figé pour la session (echoRapideSession.comptageMode).
+      const comptageActif = stade && stade !== 'Vide' && echoRapideSession.comptageMode !== 'aucun';
+      const dateEcho = dateSeance();
+      const fiche = ficheDeBase('brebis', currentSheep.id, currentSheep.eid);
+      const existante = echoDuJour(fiche);
+      if (existante && !enModif) {   // une écho est arrivée pour cette brebis entre-temps : on la montre, rien n'est écrasé
+        dejaPassee = existante; draw(); return;
+      }
+      btnValider.disabled = true; // évite un double-clic/double-tap qui rejouerait la validation
+      const contenu = {
+        type: echoRapideSession.resultMethod,
+        date: dateEcho,
+        stade: stade,
+        agneaux: (comptageActif && echoRapideSession.comptageMode === 'simple_double') ? agneaux : null,
+        nombreAgneaux: (comptageActif && echoRapideSession.comptageMode === 'exact') ? nombreAgneaux : null,
+        special: special, parasitisme: parasit,
+        campagne: echoRapideSession.campagne
+      };
+      const echoId = existante && existante.id ? existante.id : idAleatoireElement();
+      const modif = !!existante;
+      const ficheId = currentSheep.id, eidB = currentSheep.eid, etat = etatResultat(), avant = existante ? copieProfonde(existante) : null;
+      const photo = copieProfonde({ echographies: fiche.echographies, videesDefinitives: fiche.videesDefinitives });
+      const videChamp = Array.isArray(fiche.videesDefinitives), dejaVide = estVideDefinitiveCampagneN(fiche, echoRapideSession.campagne);
+      const ecrire = () => {
+        const r = ecrireSaisieVerifiee({ col: 'brebis', ficheId, eid: eidB,
+          appliquer: f => {
+            f.echographies = f.echographies || [];
+            const i = f.echographies.findIndex(x => x && (x.id === echoId || (modif && x.date === dateEcho)));   // « Réessayer » rejoue la même écriture : jamais deux échos
+            if (i >= 0) f.echographies[i] = Object.assign({}, f.echographies[i], contenu, { id: f.echographies[i].id || echoId });
+            else f.echographies.push(Object.assign({ id: echoId }, contenu));
+            // "Dernière écho de la campagne" cochée : une brebis notée "Vide" ici est vide définitive (voir marquerVideDefinitive),
+            // rattachée à la campagne de la séance (echoRapideSession.campagne), pas forcément DB.campagneDebut.
+            if (echoRapideSession.dernierEcho && stade === 'Vide') marquerVideDefinitive(f, echoRapideSession.campagne);
+          },
+          verifier: f => (f.echographies || []).filter(x => x && x.date === dateEcho).length === 1 && (f.echographies || []).some(x => x && x.date === dateEcho && JSON.stringify(resultatDe(x)) === JSON.stringify(resultatDe(contenu))) });
+        if (!r.ok) {
+          // refusée : rien n'en reste en mémoire (une écho dite « NON enregistrée » ne partirait pas toute seule avec la saisie suivante)
+          const f = ficheDeBase('brebis', ficheId, eidB);
+          if (f) ['echographies', 'videesDefinitives'].forEach(k => { if (photo[k] === undefined) delete f[k]; else f[k] = copieProfonde(photo[k]); });
+          noterJournalSeance(echoRapideSession, { action: 'echec', eid: eidB, ficheId, raison: r.raison });
+          alerteSaisieNonEnregistree('Écho NON enregistrée', numeroAnimal(eidB) + ' : ' + r.raison + '. Réessayez avant de passer à la brebis suivante.', ecrire, () => { btnValider.disabled = false; if (siLaisse) siLaisse(); });
+          return;
+        }
+        const ec = echoDuJour(r.fiche);
+        noterJournalSeance(echoRapideSession, { action: modif ? 'modifie' : 'enregistre', eid: eidB, ficheId: r.fiche.id, echoId: ec.id, contenu: Object.assign({}, contenu) });
+        if (!echoRapideSession.ecrites.some(x => x.ficheId === r.fiche.id && x.echoId === ec.id)) echoRapideSession.ecrites.push({ ficheId: r.fiche.id, eid: eidB, echoId: ec.id });
+        persisterJournalSeance(echoRapideSession);
+        vibrerConfirmation();
+        retirerIncomplete(ficheId);
+        confirmation = auto ? '' : numeroAnimal(eidB) + ' : ' + libelleEcho(ec) + (modif ? ' (corrigée)' : '') + ' enregistrée';
+        derniereAuto = auto ? { ficheId: r.fiche.id, eid: eidB, echoId: ec.id, texte: libelleEcho(ec) + (modif ? ' (corrigé)' : ''), etat, avant, campagne: echoRapideSession.campagne, videChamp, videAjoutee: !dejaVide && echoRapideSession.dernierEcho && etat.stade === 'Vide' } : null;
+        resetResult();
+        ensuite();
+      };
+      ecrire();
     }
     draw();
   }
@@ -20090,6 +20207,7 @@ function renderMiseBasRapide() {
   let candidatsAmbigus = null; // numéro d'ordre partagé par plusieurs brebis : l'éleveur choisit
   let form = null;             // { date, codeRepro, lambs: [{ mortNe, sexe, cause, eid, adopte, adoptNum }] }
   let derniere = null;         // confirmation verte : { sheepId, ref, numero, resume }
+  let inconnus = [];           // n° inconnus bippés pendant une saisie commencée : dits, la saisie ne bouge pas
   let annulee = null;          // message d'annulation : « Saisie annulée » (mobile) / « Mise bas annulée » (PC)
   const nouvelAgneau = () => ({ mortNe: false, sexe: null, cause: '', eid: '', adopte: false, adoptNum: '' });
   // n° de boucle suivant proposé (numeroBoucleSuivant) : après le plus grand de la campagne et ceux déjà saisis dans cette mise bas
@@ -20098,12 +20216,28 @@ function renderMiseBasRapide() {
   const ouvrirFormulaire = (sheep) => {
     demarrerSeanceMisebasSiBesoin();
     noterJournalSeance(misebasSeance, { action: 'bip', eid: sheep.eid, ficheId: sheep.id });
+    misebasSeance.nonPrises = (misebasSeance.nonPrises || []).filter(n => n.ficheId !== sheep.id); inconnus = [];
     currentSheep = sheep;
     const situation = situationReproMiseBas(sheep, jourAujourdhuiISO());   // hors des fenêtres d'un lot IA / éponge : code à choisir (question)
     form = { date: jourAujourdhuiISO(), situation, codeRepro: situation.question ? null : situation.code, lambs: [agneauPropose([])], avortement: false, nbAvortons: '', traite: null };
   };
   function resetForm() { currentSheep = null; unknownEid = null; conflitEid = null; candidatsAmbigus = null; form = null; champsSaisieTouches.clear(); }
   const sexeLibelle = (l) => l.mortNe ? 'Mort-né' : (l.sexe || '');
+  // Brebis bippées pendant la saisie d'une autre et pas prises : dites jusqu'à ce qu'elles soient ouvertes (ou que leur mise bas soit enregistrée), et rappelées en fin de séance
+  const nonPrises = () => (misebasSeance.nonPrises || []).filter(n => { const f = ficheDeBase('brebis', n.ficheId, n.eid); return !!f && !agnelageDeCampagne(f, DB.campagneDebut) && !(currentSheep && currentSheep.id === n.ficheId); });
+  const noterNonPrise = sheep => {
+    misebasSeance.nonPrises = misebasSeance.nonPrises || [];
+    if (!misebasSeance.nonPrises.some(n => n.ficheId === sheep.id)) { misebasSeance.nonPrises.push({ ficheId: sheep.id, eid: sheep.eid }); noterJournalSeance(misebasSeance, { action: 'bip', eid: sheep.eid, ficheId: sheep.id, nonPrise: true }); }
+    majNonPrises(); direSiHorsVue('mb-non-prise');
+  };
+  const nonPrisesHtml = () => { const l = nonPrises(); return (l.length ? `<div class="mb-msg alerte" id="mb-non-prise"><span>${echapperHtml(texteNonPrises(l))}</span></div>` : '') + (inconnus.length ? `<div class="mb-msg alerte" id="mb-inconnu-saisie"><span>${echapperHtml(texteInconnusSaisie(inconnus))}</span></div>` : ''); };
+  const majNonPrises = () => { const z = document.getElementById('mb-suite'); if (z) z.innerHTML = nonPrisesHtml(); };   // sur place : le formulaire n'est jamais redessiné
+  // Saisie commencée et autre brebis bippée : la question nomme les deux ; « Rester » = la brebis pas prise est dite
+  const demanderPasser = (sheep, ouvrir) => {
+    if (document.getElementById('quitter-saisie')) { noterNonPrise(sheep); return; }   // encore une autre pendant la question : dite aussi
+    const ici = numeroAnimal(currentSheep.eid), autre = numeroAnimal(sheep.eid);
+    quitterSaisiePuis(ouvrir, { texte: 'Vous avez ' + (pc ? 'saisi ' : 'bipé ') + autre + '. La saisie de ' + ici + ' n\'est pas enregistrée.', rester: 'Rester sur ' + ici, passer: 'Passer à ' + autre, siReste: () => noterNonPrise(sheep) });
+  };
 
   function lambRowHtml(l, i) {
     return `<tr data-i="${i}"${i % 2 ? ' class="alt"' : ''}>
@@ -20291,7 +20425,7 @@ function renderMiseBasRapide() {
           ${confirmation}
           <div class="brd-note" style="margin:0 0 4px;">Saisir le n° de la brebis (n° de travail, d'ordre ou officiel), puis Entrée</div>
           <input type="text" id="scan-misebas" placeholder="Saisir un n°" autocomplete="off" autofocus style="margin-bottom:0;">
-          ${unknownHtml}${ambiguHtml}${blocage}${trouvee}${saisie}
+          <div id="mb-suite" style="margin-top:10px;">${nonPrisesHtml()}</div>${unknownHtml}${ambiguHtml}${blocage}${trouvee}${saisie}
         </div>
         <div class="card" id="pc-dernieres-misebas">
           <p class="brd-ttl">Dernières mises bas</p>
@@ -20309,7 +20443,7 @@ function renderMiseBasRapide() {
       ${nbSansNumero ? `<button type="button" class="tuile-charte ambre" id="mb-tuile-ident" style="width:100%;flex-direction:row;align-items:center;justify-content:space-between;border-top:0;border-right:0;border-bottom:0;font:inherit;text-align:left;margin-bottom:12px;"><span><span class="l" style="display:block;">Agneaux sans n°</span><span class="n" style="display:block;">${nbSansNumero}</span></span><b style="color:var(--ch-vert-fonce);">Identifier ›</b></button>` : ''}
       ${currentSheep ? '' : carteNaissancesDecaleesHtml()}${confirmation}
       <div class="card"><label>${currentSheep ? 'Autre brebis' : 'Brebis qui vient de mettre bas'}</label><input type="text" id="scan-misebas" placeholder="Scanner ou saisir le n°" autofocus style="margin-bottom:0;"></div>
-      ${unknownHtml}${ambiguHtml}${blocage}${formulaire}${derniers}
+      <div id="mb-suite">${nonPrisesHtml()}</div>${unknownHtml}${ambiguHtml}${blocage}${formulaire}${derniers}
       ${(currentSheep && form && !bloc) ? `<div class="mn-barre"><button type="button" class="btn btn-secondary" id="btn-annuler-saisie-mb">Annuler</button><button type="button" class="btn btn-primary" id="btn-valider-misebas">Enregistrer et suivante</button></div>` : ''}
       <button type="button" class="btn btn-secondary" id="btn-fin-session-mb" style="margin-top:14px;">Terminer la session</button>
     `;
@@ -20330,20 +20464,28 @@ function renderMiseBasRapide() {
       const val = cleanEid(scanInput.value);
       if (!val) return;
       const r = chercherBrebisMiseBas(val);
-      if (saisieCommencee()) {
+      const ouvrir = sheep => { playBeepTrouve(); derniere = null; annulee = null; resetForm(); ouvrirFormulaire(sheep); draw(); };
+      if (saisieCommencee() && currentSheep) {   // rien de ce qui est saisi ne bouge
         scanInput.value = '';
-        if (r.statut === 'trouvee' && currentSheep && r.sheep.id === currentSheep.id) return;   // la même brebis bipée deux fois : sa saisie reste
+        if (r.statut === 'trouvee') { if (r.sheep.id !== currentSheep.id) demanderPasser(r.sheep, () => ouvrir(r.sheep)); return; }   // la même brebis deux fois : sa saisie reste
+        if (r.statut === 'ambigu') {
+          playBeepAmbigu();
+          document.getElementById('mb-suite').innerHTML = nonPrisesHtml() + '<div class="card"><div style="font-weight:600;margin-bottom:8px;">Plusieurs brebis correspondent à ce numéro</div><div id="mb-ambigu-saisie" style="font-size:13px;"></div></div>';
+          renderCandidatsEidChips(r.candidats, document.getElementById('mb-ambigu-saisie'), sheep => { majNonPrises(); if (sheep.id !== currentSheep.id) demanderPasser(sheep, () => ouvrir(sheep)); });
+          return;
+        }
+        playBeepRate();
+        if (!inconnus.includes(r.eid)) inconnus.push(r.eid);
+        majNonPrises(); direSiHorsVue('mb-inconnu-saisie');
+        return;
       }
-      quitterSaisiePuis(() => {
-        derniere = null; annulee = null;
-        resetForm();
-        if (r.statut === 'ambigu') { playBeepAmbigu(); candidatsAmbigus = r.candidats; draw(); return; }
-        if (r.statut === 'conflit') { playBeepRate(); conflitEid = r.conflit; draw(); return; }
-        if (r.statut === 'inconnue') { playBeepRate(); unknownEid = r.eid; draw(); return; }
-        playBeepTrouve();
-        ouvrirFormulaire(r.sheep);
-        draw();
-      });
+      if (r.statut === 'trouvee') { ouvrir(r.sheep); return; }
+      derniere = null; annulee = null;
+      resetForm();
+      if (r.statut === 'ambigu') { playBeepAmbigu(); candidatsAmbigus = r.candidats; draw(); return; }
+      playBeepRate();
+      if (r.statut === 'conflit') conflitEid = r.conflit; else unknownEid = r.eid;
+      draw();
     });
     document.getElementById('btn-fin-session-mb').onclick = () => {
       const count = nbMisesBasSeance();
@@ -41664,6 +41806,28 @@ if (!window.__clavierOvilog) {
   }, 0));
 }
 
+/* Bip alors que la case du n° d'un agneau (ou de sa mère adoptive) a le curseur. Un n° déjà tapé ou bippé, ou déjà enregistré, n'est JAMAIS effacé ; seule la
+   proposition de l'appli (n° de boucle suivant) est remplacée. Un animal du troupeau bippé dans la case de l'agneau n'est pas un agneau à boucler : c'est la brebis
+   suivante (Mises bas), sinon un message. Renvoie true si le bip est traité ici. */
+function bipDansCaseAgneau(champ, eid) {
+  const adoption = champ.matches('.adopt-eid, .adopt-eid-rapide'), onze = v => eidAffichageCourt(v || ''), bipe = onze(eid), valeur = champ.value.trim();
+  const troupeau = !adoption && [...DB.brebis, ...DB.beliers].some(a => a && a.eid && onze(a.eid) === bipe);
+  if (troupeau && activeScanTarget && activeScanTarget.isConnected && activeScanTarget.id === 'scan-misebas') return false;   // brebis suivante : chemin habituel, le n° tapé reste
+  playBeepBippe();
+  const dit = t => showToast(numeroAnimal(eid) + ' pas pris' + (adoption ? 'e' : '') + ' : ' + t);
+  if (troupeau) { dit('cet animal est déjà dans le troupeau. Rien n\'a changé.'); return true; }
+  const actuel = adoption ? cleanEid(valeur) : cleanEid(resoudreEidAgneau(valeur).eid || valeur);
+  if (valeur && actuel && (onze(actuel) === bipe || (adoption && bipe.endsWith(actuel)))) return true;   // même n° : rien à changer
+  const tape = [...champsSaisieTouches].some(x => x.matches && x.matches(CASES_NUMERO_SAISIE) && x.value.trim() === valeur);
+  const enregistre = !adoption && !!valeur && DB.brebis.some(b => (b.agnelages || []).some(a => a && (a.lambs || []).some(l => l && l.eid && onze(l.eid) === onze(actuel))));
+  if (valeur && (tape || enregistre || adoption)) { dit('la case a déjà un n°. Videz-la pour le changer.'); return true; }
+  prendrePhotoSaisie();
+  champ.value = eid;
+  champ.dispatchEvent(new Event('input', { bubbles: true }));
+  noterChampSaisie(champ);
+  return true;
+}
+
 function onEidScanned(eid) {
   // Pas d'écran en attente d'un scan actuellement (ex. on est sur l'accueil,
   // ou sur un écran qui n'a pas de champ EID) : on ignore silencieusement,
@@ -41672,13 +41836,11 @@ function onEidScanned(eid) {
   // Mise bas (saisie rapide et fiche « Ajouter un agnelage ») : le bip de l'agneau — ou de sa mère adoptive — arrive dans la case qui a
   // le curseur (rapport du 28/10/2026 : il relançait une recherche de brebis). Même chemin qu'une frappe clavier (événement
   // input seul : aperçu, pastille, préfixe), jamais d'Entrée simulée.
-  const caseBip = (currentView === 'misebas-rapide' || currentView === 'add-agnelage' || currentView === 'identifier-agneaux') ? document.activeElement : null;
-  if (caseBip && caseBip.isConnected && caseBip.matches && caseBip.matches('input.eid-input, input.eid-input-rapide, input.adopt-eid, input.adopt-eid-rapide, input.eid-input-ident')) {
-    playBeepBippe();
-    caseBip.value = eid;
-    caseBip.dispatchEvent(new Event('input', { bubbles: true }));
-    noterChampSaisie(caseBip);
-    return;
+  const CASES = 'input.eid-input, input.eid-input-rapide, input.adopt-eid, input.adopt-eid-rapide, input.eid-input-ident';
+  if (currentView === 'misebas-rapide' || currentView === 'add-agnelage' || currentView === 'identifier-agneaux') {
+    // la case qui a le curseur, sinon celle qui attend le bip (Identifier les agneaux : curseur ailleurs, ex. après « Femelle »)
+    const caseBip = [document.activeElement, activeScanTarget].find(x => x && x.isConnected && x.matches && x.matches(CASES));
+    if (caseBip && bipDansCaseAgneau(caseBip, eid)) return;
   }
   if (!activeScanTarget || !activeScanTarget.isConnected) { activeScanTarget = null; return; }
   if (!bipsRechercheActifs()) playBeepBippe();   // bip neutre « c'est bipé » ; un écran de recherche donne lui-même le bip du résultat

@@ -17,6 +17,12 @@ Où : Mobile
 - Date future ou hors de la campagne, brebis marquée vide définitive, plusieurs brebis pour un même n° : message, à vous de trancher.
 - Un chiffre d'année de la boucle qui ne colle pas : simple alerte.
 
+## Si vous bipez pendant une saisie
+
+- Une autre brebis : Ovilog demande de rester ou de passer, avec les deux n°. Si vous restez, une ligne rappelle la brebis pas prise.
+- Un n° inconnu : c'est dit, votre saisie ne change pas.
+- Le n° d'un agneau déjà tapé ou bipé n'est jamais effacé par un bip. Videz la case pour le changer.
+
 ## Agneaux sans n°
 
 - La tuile « Agneaux sans n° » apparaît s'il reste des agneaux nés sans n°.

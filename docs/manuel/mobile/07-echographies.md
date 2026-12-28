@@ -17,4 +17,11 @@ Où : Mobile
 3. « Dernière écho de la campagne » : les brebis vides passent en vide définitive.
 4. « Démarrer la session », puis bipez chaque brebis et choisissez son résultat.
 5. Une brebis déjà passée rebipée : son résultat s'affiche, « Modifier » remplace la même écho.
-6. « Terminer la session » vérifie que tout est enregistré.
+6. « Terminer la session » vérifie que tout est enregistré et rappelle les brebis à reprendre.
+
+## Si vous bipez la suivante sans enregistrer
+
+- Résultat complet : il est enregistré tout seul, puis la brebis suivante s'ouvre. La ligne verte donne le n° et le résultat, avec « Annuler ».
+- Il manque le nombre ou le stade : rien n'est enregistré. La série continue, une ligne le dit, et « Reprendre » rouvre la brebis avec ce
+  que vous aviez choisi.
+- « Passer » n'enregistre rien. La même brebis bipée deux fois : rien ne change.
