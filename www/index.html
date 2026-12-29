@@ -33597,6 +33597,773 @@ async function readXlsxRows(buffer, wantedSheetName) {
   return rows;
 }
 
+/* ================= LECTURE COMMUNE DES IMPORTS (chantier « simplifier les imports », lot A, 29/12/2026) =================
+   UN lecteur pour tous les fichiers d'import : lireFichierImport (Excel ou CSV -> cases, telles qu'elles sont affichées) puis analyserImport
+   (quel document, quelles colonnes, quelles valeurs). Le document et les colonnes sont reconnus par leur titre ET leur contenu, jamais par leur place ni
+   par le nom de l'onglet. LECTURE SEULE : rien n'est lu ni écrit dans DB (troupeau, campagne et réponses arrivent par `ctx`). Pas encore branché sur les écrans
+   d'import (lots C à E) : les anciens lecteurs restent en service.
+   Souple sur la forme, strict sur le fond : une brebis, une unité, un n° ou une date incertains ne sont JAMAIS choisis en silence : `questions` (une question
+   courte avec des exemples), `aVerifier` (une ligne à voir) ou `laissees` (ligne non lue, avec son motif). Un document est `pret` seulement sans question ni refus.
+   Contrôle : test_lecture_imports (les 36 fichiers « en bazar » de l'éleveur). */
+const MESSAGE_XLS = 'Ce fichier est un ancien format Excel (.xls). Enregistrez-le en .xlsx dans Excel, puis déposez-le de nouveau.';
+const MESSAGE_LAIT_JOUR = 'Ce fichier donne le lait par jour. Demandez le lait à la traite au technicien, ou tapez le résumé.';
+const CONTROLES_IMPORT_MAX = 8;
+
+/* ---------- 1. Le fichier : cases { v: texte affiché, n: nombre (case Excel en nombre), brut, date, sansAnnee, zeros } ---------- */
+const xmlTous = (noeud, nom) => Array.from(noeud.getElementsByTagNameNS('*', nom));
+async function ouvrirZipImport(buffer) {
+  const view = new DataView(buffer), bytes = new Uint8Array(buffer), files = {};
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65557); i--) if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd === -1) throw new Error('fichier abîmé.');
+  let o = view.getUint32(eocd + 16, true);
+  for (let i = 0; i < view.getUint16(eocd + 10, true) && view.getUint32(o, true) === 0x02014b50; i++) {
+    const nl = view.getUint16(o + 28, true);
+    files[new TextDecoder().decode(bytes.slice(o + 46, o + 46 + nl))] = { m: view.getUint16(o + 10, true), t: view.getUint32(o + 20, true), p: view.getUint32(o + 42, true) };
+    o += 46 + nl + view.getUint16(o + 30, true) + view.getUint16(o + 32, true);
+  }
+  const lire = async nom => {
+    const f = files[nom]; if (!f) return null;
+    const d = f.p + 30 + view.getUint16(f.p + 26, true) + view.getUint16(f.p + 28, true), c = bytes.slice(d, d + f.t);
+    if (f.m === 0) return new TextDecoder().decode(c);
+    if (f.m !== 8) throw new Error('compression non prise en charge.');
+    if (!window.DecompressionStream) throw new Error('DECOMPRESSION_UNSUPPORTED');
+    return new TextDecoder().decode(await new Response(new Blob([c]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  };
+  return { noms: Object.keys(files), lire, xml: async nom => { const t = await lire(nom); return t === null ? null : new DOMParser().parseFromString(t, 'application/xml'); } };
+}
+// Format de nombre d'une case Excel : date (avec ou sans année) et zéros de tête imposés (« 0000 » -> 4)
+const FORMATS_EXCEL_DATE = { 14: 'dd/mm/yyyy', 15: 'd-mmm-yy', 16: 'd-mmm', 17: 'mmm-yy', 22: 'dd/mm/yyyy hh:mm' };
+function formatCaseImport(id, code) {
+  const c = String(FORMATS_EXCEL_DATE[id] || code || '').split(';')[0].replace(/"[^"]*"|\\.|_.|\*./g, '').replace(/\[[^\]]*\]/g, '');
+  if (/[dmyhs]/i.test(c) && !/general|standard/i.test(c)) return { date: /d/i.test(c), sansAnnee: !/y/i.test(c) };
+  const entier = c.split('.')[0];
+  return { zeros: /[#?,]/.test(entier) ? 0 : (entier.match(/0/g) || []).length };
+}
+async function lireXlsxImport(buffer) {
+  const zip = await ouvrirZipImport(buffer);
+  const nomClasseur = zip.noms.find(n => /^xl\/workbook\d*\.xml$/i.test(n)), classeur = nomClasseur && await zip.xml(nomClasseur);
+  if (!classeur) throw Object.assign(new Error('Ce fichier n\'est pas un fichier Excel lisible. Enregistrez-le en .xlsx dans Excel, puis déposez-le de nouveau.'), { clair: true });
+  const rels = await zip.xml(nomClasseur.replace(/^xl\//i, 'xl/_rels/') + '.rels'), styles = await zip.xml('xl/styles.xml'), chaines = await zip.xml('xl/sharedStrings.xml');
+  const cible = {}; if (rels) xmlTous(rels, 'Relationship').forEach(r => { const t = (r.getAttribute('Target') || ''); cible[r.getAttribute('Id')] = t.startsWith('/') ? t.slice(1) : 'xl/' + t; });
+  const texteRiche = si => xmlTous(si, 't').filter(t => !(t.parentNode && t.parentNode.localName === 'rPh')).map(t => t.textContent).join('');
+  const partagees = chaines ? xmlTous(chaines, 'si').map(texteRiche) : [];
+  const codes = {}; if (styles) xmlTous(styles, 'numFmt').forEach(f => { codes[f.getAttribute('numFmtId')] = f.getAttribute('formatCode'); });
+  const cellXfs = styles && xmlTous(styles, 'cellXfs')[0], formats = cellXfs ? xmlTous(cellXfs, 'xf').map(x => formatCaseImport(Number(x.getAttribute('numFmtId')), codes[x.getAttribute('numFmtId')])) : [];
+  const pr = xmlTous(classeur, 'workbookPr')[0], decalage = pr && /^(1|true)$/.test(pr.getAttribute('date1904') || '') ? 1462 : 0;
+  const colonne = ref => { let k = 0; for (const ch of ref) k = k * 26 + ch.charCodeAt(0) - 64; return k - 1; };
+  const feuilles = [];
+  for (const s of xmlTous(classeur, 'sheet')) {
+    const id = s.getAttribute('r:id') || Array.from(s.attributes).filter(a => a.localName === 'id' && a.prefix).map(a => a.value)[0];
+    const doc = cible[id] ? await zip.xml(cible[id]) : null;
+    if (!doc) continue;
+    const lignes = [], numeros = [], fusions = []; let nr = 0, masquees = 0;
+    xmlTous(doc, 'row').forEach(r => {
+      nr = parseInt(r.getAttribute('r'), 10) || nr + 1;
+      const row = []; let nc = -1;
+      xmlTous(r, 'c').forEach(c => {
+        const ref = /^([A-Z]+)/.exec(c.getAttribute('r') || ''); nc = ref ? colonne(ref[1]) : nc + 1;
+        const t = c.getAttribute('t'), v = xmlTous(c, 'v')[0], brut = v ? v.textContent : '';
+        let x = null;
+        if (t === 'inlineStr') { const is = xmlTous(c, 'is')[0]; x = { v: is ? texteRiche(is) : '' }; }
+        else if (t === 's') x = { v: partagees[parseInt(brut, 10)] || '' };
+        else if (t === 'str') x = { v: brut };
+        else if (t === 'e') x = { v: '', erreur: brut };
+        else if (t === 'd') x = { v: brut };
+        else if (t === 'b' || brut === '') x = null;
+        else {
+          const n = Number(brut), f = formats[parseInt(c.getAttribute('s'), 10) || 0] || {};
+          if (f.date && n > 0) { const iso = excelSerialToIso(Math.floor(n) + decalage); x = { v: iso ? formatDateFr(iso) : brut, date: iso, sansAnnee: !!f.sansAnnee, nDate: n }; }
+          else if (Number.isFinite(n)) { const sec = String(n).replace('.', ','); x = { v: Number.isInteger(n) && n >= 0 && f.zeros > 1 ? sec.padStart(f.zeros, '0') : sec, n, brut: sec }; if (x.v !== sec) x.zeros = true; }
+          else x = { v: brut };
+        }
+        if (x) { x.v = String(x.v).replace(/^\s+|\s+$/g, ''); if (x.v !== '' || x.erreur) row[nc] = x; }
+      });
+      if (row.length) { if (r.getAttribute('hidden') === '1') masquees++; lignes.push(row); numeros.push(nr); }
+    });
+    xmlTous(doc, 'mergeCell').forEach(m => { const z = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(m.getAttribute('ref') || ''); if (z) fusions.push({ c1: colonne(z[1]), l1: +z[2], c2: colonne(z[3]), l2: +z[4] }); });
+    feuilles.push({ nom: s.getAttribute('name') || '', cachee: /hidden/i.test(s.getAttribute('state') || ''), lignes, numeros, fusions, masquees });
+  }
+  return feuilles;
+}
+// CSV : guillemets respectés (séparateur ou retour à la ligne dans une case), n° de ligne d'origine gardé
+function decouperCsvImport(texte, sep, sansGuillemets) {
+  const lignes = [], numeros = [], largeurs = []; let row = [], v = '', cite = false, nr = 1, debut = 1, nc = 0;
+  const finCase = () => { v = v.trim(); if (v !== '') row[nc] = { v }; v = ''; nc++; };
+  const finLigne = () => { finCase(); if (row.length) { lignes.push(row); numeros.push(debut); largeurs.push(nc); } row = []; nc = 0; debut = nr + 1; };
+  for (let i = 0; i < texte.length; i++) {
+    const ch = texte[i];
+    if (cite) { if (ch === '"') { if (texte[i + 1] === '"') { v += '"'; i++; } else cite = false; } else { if (ch === '\n') nr++; v += ch; } }
+    else if (ch === '"' && !sansGuillemets && !v.trim()) { cite = true; v = ''; }
+    else if (ch === sep) finCase();
+    else if (ch === '\n') { finLigne(); nr++; }
+    else if (ch !== '\r') v += ch;
+  }
+  if (cite && !sansGuillemets) return decouperCsvImport(texte, sep, true);   // guillemet jamais refermé : simple caractère
+  finLigne();
+  return { lignes, numeros, largeurs };
+}
+function lireCsvImport(buffer) {
+  const b = new Uint8Array(buffer); let texte;
+  if (b[0] === 0xFF && b[1] === 0xFE) texte = new TextDecoder('utf-16le').decode(buffer);
+  else if (b[0] === 0xFE && b[1] === 0xFF) texte = new TextDecoder('utf-16be').decode(buffer);
+  else try { texte = new TextDecoder('utf-8', { fatal: true }).decode(buffer); } catch (e) { texte = new TextDecoder('windows-1252').decode(buffer); }
+  texte = texte.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  let impose = null; texte = texte.replace(/^sep=(.)\n/i, (m, s) => { impose = s; return '\n'; });
+  // séparateur : celui qui découpe le plus de lignes en un même nombre de colonnes (la virgule des décimales ne coupe pas la ligne de titres)
+  let mieux = null;
+  (impose ? [impose] : [';', '\t', '|', ',']).forEach(sep => {
+    const d = decouperCsvImport(texte, sep), nb = {}; d.largeurs.forEach(l => { nb[l] = (nb[l] || 0) + 1; });
+    const large = Math.max(0, ...d.largeurs), pleines = d.largeurs.filter(l => l > 1).length, note = d.lignes.length ? Object.keys(nb).reduce((s, k) => s + (k > 1 ? nb[k] * nb[k] : 0), 0) / d.lignes.length * Math.log2(large + 1) * pleines : 0;
+    if (!mieux || note > mieux.note) mieux = Object.assign(d, { note, sep });
+  });
+  return [{ nom: '', cachee: false, lignes: mieux.lignes, numeros: mieux.numeros, fusions: [], masquees: 0, sep: mieux.sep }];
+}
+/* Fichier -> { type: 'xlsx' | 'csv' | 'pdf' | 'xls', feuilles, message } ; `message` = refus clair pour l'éleveur. Le type vient du contenu, jamais de l'extension. */
+async function lireFichierImport(buffer) {
+  const b = new Uint8Array(buffer), debut = String.fromCharCode(...b.slice(0, 512));
+  if (!b.length) return { type: 'vide', feuilles: [], message: 'Ce fichier est vide.' };
+  if (debut.startsWith('%PDF')) return { type: 'pdf', feuilles: [] };
+  if (b[0] === 0xD0 && b[1] === 0xCF && b[2] === 0x11 && b[3] === 0xE0) {
+    const protege = new TextDecoder('utf-16le').decode(buffer.slice(0, buffer.byteLength & ~1)).includes('EncryptedPackage');
+    return protege ? { type: 'protege', feuilles: [], message: 'Ce fichier est protégé par un mot de passe. Enregistrez-le sans mot de passe dans Excel, puis déposez-le de nouveau.' } : { type: 'xls', feuilles: [], message: MESSAGE_XLS };
+  }
+  if (debut.startsWith('PK')) {
+    try { return { type: 'xlsx', feuilles: await lireXlsxImport(buffer) }; } catch (e) { return { type: 'illisible', feuilles: [], message: messageLectureImport(e) }; }
+  }
+  if (/^\s*(\uFEFF|ï»¿)?\s*<(html|table|\?xml|!doctype)/i.test(debut)) return { type: 'xls', feuilles: [], message: MESSAGE_XLS };   // page web enregistrée sous le nom .xls
+  return { type: 'csv', feuilles: lireCsvImport(buffer) };
+}
+
+/* ---------- 2. Les valeurs ---------- */
+const texteCase = c => (c && c.v !== undefined ? String(c.v) : '');
+const caseVide = c => texteCase(c) === '';
+const PAS_DE_VALEUR = /^(-+|–|—|\.|\/|x|nc|n\.c\.|nd|abs|abs\.|absente?|neant|néant|vide)$/i;
+// Nombre : virgule ou point, espaces (insécables compris), unité collée ; `milliers` : « 1.480 » et « 1,480 » = 1480. NaN si ce n'est pas un nombre, null si vide.
+function nombreFichier(c, milliers) {
+  if (!c) return null;
+  if (typeof c.n === 'number') return c.n;
+  const ecrit = texteCase(c).replace(/[\s\u00a0\u202f]+/g, ' ').trim().replace(/ ?(ml|litres?|l|jours?|%)$/i, '');
+  if (/\d \d/.test(ecrit) && !/^-?\d{1,3}( \d{3})+([.,]\d+)?$/.test(ecrit)) return NaN;   // « 1260 03 » n'est pas 126003
+  let s = ecrit.replace(/ /g, '');
+  if (!s || PAS_DE_VALEUR.test(s)) return null;
+  if (/^\d{1,3}([.,'])\d{3}(\1\d{3})*$/.test(s) && milliers) return Number(s.replace(/[.,']/g, ''));
+  if (/^\d{1,3}(\.\d{3})+,\d+$/.test(s)) s = s.replace(/\./g, ''); else if (/^\d{1,3}(,\d{3})+\.\d+$/.test(s)) s = s.replace(/,/g, '');
+  s = s.replace(',', '.');
+  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+}
+const entierFichier = c => { const n = nombreFichier(c, true); return n === null || isNaN(n) ? null : Math.round(n); };
+const decimalFichier = c => { const n = nombreFichier(c); return n === null || isNaN(n) ? null : n; };
+// Code d'anomalie : 1, 01, 1.0 -> 1 ; null si vide ; NaN hors de 1 à 11
+function codeFichier(c) { const n = nombreFichier(c); return n === null || n === 0 ? null : Number.isInteger(n) && n >= 1 && n <= 11 ? n : NaN; }
+/* Lait d'un contrôle : « 1480 », « 1 480 mL », « 1620/01 », « 1620 (01) », « 1620*01 », « 0/07 », « /10 » ; sans colonne de code, un code écrit sur deux chiffres
+   seul dans la case (09, 10, 11) est un code. Retour { ml, code, zero, illisible } : 0 de lait = pas de lait (« 0 » sans code : `zero`, à dire à l'éleveur). */
+function laitFichier(c, avecColonneCode, litres) {
+  const vide = { ml: null, code: null };
+  if (caseVide(c)) return c && c.erreur ? { ...vide, illisible: true } : vide;
+  const s = texteCase(c).replace(/[\u00a0\u202f]/g, ' ').trim();
+  if (PAS_DE_VALEUR.test(s)) return vide;
+  if (c.date) return { ...vide, illisible: true };                                                // case changée en date par Excel
+  let code = null, reste = c;
+  const m = typeof c.n === 'number' ? null : /^(.*?)\s*(?:[/*|;:+]\s*(\d{1,2})|\(\s*(\d{1,2})\s*\))$/.exec(s) || /^(\d{1,4}|\d \d{3})(?: ?- ?| )(0[1-9]|1[01])$/.exec(s);   // « 1260-03 », « 1260 03 » : lait et code
+  if (m) { code = codeFichier({ v: m[2] || m[3] }); if (isNaN(code)) return { ...vide, illisible: true }; reste = { v: m[1] }; }
+  else if (!avecColonneCode && /^(0[1-9]|10|11)$/.test(s)) return { ml: null, code: Number(s) };
+  const n = nombreFichier(reste, !litres);
+  if (n === null) return { ml: null, code };
+  if (isNaN(n) || n < 0 || (!avecColonneCode && !litres && n > 0 && n < 12)) return { ...vide, illisible: true };   // « 8 » seul : 8 mL ou code 08, jamais deviné
+  const ml = Math.round(litres ? n * 1000 : n);
+  return ml === 0 ? { ml: null, code, zero: code === null } : { ml, code };
+}
+const MOIS_FICHIER = ['jan', 'fev', 'mar', 'avr', 'mai', 'juin', 'juil', 'aou', 'sep', 'oct', 'nov', 'dec'];
+// Morceaux d'une date écrite : { a, m, j } | { x, y, a } (deux nombres dont le sens reste à dire) | null
+function morceauxDate(c) {
+  if (!c || caseVide(c)) return null;
+  if (c.date) { const [a, m, j] = c.date.split('-').map(Number); return c.sansAnnee ? { m, j } : { a, m, j }; }
+  const an = v => (v === undefined ? undefined : v.length === 2 ? 2000 + Number(v) : Number(v)), s = titreSimple(texteCase(c)).replace(/[t ]\d{1,2}[:h]\d{2}.*$/, '').trim();
+  let z = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(s) || /^((?:19|20)\d\d)([01]\d)([0-3]\d)$/.exec(s);
+  if (z) return { a: +z[1], m: +z[2], j: +z[3] };
+  z = /^(\d{1,2})[-/. ](\d{1,2})(?:[-/. ](\d{4}|\d{2}))?$/.exec(s);
+  if (z) return { x: +z[1], y: +z[2], a: an(z[3]) };
+  z = /^(\d{1,2})(?:er)?[-/. ]*([a-z]{3,9})\.?(?:[-/. ]*(\d{4}|\d{2}))?$/.exec(s);
+  if (z) { const k = MOIS_FICHIER.findIndex(x => z[2].startsWith(x) || (x === 'fev' && z[2].startsWith('fev'))); return k < 0 ? null : { m: k + 1, j: +z[1], a: an(z[3]) }; }
+  const n = nombreFichier(c);
+  if (Number.isInteger(n) && n > 36500 && n < 55000) { const [a, m, j] = excelSerialToIso(n).split('-').map(Number); return { a, m, j }; }   // n° de jour Excel
+  return null;
+}
+const isoValide = (a, m, j) => { const d = new Date(Date.UTC(a, m - 1, j)); return d.getUTCMonth() === m - 1 && d.getUTCDate() === j ? d.toISOString().slice(0, 10) : null; };
+// Date d'une case ; `sens` 'mj' = mois d'abord ; sans année : celle de la campagne donnée (année de début)
+function dateFichier(c, sens, campagne) {
+  const d = morceauxDate(c); if (!d) return null;
+  const j = d.j !== undefined ? d.j : sens === 'mj' ? d.y : d.x, m = d.m !== undefined ? d.m : sens === 'mj' ? d.x : d.y;
+  if (d.a !== undefined) return isoValide(d.a, m, j);
+  if (campagne === undefined || campagne === null) return null;
+  return [campagne, campagne + 1].map(a => isoValide(a, m, j)).find(iso => iso && campagneAnneeDebutPourDate(iso) === campagne) || null;
+}
+/* Sens des dates d'une colonne : un nombre au-dessus de 12 le dit ; sinon jour/mois (français), sauf si cette lecture sort de la campagne attendue et que
+   l'autre y tombe toujours : 'demander'. `attendue(ligne)` = dates plausibles (campagne choisie, ou campagne écrite sur la boucle). */
+function sensDatesColonne(cases, plausible, campagne) {
+  const M = cases.map(morceauxDate), A = M.filter(d => d && d.x !== undefined);
+  if (!A.length) return 'jm';
+  const jour1 = A.some(d => d.x > 12), jour2 = A.some(d => d.y > 12);
+  if (jour1 && jour2) return 'demander';
+  if (jour1 || jour2) return jour2 ? 'mj' : 'jm';
+  if (!plausible) return 'jm';
+  const juste = sens => cases.every((c, i) => { const d = M[i]; if (!d || d.x === undefined) return true; const iso = dateFichier(c, sens, campagne); return !!iso && plausible(iso, i); });
+  return juste('jm') || !juste('mj') ? 'jm' : 'demander';
+}
+/* N° d'une bête : { type: 'eid' | 'officiel' | 'complet' | 'court', numero (tel qu'écrit), onze } ; `illisible` = EID abîmé par Excel ; `zerosOfficiel` = n° officiel
+   qui a perdu ses zéros : complété à 11 chiffres SEULEMENT s'il porte l'indicatif de l'élevage ou existe déjà, sinon proposé (`onzePropose`). */
+function numeroFichier(c, ctx) {
+  const s = texteCase(c).replace(/[\s\u00a0\u202f.\-]/g, '');
+  if (!s) return null;
+  if (typeof (c || {}).n !== 'number' && /^\d([.,]\d+)?E\+?\d+$/i.test(texteCase(c).replace(/\s/g, ''))) return { illisible: 'Les derniers chiffres de l\'EID ont été perdus dans Excel.', numero: texteCase(c) };
+  let v = s.replace(/^n[°º]?/i, '').replace(/^FR/i, '');
+  if (/^\d+,0+$/.test(v)) v = v.replace(/,0+$/, ''); else if (/^\s*\d+\.0\s*$/.test(texteCase(c))) v = v.slice(0, -1);
+  if (!/^\d+$/.test(v)) return { illisible: 'Ce n\'est pas un n°.', numero: texteCase(c), texte: true };
+  if (v.length === 15) return { type: 'eid', numero: v, onze: onzeChiffres(v) };
+  if (v.length === 11) return { type: 'officiel', numero: v, onze: v };
+  if (v.length > 11) return { illisible: 'N° de ' + v.length + ' chiffres : ni un n° officiel (11), ni un EID (15).', numero: v };
+  if (v.length >= 7) {
+    const onze = v.padStart(11, '0'), connu = (ctx.indicatif && onze.startsWith(ctx.indicatif)) || (ctx.brebis || []).some(a => onzeChiffres(a.eid) === onze);
+    return Object.assign({ type: 'officiel', numero: v, zerosOfficiel: true }, connu ? { onze } : { onze: null, onzePropose: onze });
+  }
+  return Object.assign({ type: v.length === 6 ? 'complet' : 'court', numero: v, onze: null }, c && c.zeros ? { parFormat: c.brut } : {}, c && typeof c.n === 'number' ? { enNombre: true } : {});
+}
+
+/* ---------- 3. Les titres et les documents ---------- */
+const titreImport = v => titreSimple(v).replace(/n[°º]\s*/g, 'n ').replace(/[^a-z0-9]+/g, ' ').trim();
+const IDENTITES_IMPORT = [
+  ['ordre', /^(n |numero )(d )?ordre( ovilog)?$|^numero officiel ovilog$/],
+  ['eid', /^(n |numero )?(eid|eid complet|electronique( puce)?|puce|transpondeur|rfid|boucle elec\w*)$/],
+  ['officiel', /^(n |numero |num )?(officiel|national|ipg|identifiant|fr)( ou eid)?( facultatif)?$|^eid 11 chiffres$/],
+  ['complet', /^(n |numero )?(de )?(long|travail complet|long travail sieol|long de travail|travail compl)$|^ani ?6$|^n a 6 chiffres$/],
+  ['travail', /^numero visuel sieol$|^n de travail facultatif format libre$|^(n |numero |num |no )?(de )?(travail|court|visuel|animal|brebis|ani|boucle|collier|plaque)( sieol| travail sieol)?$|^(numero|n) court travail sieol$/]
+];
+const REPRO_IMPORT = [['anoRepro', /^ano(malie)? repro\w*$/], ['dateMiseBas', /^(date )?(de )?(mise bas|mb|agnelage|agn)$/], ['taille', /^(taille )?(de )?portee$/], ['mode', /^mode (de )?repro\w*$/], ['anoLact', /^ano(malie)? lact\w*$/],
+  ['numLactation', /^num( lact\w*)?$|^(n|rang)( de)? lact\w*$/], ['ref', /^ref(erence)?$/], ['race', /^race$/], ['classe', /^(class|classe)( par quart)?$|^(quart|cl)$/], ['lactMoyenne', /^lact(ation)? moy\w*( l)?$/]];
+const TITRES_RESUME = { controle: ['num controle', 'n controle', 'controle', 'n de controle'], date: ['date controle', 'date', 'date du controle', 'date ctrl'], laitTotal: ['lait total', 'lait total l'], laitControle: ['lait controle', 'lait controle l'], nbBrebis: ['nb brebis', 'nombre de brebis'],
+  nbEch: ['nb ech', 'nb echantillons'], coefAc: ['coef ac', 'coefficient ac'], nbAntenaises: ['nb antenaises'], nbAdultes: ['nb adultes'], laitAntenaises: ['lait antenaises', 'moy jour antenaises ml'], laitAdultes: ['lait adultes', 'moy jour adultes ml'], laitTroupeau: ['moy jour troupeau ml'],
+  moyTraiteAntenaises: ['moy traite antenaises ml'], moyTraiteAdultes: ['moy traite adultes ml'], moyTraiteTroupeau: ['moy traite troupeau ml'], litresAntenaises: ['somme prod antenaises l'], litresAdultes: ['somme prod adultes l'], litresTroupeau: ['somme prod troupeau l'] };
+const CHAMPS_TITRES_RESUME = Object.keys(TITRES_RESUME).map(k => [k, new RegExp('^(' + TITRES_RESUME[k].join('|') + ')$')]).concat([['anomalie', /^ano(\d+) (ant|adu|troupeau)$/]]);
+/* Un document = ses colonnes (titre reconnu) et ce qu'il lui faut. L'ordre départage deux documents qui auraient autant de colonnes reconnues. */
+const DOCUMENTS_IMPORT = [
+  { genre: 'cahier', nom: 'Contrôle laitier', un: 'un contrôle laitier', champs: [...REPRO_IMPORT, ...IDENTITES_IMPORT, ['controle', /^(num |n |no )?(controle|ctl|ctrl)$/], ['dateControle', /^date( (du )?(controle|ctrl))?$/]], ok: k => k.id && k.lait },
+  { genre: 'resume', nom: 'Résumé du contrôle laitier', un: 'un résumé de contrôle laitier', champs: CHAMPS_TITRES_RESUME, ok: k => k.controle && (k.laitControle || k.nbBrebis || k.laitTotal) },
+  { genre: 'bilan', nom: 'Bilan brebis', un: 'un Bilan brebis', champs: [...REPRO_IMPORT, ...IDENTITES_IMPORT, ['lactTotale', /^(lact|lactation|production|prod|lait) totale?( l)?( campagne)?$|^(litrage|lactation)$/], ['duree', /^(duree|jours|nb jours)( de)?( traite)?( campagne)?$/], ['indice', /^indice( cumule)?$/], ['indexAsc', /^index asc$/], ['cdAsc', /^cd asc$/],
+    ['isol', /^(index )?isol(ait)?$/], ['indexProduction', /^index prod\w*$/]], ok: k => k.id && k.lactTotale },
+  { genre: 'animaux', nom: 'Nouveaux animaux', un: 'une liste de nouveaux animaux', champs: [['origine', /^origine$/], ['statut', /^statut$/], ['date', /^date\b/], ['pere', /^pere\b/], ['mere', /^mere\b/], ['provenance', /^provenance\b/], ...IDENTITES_IMPORT], ok: k => k.origine && (k.officiel || k.eid) },
+  { genre: 'genealogie', nom: 'Généalogie', un: 'une généalogie', champs: [['pere', /^(n |numero )?(officiel |national )?(du )?pere( facultatif)?$|^sire$|^belier$/], ['mere', /^(n |numero )?(officiel |national )?(de la )?mere( facultatif)?$/], ['codeIa', /^code (ia|belier)( (du )?pere)?$|^belier ia$|^taureau$/], ['travailMere', /^n (de )?travail (de la )?mere$|^mere n (de )?travail$/],
+    ['naissance', /^(date )?(de )?naissance$|^ne le$|^nee le$|^dn$/], ['race', /^race$/], ['indicatif', /^indicatif( de marquage)?$/], ['cheptel', /^(n |numero )?(de )?cheptel$/], ...IDENTITES_IMPORT], ok: k => (k.officiel || k.eid) && k.naissance && (k.pere || k.mere) },
+  { genre: 'cellules', nom: 'Cellules par brebis', un: 'un fichier de cellules', champs: [['echantillon', /^(n |numero |num )?(d )?ech\w*$/], ['cellules', /^(nb |nombre de )?cellules( ml)?$|^(ccs|cell|numeration|leucocytes)$/], ...IDENTITES_IMPORT], ok: k => k.id && k.cellules },
+  { genre: 'beliersIa', nom: 'Inséminations · béliers', un: 'une liste de béliers d\'insémination', champs: [['codeIa', /^code (ia|belier)$|^belier( ia)?$|^taureau$/], ['isol', /^(index )?isol(ait)?$/], ...IDENTITES_IMPORT], ok: k => k.codeIa && (k.officiel || k.eid || k.isol) && !k.travail },
+  { genre: 'brebisIa', nom: 'Inséminations · brebis', un: 'une liste de brebis inséminées', champs: [['codeIa', /^code (ia|belier)$|^belier( ia)?$|^taureau$/], ...IDENTITES_IMPORT], ok: k => k.codeIa && (k.travail || k.complet) },
+  { genre: 'numeros', nom: 'N° de travail', un: 'une liste de n° de travail', champs: IDENTITES_IMPORT, ok: k => (k.officiel || k.eid) && (k.travail || k.complet) },
+  { genre: 'baton', nom: 'Bâton de lecture', un: 'une liste de bêtes bipées', champs: [['commentaire', /^comment\w*$/], ...IDENTITES_IMPORT], ok: k => k.eid && !k.travail && !k.complet && !k.officiel }
+];
+// Colonne de lait ou de code d'un contrôle : { quoi: 'lait' | 'code', n (n° du contrôle ou null), jour, traite, litres, millilitres, date }
+function colonneControleImport(titre, c) {
+  if (c && c.date) return { quoi: 'lait', n: null, date: c.date };
+  let t = titre, n = null, date = null;
+  const d = /(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?!\d)/.exec(texteCase(c));
+  if (d) date = dateFichier({ v: d[0] });
+  if (date) { t = t.replace(titreImport(d[0]), '').replace(/ +/g, ' ').trim(); if (!t || t === 'du') return { quoi: 'lait', n: null, date }; }
+  const m = /^(?:(lait|qte|quantite|production|prod|ano|anomalie|code|obs|observation) )?(?:du )?(?:ctl|ctrl|ct|controle|c)(?: n)? ?([1-8])(?: (.*))?$/.exec(t) || /^()([1-8])(?:er|re|e|eme|nd|nde) (?:ctl|ctrl|controle)(?: (.*))?$/.exec(t);
+  if (m) { n = Number(m[2]); t = ((m[1] || '') + ' ' + (m[3] || '')).trim(); }
+  else {
+    const seul = /^(lait|production|prod|qte|quantite|pesee|ano|anomalie|code|obs|observation) ?([1-8])(?: (.*))?$/.exec(t);   // « Obs 1 » = code du contrôle 1 ; « Lait 1 » = contrôle 1, à confirmer
+    if (seul && /^(ano|code|obs)/.test(seul[1])) { if (!seul[3]) return { quoi: 'code', n: Number(seul[2]) }; }
+    else if (seul && (!seul[3] || /^(ml|l|litres?)$/.test(seul[3]))) return { quoi: 'lait', n: Number(seul[2]), suppose: true, millilitres: seul[3] === 'ml', litres: /^l/.test(seul[3] || ''), jour: false, traite: false, date };
+  }
+  if (/\b(lact\w*|repro\w*|ia|moy\w*|total\w*|somme|nb|nombre|race|belier|coef\w*|postal)\b/.test(t)) return null;
+  const unites = { litres: /\b(l|litres?)\b/.test(t) && !/\bml\b/.test(t), millilitres: /\bml\b/.test(t), jour: /\b(jour|jours|journalier\w*|24 ?h|j)\b/.test(t), traite: /\btraite\b/.test(t), date };
+  if (/^(ml |lait )?(ano|anomalies?|codes?|obs|observations?)$/.test(t)) return /^(ml|lait)/.test(t) ? { quoi: 'lait', n, ...unites } : { quoi: 'code', n };
+  if ((n !== null && t === '') || /\b(lait|qte|quantite|production|prod|ml|litres?|l|traite)\b/.test(t)) return { quoi: 'lait', n, nu: n === null && !unites.jour && !unites.traite, ...unites };
+  return n !== null && !t ? { quoi: 'lait', n, ...unites } : null;
+}
+// Colonnes reconnues d'une ligne de titres pour un document
+function reconnaitreColonnes(titres, cases, D) {
+  const cols = {}, laits = [], codes = [], anomalies = [], pris = new Set(); let dernier = null;
+  titres.forEach((t, i) => {
+    if (!t) return;
+    const f = D.champs.find(([, re]) => re.test(t)) || (titres.bas && titres.bas[i] && D.champs.find(([, re]) => re.test(titres.bas[i])));
+    if (f) {
+      if (f[0] === 'anomalie') { const m = f[1].exec(t) || f[1].exec(titres.bas[i]); anomalies.push({ i, x: Number(m[1]), g: m[2] }); pris.add(i); }
+      else if (cols[f[0]] === undefined) { cols[f[0]] = i; pris.add(i); }
+      return;
+    }
+    if (D.genre !== 'cahier') return;
+    let c = colonneControleImport(t, cases[i]); const bas = titres.bas && titres.bas[i] && colonneControleImport(titres.bas[i], cases[i]);
+    if (bas && (!c || (c.n === null && bas.n !== null))) c = bas;
+    if (!c) return;
+    if (c.quoi === 'lait') { dernier = Object.assign(c, { i, titre: texteCase(cases[i]) || t }); laits.push(dernier); pris.add(i); }
+    else if (c.n !== null || dernier) { codes.push({ i, n: c.n !== null ? c.n : dernier.n, de: c.n === null ? dernier.i : null }); pris.add(i); }
+  });
+  const k = Object.assign({}, Object.fromEntries(Object.keys(cols).map(x => [x, true])), { lait: laits.length > 0, id: ['travail', 'officiel', 'eid', 'complet', 'ordre'].some(x => cols[x] !== undefined) });
+  return { D, cols, laits, codes, anomalies, pris, nb: pris.size, ok: !!D.ok(k), id: k.id };
+}
+// Les titres d'une ligne : la ligne seule, ou avec celle du dessous quand le titre est sur deux lignes (cases fusionnées)
+function titresLigne(f, i, deux) {
+  const nr = f.numeros[i], haut = f.lignes[i] || [], large = Math.max(haut.length, deux ? (f.lignes[i + 1] || []).length : 0), res = [];
+  if (deux) res.bas = [];
+  const fusion = (l, c) => f.fusions.find(z => l >= z.l1 && l <= z.l2 && c >= z.c1 && c <= z.c2);
+  let report = '';
+  for (let c = 0; c < large; c++) {
+    const z = fusion(nr, c), t = titreImport(texteCase(haut[z && z.l1 === nr ? z.c1 : c]));
+    if (!deux) { res[c] = z && z.c1 !== c ? '' : t; continue; }
+    const b = res.bas[c] = titreImport(texteCase(f.lignes[i + 1][c])); report = t || (b ? report : '');
+    res[c] = !b ? t : !report || report === b ? b : report + ' ' + b;
+  }
+  return res;
+}
+function meilleurTitre(f, i) {
+  let mieux = null;
+  const ecrite = r => { const V = (r || []).filter(c => !caseVide(c)); return V.length > 0 && V.filter(c => typeof c.n === 'number' || /^[\d\s]+([.,]\d+)?$/.test(texteCase(c))).length <= V.length / 3; };   // une ligne de titres est écrite en mots
+  if (!ecrite(f.lignes[i])) return null;
+  [false, true].forEach(deux => {
+    if (deux && (!f.lignes[i + 1] || f.numeros[i + 1] !== f.numeros[i] + 1 || !ecrite(f.lignes[i + 1]))) return;
+    const titres = titresLigne(f, i, deux), cases = f.lignes[deux ? i + 1 : i];
+    DOCUMENTS_IMPORT.forEach(D => {
+      const r = Object.assign(reconnaitreColonnes(titres, cases, D), { titres, ligne: i, fin: deux ? i + 1 : i });
+      const gagne = !mieux || (r.ok !== mieux.ok ? r.ok : r.nb > mieux.nb);
+      if (gagne && r.nb) mieux = r;
+    });
+  });
+  return mieux;
+}
+
+/* ---------- 4. Le contenu, quand les titres ne suffisent pas ---------- */
+const connuTroupeau = (ctx, c) => { const x = numeroFichier(c, ctx); return !!x && !x.illisible && ['direct', 'choix'].includes(retrouverAnimalImport(x.onze || x.numero, ctx.brebis || [], { deduire: false }).type); };
+function profilColonne(lignes, i, ctx) {
+  const V = lignes.map(r => r[i]).filter(c => !caseVide(c)), N = V.map(c => laitFichier(c, true)).filter(x => !x.illisible), laits = N.filter(x => x.ml !== null).map(x => x.ml);
+  const part = (l, f) => (l.length ? l.filter(f).length / l.length : 0);
+  return { i, nb: V.length, exemples: V.slice(0, 3).map(texteCase), troupeau: part(V, c => connuTroupeau(ctx, c)), differents: new Set(V.map(texteCase)).size / (V.length || 1),
+    lait: N.length === V.length && laits.length >= Math.min(3, lignes.length) && part(laits, x => x >= 100 && x <= 2500) >= 0.9 && part(laits, x => x % 20 === 0) >= 0.8,
+    code: part(V, c => !isNaN(codeFichier(c)) && codeFichier(c) !== null) === 1 && V.length <= lignes.length * 0.6, nombres: part(V, c => { const n = nombreFichier(c, true); return n !== null && !isNaN(n); }) };
+}
+// Cahier dont les titres manquent ou sont inconnus : n° = colonne retrouvée dans le troupeau, lait = multiples de 20 entre 100 et 2500 mL
+function devinerCahier(lignes, ctx) {
+  const large = lignes.reduce((m, r) => Math.max(m, r.length), 0), P = Array.from({ length: large }, (x, i) => profilColonne(lignes, i, ctx));
+  const id = P.filter(p => p.nb >= lignes.length * 0.8 && p.troupeau >= 0.6 && p.differents > 0.7).sort((a, b) => b.troupeau - a.troupeau)[0];
+  const laits = P.filter(p => p.lait && p !== id);
+  return { P, id, laits, codes: laits.map(l => { const p = P[l.i + 1]; return p && p !== id && !p.lait && (p.code || !p.nb) ? { i: p.i, de: l.i } : null; }).filter(Boolean) };
+}
+
+/* Colonne du n° : titre vague (« N° »), inconnu, ou contredit par le contenu (« Animal » = rang de la ligne) : celle dont les n° sont dans le troupeau.
+   Titre vague et contenu d'accord = pris ; sinon une question, la plus probable proposée. */
+function colonneDuNumero(f, T, fin, doc, ctx) {
+  const L = f.lignes.slice(T.fin + 1, fin).filter(r => r.some(c => !caseVide(c))), large = L.reduce((m, r) => Math.max(m, r.length), 0);
+  if (!(ctx.brebis || []).length || !L.length) return;
+  const actuelle = ['officiel', 'eid', 'travail', 'complet', 'ordre'].map(k => T.cols[k]).filter(i => i !== undefined), part = i => L.filter(r => connuTroupeau(ctx, r[i])).length / L.length;
+  if (actuelle.some(i => part(i) >= 0.2)) return;
+  const pris = new Set(T.laits.map(c => c.i).concat(T.codes.map(c => c.i), actuelle)), P = Array.from({ length: large }, (x, i) => i).filter(i => !pris.has(i)).map(i => ({ i, p: part(i), d: new Set(L.map(r => texteCase(r[i]))).size / L.length })).filter(x => x.p >= 0.6 && x.d > 0.7).sort((a, b) => b.p - a.p);
+  if (!P.length) return;
+  const nom = i => (T.titres && texteCase(f.lignes[T.fin][i])) || 'colonne ' + (i + 1), vague = i => /^(n|no|num|numero|nos)$/.test(titreImport(nom(i)));
+  let choisi = P[0];
+  if (actuelle.length || !(vague(choisi.i) && choisi.p >= 0.8)) {
+    const rep = doc.demander('numero:colonne', 'Où est le n° de la brebis ?', P.map(x => x.i).concat(actuelle).map(i => ({ valeur: titreImport(nom(i)), libelle: nom(i), exemples: L.map(r => texteCase(r[i])).filter(Boolean).slice(0, 3) })), titreImport(nom(choisi.i)));
+    choisi = P.concat(actuelle.map(i => ({ i }))).find(x => titreImport(nom(x.i)) === rep) || choisi;
+  }
+  ['officiel', 'eid', 'travail', 'complet', 'ordre'].forEach(k => { delete T.cols[k]; delete doc.colonnes[k]; });
+  T.cols.travail = choisi.i; doc.colonnes.travail = nom(choisi.i); doc.ignorees = doc.ignorees.filter(x => x !== nom(choisi.i));
+}
+
+/* ---------- 5. Le document lu ---------- */
+const LIGNE_TOTAL = /^(sous )?(total|totaux|moyennes?|somme|nombre de|nb de|effectif)\b/;
+const signatureDocument = (genre, titres) => genre + '|' + titres.filter(Boolean).map(t => t.replace(/\d+/g, '#')).join(',');
+function nouveauDocument(f, T, ctx) {
+  const doc = { genre: T.D.genre, nom: T.D.nom, un: T.D.un || 'un résumé de contrôle laitier', feuille: f.nom, ligneTitres: T.titres ? f.numeros[T.fin] : null, colonnes: {}, ignorees: [], lignes: [], laissees: [], aVerifier: [], avis: [], questions: [], refus: null, pret: false };
+  Object.keys(T.cols).forEach(k => { doc.colonnes[k] = T.titres ? texteCase(f.lignes[T.fin][T.cols[k]]) || T.titres[T.cols[k]] : 'colonne ' + (T.cols[k] + 1); });
+  if (T.titres) T.titres.forEach((t, i) => { if (t && !T.pris.has(i)) doc.ignorees.push(texteCase(f.lignes[T.fin][i]) || t); });
+  doc.signature = signatureDocument(doc.genre, T.titres || ['sans titre', String((f.lignes[0] || []).length)]);
+  // question : posée une fois, jamais si une réponse a été retenue pour ce genre de fichier (ctx.reponses[signature][cle])
+  const retenues = (ctx.reponses || {})[doc.signature] || {};
+  doc.demander = (cle, texte, choix, propose, contredite) => {
+    if (retenues[cle] !== undefined && !contredite) return retenues[cle];
+    if (!doc.questions.some(q => q.cle === cle)) doc.questions.push({ cle, texte, choix, propose: propose === undefined ? null : propose });
+    return propose === undefined ? null : propose;
+  };
+  return doc;
+}
+// Lignes de bêtes d'un tableau ; totaux, lignes sans n° et n° illisibles mis de côté AVEC leur motif
+function lignesDeBetes(f, T, fin, doc, ctx) {
+  const res = [], ID = ['officiel', 'eid', 'travail', 'complet', 'ordre'].filter(k => T.cols[k] !== undefined);
+  // « numero_officiel » du Bilan CSV porte en fait le n° de travail : le contenu décide, pas le titre
+  const lire = r => { const parType = {}; let premier = null, faute = null; ID.forEach(k => { const x = numeroFichier(r[T.cols[k]], ctx); if (!x) return; if (x.illisible) { faute = faute || x; return; } const cle = k === 'ordre' ? 'ordre' : x.type === 'court' ? 'travail' : x.type; if (!parType[cle]) parType[cle] = x; if (cle !== 'ordre' && !premier) premier = x; }); return { parType, premier: premier || parType.ordre || null, faute }; };
+  for (let i = T.fin + 1; i < fin; i++) {
+    const r = f.lignes[i], textes = r.map(texteCase), ligne = f.numeros[i];
+    if (textes.every(t => t === '')) continue;
+    if (/^↑/.test(textes.find(t => t) || '')) continue;                                             // note « ↑ Exemple… » d'un modèle
+    if (T.titres && r.length && r.every((c, k) => caseVide(c) || titreImport(texteCase(c)) === T.titres[k])) continue;   // titres répétés en haut d'une page
+    const x = lire(r), total = textes.find(t => LIGNE_TOTAL.test(titreImport(t)));
+    if (total !== undefined && (!x.premier || !connuTroupeau(ctx, { v: x.premier.onze || x.premier.numero }))) { doc.laissees.push({ ligne, motif: 'total', texte: textes.filter(t => t).join(' · ') }); continue; }
+    if (!x.premier) { doc.laissees.push({ ligne, motif: x.faute && !x.faute.texte ? x.faute.illisible : 'sans n°', texte: textes.filter(t => t).join(' · ') }); continue; }
+    if (x.faute && !x.faute.texte) {   // EID abîmé : la ligne est refusée quand le n° officiel est le but du fichier, sinon signalée
+      if (['numeros', 'animaux', 'genealogie', 'baton'].includes(doc.genre) && !(x.parType.officiel && x.parType.officiel.onze)) { doc.laissees.push({ ligne, motif: x.faute.illisible, texte: textes.filter(t => t).join(' · ') }); continue; }
+      doc.aVerifier.push({ ligne, quoi: 'EID', texte: x.faute.numero, motif: x.faute.illisible });
+    }
+    const p = x.parType, nat = p.officiel && p.officiel.onze ? p.officiel : p.eid && p.eid.onze ? p.eid : null, o = { ligne, numero: nat ? nat.onze : x.premier.numero, r };
+    o.onze = nat ? nat.onze : null; o.travail = p.travail ? p.travail.numero : null; o.complet = p.complet ? p.complet.numero : null; o.eid = p.eid ? p.eid.numero : null;
+    if (p.travail && p.travail.enNombre) o.enNombre = true;
+    if (p.travail && p.travail.parFormat) o.parFormat = p.travail.parFormat;
+    if (p.officiel && p.officiel.zerosOfficiel && !p.officiel.onze) doc.aVerifier.push({ ligne, quoi: 'n° officiel', texte: p.officiel.numero, propose: p.officiel.onzePropose, motif: 'N° officiel de ' + p.officiel.numero.length + ' chiffres : ses zéros du début ont sans doute été perdus.' });
+    if (p.officiel && p.officiel.onze && p.eid && p.eid.onze && p.officiel.onze !== p.eid.onze) doc.aVerifier.push({ ligne, quoi: 'n°', texte: p.officiel.onze + ' / ' + p.eid.onze, motif: 'Le n° officiel et l\'EID de la ligne ne sont pas ceux de la même bête.' });
+    if (p.eid && !p.eid.onze) doc.aVerifier.push({ ligne, quoi: 'EID', texte: p.eid.numero, motif: 'Cette puce n\'est pas une boucle française (2500…).' });
+    res.push(o);
+  }
+  if (f.masquees) doc.avis.push(f.masquees + ' ligne' + (f.masquees > 1 ? 's cachées' : ' cachée') + ' dans Excel (filtre) : lue' + (f.masquees > 1 ? 's' : '') + ' quand même.');
+  analyserZeros(doc, res, ctx);
+  return res;
+}
+/* ZÉROS DE TÊTE PERDUS (règle du propriétaire, 29/12/2026) : le lecteur CONSTATE, il ne change aucun n° (la question du lot et le départage : lot C).
+   Fichier suspect : n° de travail en nombres (ou CSV), aucun ne commence par 0, alors que le troupeau en a. `seules` : une seule brebis possible, celle à zéro
+   (« 117 » dans le fichier, 0117 dans le troupeau) ; `doubles` : 117 et 0117 existent. Un format « 0000 » affiche les zéros : cru (0117), sauf s'il en ajoute
+   aussi à des n° qui n'en ont pas dans le troupeau (« 0847 » pour 847) : il ne prouve alors plus rien, les n° sont relus sans lui. */
+function analyserZeros(doc, res, ctx) {
+  const cours = (ctx.brebis || []).filter(a => a && a.numeroCourtTravailSieol && (!a.statut || a.statut === 'active')).map(a => String(a.numeroCourtTravailSieol).trim()), existe = new Set(cours), aZero = cours.filter(n => /^0/.test(n));
+  const L = res.filter(o => o.travail && !o.onze), parFormat = L.filter(o => o.parFormat);
+  if (parFormat.length && parFormat.some(o => !existe.has(o.travail) && existe.has(o.parFormat))) {
+    parFormat.forEach(o => { if (o.numero === o.travail) o.numero = o.parFormat; o.travail = o.parFormat; });
+    doc.zerosDuFormatIgnores = true;
+  }
+  const perdus = aZero.length > 0 && L.length > 0 && L.every(o => !/^0/.test(o.travail) && (doc.csv || o.enNombre));
+  const z = { perdus, troupeau: aZero.length, seules: [], doubles: [] };
+  if (perdus) L.forEach(o => {
+    const avec = [...new Set(aZero.filter(n => sansZerosTete(n) === o.travail))];
+    if (avec.length) (existe.has(o.travail) || avec.length > 1 ? z.doubles : z.seules).push({ ligne: o.ligne, lu: o.travail, possibles: avec.concat(existe.has(o.travail) ? [o.travail] : []) });
+  });
+  z.perdus = perdus && z.seules.length + z.doubles.length > 0;
+  doc.zeros = z;
+}
+function doublonsDocument(lignes) {
+  const par = {}; lignes.forEach(o => { (par[o.numero] = par[o.numero] || []).push(o.ligne); });
+  return Object.keys(par).filter(n => par[n].length > 1).map(n => ({ numero: n, lignes: par[n] }));
+}
+const nomCampagne = c => String(c + 1);
+// Dates d'une colonne, avec le sens (jour/mois) constaté ou demandé
+function datesColonne(doc, cases, cle, plausible, campagne) {
+  let sens = sensDatesColonne(cases, plausible, campagne);
+  if (sens === 'demander') {
+    const c = cases.find(x => { const d = morceauxDate(x); return d && d.x !== undefined && d.x !== d.y; }), a = dateFichier(c, 'jm', campagne), b = dateFichier(c, 'mj', campagne);
+    sens = doc.demander('dates:' + cle, '« ' + texteCase(c) + ' », c\'est quelle date ?', [{ valeur: 'jm', libelle: a ? formatDateFr(a) : 'jour puis mois' }, { valeur: 'mj', libelle: b ? formatDateFr(b) : 'mois puis jour' }], cle === 'naissance' ? 'mj' : undefined) || 'jm';   // naissance : la boucle le dit ; sinon rien n'est proposé
+  } else if (sens === 'mj') doc.avis.push('Dates écrites mois/jour dans le fichier : lues dans ce sens.');
+  return cases.map(c => dateFichier(c, sens, campagne));
+}
+const lireRepro = (o, T, dates, k) => {
+  const c = x => o.r[T.cols[x]], t = x => (T.cols[x] === undefined || caseVide(c(x)) ? null : texteCase(c(x)));
+  return { anoRepro: T.cols.anoRepro === undefined ? null : entierFichier(c('anoRepro')), dateMiseBas: dates ? dates[k] : null, anoLact: t('anoLact'), numLactation: T.cols.numLactation === undefined ? null : entierFichier(c('numLactation')), ref: t('ref'), taille: T.cols.taille === undefined ? null : entierFichier(c('taille')), mode: t('mode') };
+};
+const campagneVoulueImport = ctx => (ctx.campagne === undefined || ctx.campagne === null ? null : iso => campagneAnneeDebutPourDate(iso) === ctx.campagne);
+const laitCompte = c => c.ml !== null && !CODES_LAIT_NON_COMPTE.has(c.code);
+const exemplesColonne = (L, i) => L.map(o => texteCase(o.r[i])).filter(Boolean).slice(0, 3).join(', ');
+
+function lireCahier(f, T, fin, doc, ctx) {
+  const L = lignesDeBetes(f, T, fin, doc, ctx);
+  // titres inconnus : la colonne du lait est demandée, avec la plus probable proposée
+  if (!T.laits.length) {
+    const g = devinerCahier(L.map(o => o.r), ctx), possibles = g.P.filter(p => p.nb && !Object.values(T.cols).includes(p.i) && p.nombres > 0.5), nomCol = p => (T.titres && texteCase(f.lignes[T.fin][p.i])) || 'colonne ' + (p.i + 1);
+    const rep = doc.demander('lait:colonne', 'Où est le lait dans ce fichier ?', possibles.map(p => ({ valeur: titreImport(nomCol(p)), libelle: nomCol(p), exemples: p.exemples })), g.laits.length ? titreImport(nomCol(g.laits[0])) : undefined), col = possibles.find(p => titreImport(nomCol(p)) === rep);
+    const suite = col && g.laits.includes(col) ? g.laits : col ? [col] : [];
+    suite.forEach((p, k) => T.laits.push({ i: p.i, n: suite.length > 1 ? k + 1 : null, titre: nomCol(p), dit: true }));
+    g.codes.filter(c => suite.some(p => p.i === c.de)).forEach(c => T.codes.push({ i: c.i, de: c.de, n: (T.laits.find(l => l.i === c.de) || {}).n }));
+  }
+  // « Lait 1, Lait 2, Lait 3 » : trois contrôles, ou plusieurs mesures du même ? Une seule question
+  const supposes = T.laits.filter(c => c.suppose);
+  if (supposes.length && doc.demander('controle:numeros', supposes.map(c => '« ' + c.titre + ' »').join(', ') + (supposes.length > 1 ? ' : ce sont les contrôles ' : ' : c\'est le contrôle ') + supposes.map(c => 'C' + c.n).join(', ') + ' ?', [{ valeur: 'oui', libelle: 'Oui' }, { valeur: 'non', libelle: 'Non' }], 'oui') === 'non') supposes.forEach(c => { c.n = null; });
+  // deux colonnes de lait pour un même contrôle : laquelle ?
+  const long = T.cols.controle !== undefined, parN = {};
+  T.laits.forEach(c => { const n = c.date ? 'd' + c.date : c.n === null ? 'x' : c.n; (parN[n] = parN[n] || []).push(c); });
+  let laits = T.laits;
+  if (Object.values(parN).some(l => l.length > 1)) {
+    const rangs = Object.values(parN).find(l => l.length > 1), forme = c => titreImport(c.titre).replace(/\d+/g, '#');
+    const propose = rangs.find(c => c.traite) || rangs.find(c => !c.jour);
+    const rep = doc.demander('lait:laquelle', 'Laquelle est le lait du contrôle, à la traite ?', rangs.map(c => ({ valeur: forme(c), libelle: c.titre, exemples: exemplesColonne(L, c.i) })), propose && rangs.filter(c => forme(c) === forme(propose)).length === 1 ? forme(propose) : undefined);
+    laits = Object.values(parN).map(l => (l.length === 1 ? l[0] : l.find(c => forme(c) === rep))).filter(Boolean);
+    if (rep) laits.forEach(c => { c.dit = true; });
+  }
+  // unité : litres quand toute la colonne est sous 10 ; le titre « L » suffit (dit dans l'aperçu), sinon une question
+  const valeurs = laits.flatMap(c => L.map(o => laitFichier(o.r[c.i], true, true)).filter(x => x.ml).map(x => x.ml / 1000)), texte = laits.flatMap(c => L.map(o => texteCase(o.r[c.i]).split(/[/*(]/)[0].trim())).filter(t => t && t !== '0');
+  const petites = valeurs.length > 0 && valeurs.every(v => v < 10), auMillieme = texte.every(t => /^\d[.,]\d{3}$/.test(t)), titreL = laits.some(c => c.litres), titreMl = laits.some(c => c.millilitres);
+  let litres = false;
+  if (petites && !auMillieme) {
+    if (titreL) { litres = true; doc.avis.push('Lait lu en litres : 1,48 L = 1480 mL.'); }
+    else litres = doc.demander('lait:unite', 'Ce lait est en litres ? « ' + texte[0] + ' » = ' + Math.round(valeurs[0] * 1000) + ' mL', [{ valeur: 'litres', libelle: 'Oui, en litres' }, { valeur: 'ml', libelle: 'Non' }], 'litres') === 'litres';
+  } else if (titreL && !titreMl && !petites && valeurs.length) litres = doc.demander('lait:unite', 'La colonne dit « L », mais « ' + texte[0] + ' » ressemble à des mL. C\'est en mL ?', [{ valeur: 'ml', libelle: 'Oui, en mL' }, { valeur: 'litres', libelle: 'Non, en litres' }], 'ml') === 'litres';
+  // n° et date des contrôles
+  const dates = {}, dit = (n, d) => { if (d) dates[n] = d; };
+  const parDate = laits.filter(c => c.n === null && c.date).sort((a, b) => a.date.localeCompare(b.date));
+  if (parDate.length) {
+    const R = ctx.resumes || [], trouve = d => (R.find(r => r.date === d) || {}).controle;
+    if (parDate.every(c => trouve(c.date))) parDate.forEach(c => { c.n = trouve(c.date); });
+    else { const rep = doc.demander('controle:premier', 'Le lait du ' + formatDateFr(parDate[0].date) + ', c\'est quel contrôle ?', Array.from({ length: CONTROLES_IMPORT_MAX }, (x, k) => ({ valeur: k + 1, libelle: 'C' + (k + 1) })), 1); parDate.forEach((c, k) => { c.n = Number(rep) + k; }); }
+    parDate.forEach(c => dit(c.n, c.date));
+  }
+  // dates au-dessus des titres (modèle Ovilog)
+  laits.filter(c => c.n !== null).forEach(c => { for (let k = 1; k <= 2 && !dates[c.n]; k++) { const h = T.titres && f.lignes[T.ligne - k]; if (h && f.numeros[T.ligne - k] >= f.numeros[T.ligne] - 2) dit(c.n, dateFichier(h[c.i], 'jm')); } });
+  const colCode = c => (T.codes.find(x => x.de === c.i || (x.de === null && x.n === c.n)) || {}).i, datesMb = T.cols.dateMiseBas === undefined ? null : datesColonne(doc, L.map(o => o.r[T.cols.dateMiseBas]), 'misebas', campagneVoulueImport(ctx), ctx.campagne);
+  // colonne qui ressemble à des codes et que rien ne rattache à un lait : jamais laissée de côté en silence
+  if (T.titres) {
+    const prises = new Set(laits.map(colCode)), nomCol = i => texteCase(f.lignes[T.fin][i]) || T.titres[i], seules = [];
+    for (let i = 0; i < T.titres.length; i++) {
+      if (prises.has(i) || T.laits.some(c => c.i === i) || Object.values(T.cols).includes(i) || !(T.titres[i] || T.codes.some(x => x.i === i))) continue;
+      const v = L.map(o => o.r[i]).filter(c => !caseVide(c)), gauche = laits.filter(c => c.i < i).sort((a, b) => b.i - a.i)[0];
+      if (!v.length || !gauche || colCode(gauche) !== undefined || seules.some(x => x.de === gauche.i) || v.some(c => !/^(0?[1-9]|1[01])$/.test(texteCase(c)))) continue;
+      if (T.codes.some(x => x.i === i) || v.some(c => /^0/.test(texteCase(c))) || (gauche.i === i - 1 && v.length <= L.length * 2 / 3)) seules.push({ i, de: gauche.i, n: gauche.n });
+    }
+    if (seules.length && doc.demander('codes:colonnes', seules.map(x => '« ' + nomCol(x.i) + ' »').join(', ') + ' : ce sont les codes d\'anomalie du lait à gauche ?', [{ valeur: 'oui', libelle: 'Oui' }, { valeur: 'non', libelle: 'Non' }], 'oui') === 'oui') { T.codes.unshift(...seules); doc.ignorees = doc.ignorees.filter(x => !seules.some(z => nomCol(z.i) === x)); }
+  }
+  const lireControle = (o, c) => {
+    const k = colCode(c), x = laitFichier(o.r[c.i], k !== undefined, litres), code = k === undefined ? null : codeFichier(o.r[k]);
+    if (x.illisible || (k !== undefined && isNaN(code))) doc.aVerifier.push({ ligne: o.ligne, quoi: 'lait', texte: texteCase(o.r[c.i]) + (k !== undefined && !caseVide(o.r[k]) ? ' / ' + texteCase(o.r[k]) : ''), motif: 'Valeur non lue.' });
+    if (x.code !== null && code && code !== x.code) doc.aVerifier.push({ ligne: o.ligne, quoi: 'code', texte: x.code + ' / ' + code, motif: 'Deux codes différents sur la ligne.' });
+    return { ml: x.ml, code: x.code !== null ? x.code : code || null, zero: x.zero && !code };
+  };
+  let zeros = 0;
+  if (long) {   // une ligne par brebis ET par contrôle : regroupées sur la bête (n° + date de mise bas si le n° est porté deux fois)
+    const c = laits[0], par = new Map(), dC = T.cols.dateControle === undefined ? null : datesColonne(doc, L.map(o => o.r[T.cols.dateControle]), 'controle', campagneVoulueImport(ctx), ctx.campagne);
+    L.forEach((o, k) => {
+      const n = (/(\d)/.exec(texteCase(o.r[T.cols.controle])) || [])[1]; if (!n || !c) { doc.aVerifier.push({ ligne: o.ligne, quoi: 'n° du contrôle', texte: texteCase(o.r[T.cols.controle]), motif: 'N° de contrôle non lu.' }); return; }
+      const x = lireControle(o, c), info = lireRepro(o, T, datesMb, k); if (x.zero) zeros++;
+      let rang = 0, cle; do { cle = o.numero + '|' + (info.dateMiseBas || '') + '|' + rang++; } while (par.has(cle) && par.get(cle).vus.has(n));
+      if (!par.has(cle)) { const e = Object.assign({}, o, info, { controles: {}, vus: new Set() }); par.set(cle, e); doc.lignes.push(e); }
+      const e = par.get(cle); e.vus.add(n); if (x.ml !== null || x.code !== null) e.controles[n] = { ml: x.ml, code: x.code };
+      if (dC && dC[k]) dit(n, dC[k]);
+    });
+    doc.lignes.forEach(e => { delete e.vus; });
+  } else {
+    if (laits.some(c => c.n === null)) { const rep = doc.demander('controle:lequel', 'Quel contrôle est-ce ?', Array.from({ length: CONTROLES_IMPORT_MAX }, (x, k) => ({ valeur: k + 1, libelle: 'C' + (k + 1) })), ctx.controlePropose); laits.forEach(c => { if (c.n === null) c.n = rep ? Number(rep) : null; }); }
+    L.forEach((o, k) => {
+      const e = Object.assign({}, o, lireRepro(o, T, datesMb, k), { controles: {} });
+      laits.forEach(c => { const x = lireControle(o, c); if (x.zero) zeros++; if (c.n !== null && (x.ml !== null || x.code !== null)) e.controles[c.n] = { ml: x.ml, code: x.code }; });
+      if (T.cols.lactMoyenne !== undefined) e.lactMoyen = decimalFichier(o.r[T.cols.lactMoyenne]);
+      doc.lignes.push(e);
+    });
+    if (T.cols.dateControle !== undefined && laits.length === 1 && laits[0].n) { const d = datesColonne(doc, L.map(o => o.r[T.cols.dateControle]), 'controle', campagneVoulueImport(ctx), ctx.campagne).filter(Boolean); if (new Set(d).size === 1) dit(laits[0].n, d[0]); }
+  }
+  if (zeros) doc.avis.push(zeros > 1 ? zeros + ' brebis sans lait (« 0 ») : cases vides.' : '1 brebis sans lait (« 0 ») : case vide.');
+  doc.controles = [...new Set(doc.lignes.flatMap(e => Object.keys(e.controles).map(Number)))].sort((a, b) => a - b);
+  doc.dates = dates; doc.unite = litres ? 'litres' : 'ml';
+  doc.laitDit = !laits.length || laits.every(c => c.jour) ? 'jour' : laits.every(c => c.traite || c.dit || (!c.nu && !c.jour)) ? 'traite' : 'inconnu';
+}
+/* Lait à la traite ou par jour ? Le total de TOUTES les lignes du fichier (règles de codes de l'appli) comparé au « lait contrôlé » du résumé.
+   'traite' = le même total (2 %) ; 'jour' = le total multiplié par le coefficient ; 'doute' ; null = pas de résumé. */
+function verifierLaitCahier(doc, resumes) {
+  const V = doc.controles.map(n => {
+    const r = (resumes || []).find(x => x.controle === n); if (!r || !r.laitControle) return null;
+    const total = doc.lignes.reduce((s, e) => s + (e.controles[n] && laitCompte(e.controles[n]) ? e.controles[n].ml : 0), 0) / 1000, k = total / r.laitControle;
+    return { n, total: Math.round(total * 100) / 100, resume: r.laitControle, verdict: Math.abs(k - 1) <= 0.02 ? 'traite' : r.coefAc && Math.abs(k / r.coefAc - 1) <= 0.03 ? 'jour' : 'doute' };
+  }).filter(Boolean);
+  return { controles: V, verdict: !V.length ? null : V.every(v => v.verdict === 'traite') ? 'traite' : V.every(v => v.verdict === 'jour') ? 'jour' : 'doute' };
+}
+function terminerCahier(doc, resumes, ctx) {
+  doc.controles.forEach(n => { const r = resumes.find(x => x.controle === n); if (r && r.date && !doc.dates[n]) doc.dates[n] = r.date; });
+  const v = doc.verification = verifierLaitCahier(doc, resumes), choix = [{ valeur: 'traite', libelle: 'Le lait de la traite' }, { valeur: 'jour', libelle: 'Le lait par jour' }];
+  let sorte = doc.laitDit;
+  if (v.verdict === 'jour') sorte = doc.laitDit === 'jour' ? 'jour' : doc.demander('lait:sorte', 'Le total ressemble au lait par jour, pas au lait de la traite. Ce lait, c\'est :', choix, 'jour', true);
+  else if (sorte === 'jour' && v.verdict === 'traite') sorte = 'traite';
+  else if (sorte === 'inconnu') sorte = v.verdict === 'traite' ? 'traite' : doc.demander('lait:sorte', 'Ce lait, c\'est :', choix, undefined, v.verdict === 'doute');
+  if (v.verdict === 'doute') doc.avis.push(v.controles.filter(x => x.verdict === 'doute').map(x => 'C' + x.n + ' : ' + String(x.total).replace('.', ',') + ' L dans le fichier, ' + String(x.resume).replace('.', ',') + ' L au résumé.').join(' '));
+  doc.sorte = sorte;
+  if (sorte === 'jour' && !doc.questions.some(q => q.cle === 'lait:sorte')) doc.refus = MESSAGE_LAIT_JOUR;
+  demanderCampagne(doc, Object.values(doc.dates), ctx, 'Contrôle');
+}
+function demanderCampagne(doc, dates, ctx, quoi) {
+  if (doc.questions.some(q => /^dates:/.test(q.cle)) || ctx.campagne === undefined || ctx.campagne === null) return;
+  const autres = [...new Set(dates.filter(Boolean).map(d => campagneAnneeDebutPourDate(d)))].filter(c => c !== ctx.campagne);
+  if (!autres.length) return;
+  const c = nomCampagne(autres[0]);
+  doc.demander('campagne', quoi + ' de la campagne ' + c + ' : l\'enregistrer dans la campagne ' + c + ' ?', [{ valeur: autres[0], libelle: 'Oui, ' + c }, { valeur: 'non', libelle: 'Non' }], autres[0]);
+}
+
+// Résumé en colonnes (fichier SIEOL)
+function lireResume(f, T, fin, doc, ctx) {
+  const L = f.lignes.slice(T.fin + 1, fin).map((r, k) => ({ r, ligne: f.numeros[T.fin + 1 + k] })).filter(o => { const ok = entierFichier(o.r[T.cols.controle]) !== null; if (!ok && o.r.some(c => !caseVide(c))) doc.laissees.push({ ligne: o.ligne, motif: 'sans n° de contrôle', texte: o.r.map(texteCase).filter(Boolean).join(' · ') }); return ok; }), dates = T.cols.date === undefined ? [] : datesColonne(doc, L.map(o => o.r[T.cols.date]), 'controle', campagneVoulueImport(ctx), ctx.campagne);
+  L.forEach((o, k) => {
+    const e = { ligne: o.ligne, controle: entierFichier(o.r[T.cols.controle]), date: dates[k] || null, anomalies: null };
+    Object.keys(TITRES_RESUME).forEach(c => { if (c !== 'controle' && c !== 'date') e[c] = T.cols[c] === undefined ? null : decimalFichier(o.r[T.cols[c]]); });
+    T.anomalies.forEach(a => { const v = entierFichier(o.r[a.i]); if (v === null) return; e.anomalies = e.anomalies || {}; (e.anomalies[a.x] = e.anomalies[a.x] || { ant: null, adu: null, troupeau: null })[a.g] = v; });
+    doc.lignes.push(e);
+  });
+}
+/* Résumé présenté comme le papier (une mesure par ligne) : « Contrôle N° 1 · Date : … », puis le tableau Antenaises | Adultes | Troupeau ; plusieurs contrôles à la
+   suite ; ou le fichier SIEOL tourné (les titres dans la première colonne, un contrôle par colonne : remis à l'endroit par retournerFeuille). */
+const MESURES_PAPIER = [[/^nombre de brebis$/, 'nb'], [/^somme des productions/, 'litres'], [/^moyenne a la traite/, 'moyTraite'], [/^moyenne (des productions journalieres|par jour|journaliere)/, 'lait']];
+function lireResumePapier(f, ctx) {
+  const docs = []; let e = null, groupes = null;
+  f.lignes.forEach((r, i) => {
+    const t = r.map(c => titreImport(texteCase(c))), entete = t.findIndex(x => /^controle( n)? ?\d$/.test(x));
+    if (entete >= 0) {
+      e = { ligne: f.numeros[i], controle: Number(/(\d)$/.exec(t[entete])[1]), date: null, anomalies: null }; Object.keys(TITRES_RESUME).forEach(k => { if (k !== 'controle' && k !== 'date') e[k] = null; }); docs.push(e); groupes = null;
+      r.forEach((c, k) => { const m = /^date\s*:?\s*(.*)$/i.exec(texteCase(c)); if (m) e.date = dateFichier(m[1] ? { v: m[1] } : r[k + 1], 'jm', ctx.campagne); });
+    }
+    if (!e) return;
+    t.forEach((x, k) => { const v = r[k + 1], c = { 'lait total': 'laitTotal', 'lait controle': 'laitControle', 'nb brebis': 'nbBrebis', 'coef ac': 'coefAc', 'nb ech': 'nbEch' }[x]; if (c) e[c] = decimalFichier(v); if (x === 'date' && v) e.date = dateFichier(v, 'jm', ctx.campagne); });
+    if (t.includes('antenaises') && t.includes('adultes')) { groupes = { ant: t.indexOf('antenaises'), adu: t.indexOf('adultes'), troupeau: t.indexOf('troupeau') }; return; }
+    if (!groupes) return;
+    const lib = t.find(Boolean) || '', v = g => (groupes[g] < 0 ? null : decimalFichier(r[groupes[g]])), m = MESURES_PAPIER.find(([re]) => re.test(lib)), a = /^ano(?:malie)? (\d+)\b/.exec(lib);
+    if (m) { e[m[1] + 'Antenaises'] = v('ant'); e[m[1] + 'Adultes'] = v('adu'); const tr = v('troupeau'); if (m[1] === 'nb') { if (e.nbBrebis === null) e.nbBrebis = tr; } else e[m[1] + 'Troupeau'] = tr; }
+    else if (a) { e.anomalies = e.anomalies || {}; e.anomalies[Number(a[1])] = { ant: v('ant'), adu: v('adu'), troupeau: v('troupeau') }; }
+  });
+  return docs.filter(x => x.nbBrebis !== null || x.laitControle !== null);
+}
+const retournerFeuille = f => { const large = f.lignes.reduce((m, r) => Math.max(m, r.length), 0); return Object.assign({}, f, { fusions: [], numeros: Array.from({ length: large }, (x, i) => i + 1), lignes: Array.from({ length: large }, (x, i) => f.lignes.map(r => r[i])) }); };
+// Écarts d'un résumé (antenaises + adultes ≠ troupeau) : signalés, jamais corrigés
+function ecartsResume(e) {
+  const res = [], add = (q, a, b, t, tol) => { if (a !== null && b !== null && t !== null && Math.abs(a + b - t) > tol) res.push('C' + e.controle + ' : ' + q + ' ' + [a, b].map(x => String(x).replace('.', ',')).join(' + ') + ' ne font pas ' + String(t).replace('.', ',') + '.'); };
+  add('brebis,', e.nbAntenaises, e.nbAdultes, e.nbBrebis, 0); add('litres,', e.litresAntenaises, e.litresAdultes, e.litresTroupeau === null ? e.laitControle : e.litresTroupeau, 0.02);
+  Object.keys(e.anomalies || {}).forEach(x => { const a = e.anomalies[x]; add('code ' + String(x).padStart(2, '0') + ',', a.ant, a.adu, a.troupeau, 0); });
+  return res;
+}
+
+function lireAutre(f, T, fin, doc, ctx) {
+  const L = lignesDeBetes(f, T, fin, doc, ctx), c = (o, k) => (T.cols[k] === undefined ? null : o.r[T.cols[k]]), t = (o, k) => (caseVide(c(o, k)) ? null : texteCase(c(o, k)));
+  const parent = (o, k) => { const x = c(o, k) ? numeroFichier(c(o, k), ctx) : null; return x ? x.onze || (x.zerosOfficiel ? x.onzePropose : x.numero) : null; };
+  const vide = g => (T.cols[g] === undefined ? null : L.map(o => o.r[T.cols[g]]));
+  if (doc.genre === 'bilan') {
+    if (T.cols.isol !== undefined || T.cols.lactMoyenne !== undefined) { doc.genre = 'lactation'; doc.nom = 'Lactation'; doc.un = 'un fichier de lactation'; }
+    const d = vide('dateMiseBas') && datesColonne(doc, vide('dateMiseBas'), 'misebas', campagneVoulueImport(ctx), ctx.campagne);
+    L.forEach((o, k) => { const e = Object.assign({}, o, lireRepro(o, T, d, k), { lactTotale: decimalFichier(c(o, 'lactTotale')), dureeTraite: entierFichier(c(o, 'duree')), classe: entierFichier(c(o, 'classe')), indiceCumule: decimalFichier(c(o, 'indice')), lactMoyenne: decimalFichier(c(o, 'lactMoyenne')), isol: decimalFichier(c(o, 'isol')), indexProduction: decimalFichier(c(o, 'indexProduction')) });
+      if (e.classe !== null && !(e.classe >= 1 && e.classe <= 4)) doc.aVerifier.push({ ligne: o.ligne, quoi: 'classe', texte: String(e.classe), motif: 'Une classe va de 1 à 4.' });
+      doc.lignes.push(e); });
+    // « Nombre de brebis éditées » et « Campagne précédente » écrits autour du tableau
+    f.lignes.forEach(r => r.forEach((x, k) => { const s = texteCase(x), n = titreImport(s); let m = /^nombre de brebis editees( \d+)?$/.exec(n); if (m) doc.annonce = m[1] ? Number(m[1]) : entierFichier(r.slice(k + 1).find(y => !caseVide(y))); m = /^campagne (precedente )?(\d{4})$/.exec(n); if (m) doc.campagneFin = Number(m[2]); }));
+    if (doc.annonce !== undefined && doc.annonce !== null && doc.annonce !== doc.lignes.length) doc.refus = 'Document incomplet : ' + doc.lignes.length + ' brebis lues sur ' + doc.annonce + ' annoncées.';
+    if (doc.campagneFin && ctx.campagne !== undefined && ctx.campagne !== null && doc.campagneFin !== ctx.campagne + 1) doc.demander('campagne', 'Bilan de la campagne ' + doc.campagneFin + ' : l\'enregistrer dans la campagne ' + doc.campagneFin + ' ?', [{ valeur: doc.campagneFin - 1, libelle: 'Oui, ' + doc.campagneFin }, { valeur: 'non', libelle: 'Non' }], doc.campagneFin - 1);
+  } else if (doc.genre === 'genealogie') {
+    // naissance plausible : la campagne écrite sur la boucle (1er chiffre du n° individuel = dernier chiffre de la campagne)
+    const d = datesColonne(doc, vide('naissance'), 'naissance', (iso, k) => !L[k].onze || (campagneAnneeDebutPourDate(iso) + 1) % 10 === Number(L[k].onze[6]), null), vus = {};
+    L.forEach((o, k) => {
+      const e = Object.assign({}, o, { naissance: d[k], pere: parent(o, 'pere'), mere: parent(o, 'mere'), codeIa: t(o, 'codeIa'), travailMere: t(o, 'travailMere'), indicatif: t(o, 'indicatif') });
+      if (!e.naissance && !caseVide(c(o, 'naissance'))) doc.aVerifier.push({ ligne: o.ligne, quoi: 'naissance', texte: texteCase(c(o, 'naissance')), motif: 'Date non lue.' });
+      const deja = vus[o.numero], meme = deja && ['naissance', 'pere', 'mere', 'codeIa', 'travail'].every(x => deja[x] === e[x]);
+      if (meme) { doc.laissees.push({ ligne: o.ligne, motif: 'en double', texte: o.numero + ', déjà lu ligne ' + deja.ligne }); return; }
+      if (deja) doc.aVerifier.push({ ligne: o.ligne, quoi: 'n°', texte: o.numero, motif: 'Déjà ligne ' + deja.ligne + ', avec d\'autres informations.' });
+      vus[o.numero] = e; doc.lignes.push(e);
+    });
+  } else if (doc.genre === 'cellules') {
+    L.forEach(o => { const n = nombreFichier(c(o, 'cellules'), true); if (n === null || isNaN(n)) { doc.laissees.push({ ligne: o.ligne, motif: 'sans chiffre de cellules', texte: o.numero }); return; } doc.lignes.push(Object.assign({}, o, { cellules: n, echantillon: t(o, 'echantillon') })); });
+    const ex = doc.lignes.map(e => e.cellules).sort((a, b) => a - b)[Math.floor(doc.lignes.length / 2)];
+    doc.questions.push({ cle: 'cellules:unite', texte: 'Ces cellules sont en… ?', choix: [{ valeur: 'cellules', libelle: 'Cellules', exemples: ex + ' = ' + ex }, { valeur: 'milliers', libelle: 'Milliers', exemples: ex + ' = ' + ex * 1000 }], propose: null });   // demandée à CHAQUE import, jamais retenue
+  } else if (doc.genre === 'baton') {
+    const vus = new Set(); L.forEach(o => { if (vus.has(o.numero)) { doc.laissees.push({ ligne: o.ligne, motif: 'bipée deux fois', texte: o.numero }); return; } vus.add(o.numero); doc.lignes.push(o); });
+    doc.avis.push(doc.lignes.length + ' bête' + (doc.lignes.length > 1 ? 's bipées' : ' bipée') + '.');
+  } else if (doc.genre === 'animaux') {
+    const d = vide('date') ? datesColonne(doc, vide('date'), 'entree', null, null) : [];
+    L.forEach((o, k) => doc.lignes.push(Object.assign({}, o, { origine: t(o, 'origine'), date: d[k] || null, pere: parent(o, 'pere'), mere: parent(o, 'mere'), provenance: t(o, 'provenance'), statut: t(o, 'statut') })));
+  } else if (doc.genre === 'brebisIa') L.forEach(o => doc.lignes.push(Object.assign({}, o, { codeIa: t(o, 'codeIa') })));
+  else L.forEach(o => doc.lignes.push(o));
+}
+function lireBeliersIaImport(f, T, fin, doc, ctx) {
+  for (let i = T.fin + 1; i < fin; i++) { const r = f.lignes[i], code = texteCase(r[T.cols.codeIa]), x = numeroFichier(r[T.cols.officiel === undefined ? T.cols.eid : T.cols.officiel], ctx); if (!code) { if (r.some(c => !caseVide(c))) doc.laissees.push({ ligne: f.numeros[i], motif: 'sans code', texte: r.map(texteCase).filter(Boolean).join(' · ') }); continue; } doc.lignes.push({ ligne: f.numeros[i], codeIa: code, onze: x ? x.onze || x.onzePropose || null : null, isol: T.cols.isol === undefined ? null : decimalFichier(r[T.cols.isol]) }); }
+}
+// Export de l'autre logiciel de troupeau (ligne « Venus », puis une ligne « BR » par brebis) : présentes seulement, sorties comptées
+function lireVenus(f, doc, ctx) {
+  let sorties = 0;
+  f.lignes.forEach((r, i) => {
+    if (texteCase(r[0]) !== 'BR') return;
+    if (!caseVide(r[8])) { sorties++; return; }
+    const x = numeroFichier(r[22], ctx) || numeroFichier(r[18], ctx) || {}, complet = texteCase(r[20]);
+    if (!x.onze) { doc.laissees.push({ ligne: f.numeros[i], motif: x.illisible || 'sans n°', texte: texteCase(r[1]) }); return; }
+    doc.lignes.push({ ligne: f.numeros[i], numero: x.onze, onze: x.onze, complet, travail: sieolLongVersCourt(complet), naissance: dateFichier(r[25]), entree: dateFichier(r[7]), neeIci: texteCase(r[9]) === '4' });
+  });
+  doc.sorties = sorties;
+  doc.avis.push(doc.lignes.length + ' brebis présentes, ' + sorties + ' sortie' + (sorties > 1 ? 's laissées' : ' laissée') + ' de côté.');
+}
+
+/* Analyse d'un fichier lu. ctx = { brebis, indicatif, campagne (année de début), attendu ('controle' | 'bilan'…), resumes (contrôles déjà connus), reponses }.
+   Retour : { documents, message, questions } ; `message` = refus pour tout le fichier ; document non reconnu = question « Qu'est-ce que c'est ? ». */
+// Filet commun : une case remplie d'une colonne reconnue, mais dont la valeur n'a pas pu être lue, est toujours montrée (jamais un vide en silence)
+const COLONNES_DATES_IMPORT = { dateMiseBas: 'mise bas', naissance: 'naissance', date: 'date' };
+const COLONNES_NOMBRES_IMPORT = { lactTotale: 'lactation', duree: 'durée de traite', classe: 'classe', indice: 'indice', lactMoyenne: 'lactation moyenne', isol: 'ISOL', indexProduction: 'index production', numLactation: 'n° de lactation', taille: 'portée' };
+function valeursNonLues(f, T, doc, ctx) {
+  const lues = new Map(f.numeros.map((n, i) => [n, f.lignes[i]])), ranger = (ligne, quoi, c, motif) => { if (!doc.aVerifier.some(v => v.ligne === ligne && (v.quoi === quoi || v.texte === texteCase(c)))) doc.aVerifier.push({ ligne, quoi, texte: texteCase(c), motif }); };
+  const rate = c => { const n = nombreFichier(c); return n !== null && isNaN(n); };
+  let completes = 0;
+  doc.lignes.forEach(e => {
+    const r = lues.get(e.ligne); if (!r) return;
+    Object.keys(T.cols).forEach(k => {
+      const c = r[T.cols[k]]; if (caseVide(c) || PAS_DE_VALEUR.test(texteCase(c))) return;
+      if (COLONNES_DATES_IMPORT[k]) { if (!dateFichier(c, 'jm', ctx.campagne) && !dateFichier(c, 'mj', ctx.campagne)) ranger(e.ligne, COLONNES_DATES_IMPORT[k], c, 'Date non lue.'); }
+      else if (COLONNES_NOMBRES_IMPORT[k] || (doc.genre === 'resume' && k !== 'controle')) { if (rate(c)) ranger(e.ligne, COLONNES_NOMBRES_IMPORT[k] || k, c, 'Nombre non lu.'); }
+      else if (['officiel', 'eid', 'travail', 'complet'].includes(k)) {
+        const x = numeroFichier(c, ctx); if (!x) return;
+        if (x.illisible && k === 'travail' && /format libre/.test((T.titres || [])[T.cols.travail] || '')) e.travail = texteCase(c);   // bélier : n° de travail écrit librement
+        else if (x.illisible) ranger(e.ligne, 'n°', c, x.illisible);
+        else if (doc.genre === 'beliersIa' && x.zerosOfficiel && !x.onze) completes++;
+      } else if (k === 'pere' || k === 'mere') { const x = numeroFichier(c, ctx); if (x && x.zerosOfficiel && !x.onze) completes++; }
+    });
+    if (doc.genre === 'resume') T.anomalies.forEach(a => { if (!caseVide(r[a.i]) && !PAS_DE_VALEUR.test(texteCase(r[a.i])) && rate(r[a.i])) ranger(e.ligne, 'anomalie ' + a.x, r[a.i], 'Nombre non lu.'); });
+  });
+  if (completes) doc.avis.push(completes + (completes > 1 ? ' n° officiels complétés' : ' n° officiel complété') + ' à 11 chiffres : zéros du début perdus.');
+}
+// Lignes d'exemple des modèles Ovilog et note « ↑ Exemple… » : jamais lues (même table que les écrans d'avant ; l'ordre des colonnes ne compte pas)
+function sansExemplesImport(f) {
+  const cle = l => l.map(x => x.replace(',', '.')).filter(Boolean).sort().join('\u241f'), sig = new Set((EXEMPLES_MODELES_IMPORT[f.nom] || []).map(l => cle(signatureLigneImport(l))));
+  const garder = r => !/^\s*↑/.test(texteCase(r.find(c => !caseVide(c)))) && !sig.has(cle(r.map(c => (caseVide(c) ? '' : c.date ? formatDateFr(c.date) : typeof c.n === 'number' ? String(c.n) : texteCase(c)))));
+  const ici = f.lignes.map(garder); return ici.every(Boolean) ? f : Object.assign({}, f, { lignes: f.lignes.filter((r, i) => ici[i]), numeros: f.numeros.filter((n, i) => ici[i]) });
+}
+function analyserImport(fichier, ctx) {
+  ctx = ctx || {};
+  const documents = [], cahiers = [];
+  if (fichier.message || fichier.type === 'pdf') return { documents, questions: [], message: fichier.message || null, pdf: fichier.type === 'pdf' };
+  fichier.feuilles.filter(f => f.lignes.length && !f.cachee).map(sansExemplesImport).filter(f => f.lignes.length).forEach(f => {
+    const t0 = f.lignes[0].map(texteCase);
+    if (/^venus$/i.test(t0[0] || '')) { const doc = nouveauDocument(f, { D: { genre: 'venus', nom: 'Export Vénus', un: 'un export Vénus' }, cols: {}, pris: new Set() }, ctx); lireVenus(f, doc, ctx); documents.push(doc); return; }
+    // tableaux de la feuille : chaque ligne de titres reconnue ouvre un tableau jusqu'à la suivante
+    const tables = []; const chercher = g => { for (let i = 0; i < g.lignes.length; i++) { let T = meilleurTitre(g, i); const prec = tables[tables.length - 1]; if (!T || !T.ok) continue; for (let k = i + 1; k <= i + 2 && k < g.lignes.length; k++) { const S = meilleurTitre(g, k); if (S && S.ok && (S.nb > T.nb || (S.nb === T.nb && k === T.fin))) T = S; } if (prec && prec.T.D === T.D && prec.T.titres.join('|') === T.titres.join('|')) continue; if (prec) prec.fin = T.ligne; tables.push({ f: g, T, fin: g.lignes.length }); i = T.fin; } };
+    chercher(f);
+    if (!tables.length) { const g = retournerFeuille(f); const T = meilleurTitre(g, 0); if (T && T.ok && T.D.genre === 'resume') tables.push({ f: g, T, fin: g.lignes.length }); }
+    if (!tables.length) {
+      const papier = lireResumePapier(f, ctx);
+      if (papier.length) { const doc = nouveauDocument(f, { D: { genre: 'resume', nom: 'Résumé du contrôle laitier' }, cols: {}, pris: new Set() }, ctx); doc.lignes = papier; doc.papier = true; documents.push(doc); return; }
+      // titres inconnus ou absents : d'après le contenu, toujours à confirmer
+      let mieux = null; f.lignes.slice(0, 30).forEach((r, i) => { const T = meilleurTitre(f, i); if (T && (T.id ? !T.laits.length : T.laits.length || T.cols.lactTotale !== undefined || T.cols.cellules !== undefined) && (!mieux || T.nb > mieux.nb) && !r.some(c => c && typeof c.n === 'number')) mieux = T; });
+      if (mieux && !mieux.id) {   // le lait est reconnu, pas le n°
+        const essai = Object.assign({}, mieux, { cols: Object.assign({}, mieux.cols) }), muet = { colonnes: {}, ignorees: [], demander: (c, t, ch, propose) => propose };
+        colonneDuNumero(f, essai, f.lignes.length, muet, ctx);
+        if (essai.cols.travail !== undefined) { tables.push({ f, T: mieux, fin: f.lignes.length }); }
+        mieux = null;
+      } else if (mieux) mieux = Object.assign(reconnaitreColonnes(mieux.titres, f.lignes[mieux.fin], DOCUMENTS_IMPORT[0]), { titres: mieux.titres, ligne: mieux.ligne, fin: mieux.fin });
+      if (mieux && mieux.id) { const g = devinerCahier(f.lignes.slice(mieux.fin + 1), ctx); if (g.laits.length || ctx.attendu === 'controle') { tables.push({ f, T: mieux, fin: f.lignes.length }); } }
+      else if (!tables.length) {
+        const eids = f.lignes.filter(r => r.filter(c => !caseVide(c)).length === 1 && /^250\d{12}$/.test(texteCase(r[0]).replace(/\s/g, ''))).length;
+        if (eids && eids === f.lignes.length) tables.push({ f, T: Object.assign(reconnaitreColonnes(['eid'], [], DOCUMENTS_IMPORT.find(D => D.genre === 'baton')), { titres: null, ligne: -1, fin: -1 }), fin: f.lignes.length });
+        for (let debut = 0; !tables.length && debut < Math.min(2, f.lignes.length); debut++) {
+          const g = devinerCahier(f.lignes.slice(debut), ctx); if (!g.id || !g.laits.length) continue;
+          const T = { D: DOCUMENTS_IMPORT[0], cols: { travail: g.id.i }, laits: g.laits.map((p, k) => ({ i: p.i, n: k + 1, titre: 'colonne ' + (p.i + 1), dit: true })), codes: g.codes.map(c => ({ i: c.i, de: c.de, n: null })), anomalies: [], pris: new Set(), titres: null, ligne: debut - 1, fin: debut - 1, id: true };
+          g.titres = debut > 0; tables.push({ f, T, fin: f.lignes.length, devine: g });
+        }
+      }
+    }
+    tables.forEach(({ f: g, T, fin, devine }) => {
+      const doc = nouveauDocument(g, T, ctx); doc.csv = fichier.type === 'csv';
+      if (T.D.genre === 'cahier') { cahiers.push(doc); }
+      if (devine) doc.demander('colonnes', (devine.titres ? 'Les titres de ce fichier ne sont pas connus.' : 'Ce fichier n\'a pas de titres.') + ' Est-ce bien ça ?', [{ valeur: 'oui', libelle: 'Oui', exemples: 'N° : ' + devine.id.exemples.join(', ') + devine.laits.map((p, k) => ' · C' + (k + 1) + ' : ' + p.exemples.join(', ')).join('') }, { valeur: 'non', libelle: 'Non' }], 'oui');
+      doc.lecture = { f: g, T, fin }; documents.push(doc);
+    });
+  });
+  // résumés d'abord : ils datent et vérifient les cahiers du même dépôt
+  documents.filter(d => d.lecture && d.genre === 'resume').forEach(d => { lireResume(d.lecture.f, d.lecture.T, d.lecture.fin, d, ctx); if (d.lecture.f.numeros) valeursNonLues(d.lecture.f, d.lecture.T, d, ctx); });
+  const resumes = documents.filter(d => d.genre === 'resume').flatMap(d => { d.ecarts = d.lignes.flatMap(ecartsResume); d.avis.push(...d.ecarts); demanderCampagne(d, d.lignes.map(e => e.date), ctx, 'Contrôle'); return d.lignes; }).concat(ctx.resumes || []);
+  documents.filter(d => d.lecture && d.genre !== 'resume').forEach(d => {
+    const { f, T, fin } = d.lecture;
+    if (['cahier', 'bilan', 'cellules'].includes(d.genre)) colonneDuNumero(f, T, fin, d, ctx);
+    if (d.genre === 'cahier') { lireCahier(f, T, fin, d, Object.assign({}, ctx, { resumes })); terminerCahier(d, resumes, ctx); } else if (d.genre === 'beliersIa') lireBeliersIaImport(f, T, fin, d, ctx); else lireAutre(f, T, fin, d, ctx);
+    valeursNonLues(f, T, d, ctx);
+  });
+  // tableau sans aucune bête (onglet d'explications, modèle vide) : jamais un document à importer ; s'il n'y a rien d'autre, c'est dit
+  const vide = d => !d.lignes.length && !d.aVerifier.length && !d.refus && d.laissees.every(l => l.motif === 'sans n°' || l.motif === 'total');
+  if (documents.some(d => !vide(d))) documents.splice(0, documents.length, ...documents.filter(d => !vide(d)));
+  else if (documents.length) { documents.length = 1; documents[0].questions.length = 0; documents[0].refus = 'Aucune ligne à importer dans ce fichier.'; }
+  const FENETRES = { controle: ['cahier', 'resume'], bilan: ['bilan', 'lactation'], genealogie: ['genealogie'], cellules: ['cellules'], inseminations: ['beliersIa', 'brebisIa'], numeros: ['numeros'], animaux: ['animaux', 'genealogie', 'numeros', 'baton', 'venus'] }, voulus = FENETRES[ctx.attendu];
+  documents.forEach(d => {
+    delete d.lecture; delete d.demander; d.lignes.forEach(e => { delete e.r; delete e.enNombre; delete e.parFormat; }); d.doublons = d.genre === 'resume' || d.genre === 'beliersIa' ? [] : doublonsDocument(d.lignes);
+    if (voulus && !d.refus && !voulus.includes(d.genre)) d.questions.unshift({ cle: 'autre-document', texte: 'C\'est ' + d.un + '. L\'importer ?', choix: [{ valeur: 'oui', libelle: 'Oui' }, { valeur: 'non', libelle: 'Non' }], propose: 'oui' });
+    d.pret = !d.refus && !d.questions.length && d.lignes.length > 0 && !(d.zeros && d.zeros.perdus);   // zéros perdus : la question du lot vient au lot C
+  });
+  const questions = documents.length ? [] : [{ cle: 'document', texte: 'Qu\'est-ce que c\'est ?', choix: DOCUMENTS_IMPORT.map(D => ({ valeur: D.genre, libelle: D.nom })), propose: null }];
+  return { documents, questions, message: null };
+}
+
 /* Écran "Première configuration" (chantier "Paramétrage de la date de
    début de campagne au premier lancement") : affiché avant l'accueil
    UNIQUEMENT sur un compte réellement vierge (voir decideEcranDemarrage,

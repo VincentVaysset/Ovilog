@@ -1,6 +1,6 @@
 # État d'avancement — Ovilog (document de passation)
 
-*Mis à jour le 28/12/2026. Ce fichier sert de mémoire d'une session à l'autre : où en est le projet, ce qui attend une décision, comment on travaille. Les règles détaillées de l'appli sont dans `CLAUDE.md` (relu à chaque session) ; le rôle de chaque test dans `tests/README.md` ; les écrans restant à migrer vers la charte dans `docs/ecrans_a_migrer.md`. Le dépôt est PUBLIC : n'y écrire aucune adresse e-mail, aucun mot de passe ni aucune donnée d'élevage réelle.*
+*Mis à jour le 29/12/2026. Ce fichier sert de mémoire d'une session à l'autre : où en est le projet, ce qui attend une décision, comment on travaille. Les règles détaillées de l'appli sont dans `CLAUDE.md` (relu à chaque session) ; le rôle de chaque test dans `tests/README.md` ; les écrans restant à migrer vers la charte dans `docs/ecrans_a_migrer.md`. Le dépôt est PUBLIC : n'y écrire aucune adresse e-mail, aucun mot de passe ni aucune donnée d'élevage réelle.*
 
 ---
 
@@ -24,7 +24,9 @@ Plan validé par le propriétaire le 27/12, un commit par lot. Ordre : 1, 3, 2, 
 - **Bip pendant une saisie (codé le 28/12, à montrer au propriétaire avant de pousser)** : mises bas = question avec les deux n° et brebis pas prise ; échos = jamais de question, enregistrée par le bip suivant · Annuler, incomplète · Reprendre (`test_bip_pendant_saisie`, `test_bip_serie_echos`). **La stable passe juste après, rien d'autre entre les deux** ; ni fusion ni « latest » sans l'accord du propriétaire.
 - **Pour plus tard, sans coder (propriétaire, 28/12)** : brouillon si Android ferme l'appli pendant une saisie. À la réouverture, la saisie commencée est proposée (« Reprendre » | « Effacer »), jamais enregistrée toute seule.
 - **Petits défauts de l'audit qui restent : APRÈS la stable (décision du propriétaire, 28/12)** : supprimer un lot de reproduction sans « Annuler » ; lot « 4 agneaux » après l'annulation d'un seul ; « Export Excel » des Mouvements limité à l'onglet sur mobile ; saisies en attente d'envoi pas dites à l'Accueil ; dernières boîtes `confirm()` ; en-tête « EID » du tableau des agneaux (Mises-bas PC) au lieu de « N° officiel » ; message anglais d'un PDF abîmé ; règle du serveur (`firestore.rules`) : document racine `users/{uid}` hors du verrou de version, à corriger puis publier à la main. Avant le grand public : historique Git.
-- **Pour plus tard, sans coder** : simplifier les imports pour les éleveurs peu à l'aise en informatique. Un seul bouton « Importer » qui reconnaît le fichier, démarrage sans Excel (bip en série ou saisie dans Ovilog), aperçu en mots simples, Annuler.
+- **Simplifier les imports (plan validé le 29/12, lots A à E, accord du propriétaire avant chaque lot et chaque push)** : un seul bouton « Importer » qui reconnaît le fichier, aperçu en mots simples, une seule question pour tout le lot, « À vérifier », Annuler.
+  - **Lot A (codé le 29/12, PAS poussé)** : lecture commune (`lireFichierImport`, `analyserImport`), aucun écran changé, rien d'écrit (`test_lecture_imports`, `test_lecture_imports_hasard`).
+  - **Zéros perdus (117 / 0117), décidé, pour le lot C** : au plus UNE question par import ; seule 0117 existe = « remettre les zéros ? », réponse retenue pour ce genre de fichier, ensuite « N zéros remis » dans l'aperçu ; les deux existent = départagées par la date de mise bas, puis l'ordre des lignes, sinon « à vérifier » ; jamais deux lignes sur la même brebis pour un même contrôle. « Déposez le fichier sans l'ouvrir dans Excel. » près de la zone de dépôt.
 
 ---
 
