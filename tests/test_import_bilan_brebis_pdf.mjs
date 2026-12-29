@@ -113,6 +113,10 @@ await page.click('#import-bb-remplacer');
 await page.click('#btn-confirm-import-bb');
 await page.waitForSelector('#import-bb-ok');
 eq(await page.evaluate(() => { const x = lactationBrebisCampagne(DB.brebis[1].eid, 2025); return [x.classe, x.lactation]; }), [3, 146.2], 'case cochée : 583 prend les valeurs du PDF');
+// « Annuler le dernier import » (lot B) : la valeur d'avant revient
+await page.click('#sup-snack-annuler'); await page.waitForTimeout(100);
+eq(await page.evaluate(() => { const x = lactationBrebisCampagne(DB.brebis[1].eid, 2025); return [x.classe, x.lactation]; }), [4, 140], 'import annulé : 583 comme avant');
+await page.evaluate(() => document.querySelectorAll('.sheet-overlay,.modal-overlay').forEach(x => x.remove()));
 console.log('OK 2 lecture par position, zéros de tête significatifs, aperçu (absentes des deux côtés, hors classe, différences), écriture, remplacement sur case cochée.');
 
 // ===== 3. la fiche lit le Bilan importé

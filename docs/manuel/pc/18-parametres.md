@@ -26,6 +26,10 @@ Onglets : « Exploitation », « Campagne », « Règles d'élevage », « Liste
   « Bilan de lactation · PDF SIEOL » et « Cellules par brebis · CLS » (suivi CLS).
 - Chaque carte : « Télécharger le modèle » et « Mode d'emploi » (une feuille PDF).
 - Rien n'est écrit avant la confirmation. Une brebis non reconnue s'associe à la main ; Ovilog s'en souvient à l'import suivant.
+- Mauvais fichier ? Le bandeau « Annuler » juste après l'import, ou « Annuler le dernier import » en haut de l'onglet, remet tout
+  comme avant. Ce que vous avez changé depuis reste, et Ovilog vous dit quoi. Seul le dernier import s'annule, sur l'ordinateur qui l'a
+  fait, jusqu'au changement de campagne ou à la restauration d'une sauvegarde.
+- Contrôle laitier : une ligne qu'Ovilog ne sait pas ranger n'est jamais perdue. Elle va dans « À vérifier » (page Contrôle laitier).
 - Les colonnes sont reconnues à leur titre : gardez les titres et les noms d'onglets du modèle, l'ordre ne compte pas. Un onglet ou une
   colonne non reconnus sont signalés en ambre dans l'aperçu ; si ce n'est pas le bon fichier, Ovilog le dit et n'importe rien.
 - Contrôle laitier SIEOL : le cahier seul s'importe, mais sans date de contrôle (message ambre). Ajoutez le fichier résumé.

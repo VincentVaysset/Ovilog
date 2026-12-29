@@ -88,6 +88,9 @@ Sans `URL_AVANT`, seuls les attendus de la version actuelle sont vérifiés.
 | `test_imports_fichiers_faux` | Imports avec des fichiers faux ou abîmés, fabriqués d'après les vrais modèles : onglet absent ou renommé, colonnes échangées ou en trop, fichier d'un autre import, ligne vide au milieu, cahier SIEOL sans résumé, PDF et sauvegarde abîmés ou vides |
 | `test_lecture_imports` | Lecture commune des imports (lot A) : les 36 fichiers en bazar et des cas plus durs, valeur par valeur ; question ou message sinon ; données, stockage et écran inchangés ; même résultat que les anciens lecteurs sur les fichiers de référence. `OVILOG_RAPPORT=1` : résultat fichier par fichier |
 | `test_lecture_imports_hasard` | Le même contrôle laitier écrit de 400 façons (graine fixe) : 0 erreur en silence ; fichiers abîmés : 0 plantage |
+| `test_a_verifier` | « À vérifier » (PC) : lignes d'un contrôle laitier importé qu'Ovilog ne sait pas ranger, gardées, réglées, annulées, jamais en double, chacune dans sa campagne |
+| `test_annuler_import` | « Annuler le dernier import » : chaque import puis Annuler = base identique ; saisies faites depuis gardées ; panne, refus de l'appareil, appareil plein |
+| `test_imports_sync` | Les deux avec la synchro : deux ordinateurs, coupures de réseau, appareil resté sur la version d'avant (SAUTÉ sans historique git), déconnexion |
 | `test_date_mise_bas_suit` | Date d'une mise bas corrigée : une question, naissance, soins au bouclage et mise à la traite calculée suivent, date tapée à la main gardée, Annuler exact ; carte des naissances déjà décalées |
 | `test_dates_impossibles` | Dates à la saisie, PC et mobile : vente ou mort future, sans date ou avant la naissance refusées ; mise bas, soin, relevé du tank ou autre sortie à une date douteuse = question, jamais un blocage |
 | `test_campagne_points_1_2_3` | Point de restauration interne, confirmation avant le seuil (horloge simulée), partage à la demande |

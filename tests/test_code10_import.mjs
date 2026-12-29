@@ -89,7 +89,7 @@ const CAHIER = 'numero_visuel_sieol;ano_repro;ctl1_ml;ctl1_anomalie;ctl2_ml;ctl2
   await p.waitForFunction(() => DB.brebis.filter(x => estVideDefinitiveCampagneN(x, 2026)).length === 5);
   eq(await p.evaluate(() => DB.brebis.filter(x => estVideDefinitiveCampagneN(x, 2026)).map(x => x.numeroCourtTravailSieol).sort()), ['602', '603', '604', '605', '606'], 'cases cochées : 602, 604 et 605 marquées, 603 inchangée');
   check(p.__alertes.some(m => /3 brebis marquée\(s\) vide définitive/.test(m)), 'message de fin : brebis marquées : ' + JSON.stringify(p.__alertes));
-  eq(await p.evaluate(() => DB.brebis.find(x => x.numeroCourtTravailSieol === '603').videesDefinitives), [{ campagne: 2026, date: '2026-12-01' }], 'déjà marquée : marque d\'origine intacte');
+  eq(await p.evaluate(() => DB.brebis.find(x => x.numeroCourtTravailSieol === '603').videesDefinitives.map(({ id, ...v }) => v)), [{ campagne: 2026, date: '2026-12-01' }], 'déjà marquée : marque d\'origine intacte');
   await p.context().close();
 }
 // 3. modèle Excel Ovilog : même carte, codes 10 lus, C4 seul accepté

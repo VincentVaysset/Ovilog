@@ -2,6 +2,8 @@
 
 Où : PC
 
+- Bouton ambre "4 à vérifier", seulement s'il y en a : lignes d'un contrôle laitier importé qui attendent votre réponse (page Contrôle
+  laitier).
 - Tuiles « Brebis actives », « Agneaux actifs », « Béliers actifs », « Agnelles actives », « Sous délai d'attente » (rouge
   seulement s'il y a au moins une brebis concernée). Un clic ouvre la liste.
 - Cartes « Mises bas · réalisé », « Reproduction · échographies », « Contrôle laitier · lait par brebis »,

@@ -21,5 +21,10 @@ Où : PC
   Le fichier résumé peut être importé seul. Si un résumé est déjà enregistré, ce qui lui manque est ajouté sans question et
   montré dans l'aperçu (« Résumés déjà enregistrés : informations ajoutées ») ; une valeur différente reste à trancher
   (« Garder l'actuel » ou « Remplacer »). Rien n'est enregistré avant « Confirmer l'import ».
+- « À vérifier » : les lignes du fichier qu'Ovilog n'a pas su ranger. Le bouton ambre "4 à vérifier" n'apparaît que s'il y en a, ici, à
+  l'Accueil et dans Paramètres › Imports. Réglez-les quand vous avez le temps : touchez la bonne brebis, ou tapez son n° puis
+  « Valider ». « Pas chez moi » retire la ligne. Lait mal écrit : retapez-le, puis « Enregistrer ». Si la brebis a déjà un autre
+  lait pour ce contrôle, Ovilog demande : « Remplacer » ou « Garder Ovilog ». « Annuler » remet tout comme avant. Le même fichier importé deux fois ne
+  crée pas de double, et une ligne reste dans sa campagne.
 - Une combinaison impossible (01 à 05 sans lait ; 07, 09 ou 10 avec du lait) est importée telle quelle et signalée en ambre
   dans l'aperçu, à vérifier : rien n'est corrigé ni refusé.

@@ -32,7 +32,7 @@ async function ouvrir(bureau) {
 }
 const xlsx = (page, rows) => page.evaluate(async r => Array.from(await buildXlsxWorkbook([{ name: 'Cellules', rows: [['N° brebis', 'N° d\'échantillon', 'Cellules']].concat(r) }])), rows);
 const lignes = page => page.evaluate(() => [...document.querySelectorAll('#import-cel-table tbody tr')].map(tr => [tr.cells[0].textContent, tr.cells[3].textContent.replace(/ /g, ' '), tr.dataset.etat]));
-const cel = (page, id) => page.evaluate(i => JSON.parse(JSON.stringify(DB.brebis.find(b => b.id === i).cellules || [])), id);
+const cel = (page, id) => page.evaluate(i => JSON.parse(JSON.stringify((DB.brebis.find(b => b.id === i).cellules || []).map(({ id: _id, ...c }) => c))), id);   // sans l'identifiant technique, posé à l'écriture
 
 // ================================================================ 1. règles de base
 const p = await ouvrir(true);
