@@ -111,13 +111,13 @@ const ENTETE = 'num_controle;date_controle;lait_total;lait_controle;nb_brebis;nb
 const ligne = (c, date, tank, eprouv, nbB, coef, nbA, nbD, mtT, mjT, ano8) => [c, date, tank, eprouv, nbB, 0, coef, nbA, nbD, '1,00', '2,00', '3,00', 1000, 1100, mtT, 1500, 1600, mjT, ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 11].flatMap(x => x === 8 ? [0, ano8, ano8] : [0, 0, 0])].join(';');
 async function importer(p, csv, choix) {
   await p.evaluate(() => { parametresTab = 'imports'; render('parametres'); });
-  await p.click('#btn-import-controle-laitier-sieol'); await p.waitForSelector('#import-cl-resume-file');
-  await p.selectOption('#import-cl-campagne', '2025');
-  await p.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
-  await p.waitForSelector('#btn-confirm-import-cl:not(.hidden)', { timeout: 5000 });
-  const apercu = await p.evaluate(() => ({ ajouts: (document.getElementById('import-cl-ajouts-resume') || { innerText: '' }).innerText.replace(/\s+/g, ' ').replace(/\u00a0/g, ' '), conflits: /Conflits à trancher/.test(document.getElementById('app').innerText), ecrit: window.__saves }));
-  if (choix) await p.evaluate(ch => [...document.querySelectorAll('.btn-conflit-resume')].filter(b => b.dataset.choix === ch).forEach(b => b.click()), choix);
-  await p.click('#btn-confirm-import-cl'); await p.waitForSelector('#import-sieol-cl');
+  await p.waitForTimeout(850); await p.click('#btn-import-controle-laitier');
+  await p.setInputFiles('#depot-fichier', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await p.waitForSelector('#ic-questions'); await p.click('#ic-q-campagne .ic-choix >> nth=0'); await p.waitForTimeout(850); await p.click('#ic-continuer');   // contrôle de la campagne précédente : demandé
+  await p.waitForSelector('#ic-enregistrer', { timeout: 5000 });
+  const apercu = await p.evaluate(() => ({ ajouts: (document.getElementById('ic-avis') || { innerText: '' }).innerText.replace(/\s+/g, ' ').replace(/\u00a0/g, ' '), conflits: !!document.getElementById('ic-deja'), ecrit: window.__saves }));
+  if (choix) await p.click(`.ic-deja[data-v="${choix === 'garder' ? 'ovilog' : 'fichier'}"]`);
+  await p.waitForTimeout(850); await p.click('#ic-enregistrer'); await p.waitForSelector('#import-controle-laitier');
   return apercu;
 }
 {
@@ -127,7 +127,7 @@ async function importer(p, csv, choix) {
   const csv = ENTETE + '\n' + ligne(1, '04/02/2026', 30, '18,6', 12, '1,6', 2, 10, 1550, 2505, 1) + '\n' + ligne(2, '25/03/2026', 28, '16,8', 12, '1,7', 2, 10, 1400, 2380, 0) + '\n';
   const a = await importer(p, csv, null);
   check(!a.conflits, 'champs absents de l\'enregistré : aucun conflit');
-  check(/Contrôle 1 : .*lait par jour du troupeau 2 505 mL/.test(a.ajouts) && /moyenne à la traite du troupeau 1 550 mL/.test(a.ajouts) && /anomalies du troupeau 08 · Mammite : 1/.test(a.ajouts) && /Contrôle 2 : .*lait par jour du troupeau 2 380 mL/.test(a.ajouts), 'aperçu : informations ajoutées, visibles avant la confirmation : ' + a.ajouts);
+  check(/Résumé du C1, .*lait par jour du troupeau 2 505 mL/.test(a.ajouts) && /moyenne à la traite du troupeau 1 550 mL/.test(a.ajouts) && /anomalies du troupeau 08 · Mammite : 1/.test(a.ajouts) && /Résumé du C2, .*lait par jour du troupeau 2 380 mL/.test(a.ajouts), 'aperçu : informations ajoutées, visibles avant la confirmation : ' + a.ajouts);
   eq(a.ecrit, 0, 'rien n\'est écrit avant la confirmation');
   const apres = await p.evaluate(() => DB.resumeControleLaitier.map(r => [r.controle, r.nbBrebis, r.laitTotal, r.laitTroupeau, r.moyTraiteTroupeau, r.anomalies && r.anomalies[8] && r.anomalies[8].troupeau]));
   eq(apres, [[1, 12, 30, 2505, 1550, 1], [2, 12, 28, 2380, 1400, 0]], 'confirmation : champs absents ajoutés, valeurs enregistrées gardées');

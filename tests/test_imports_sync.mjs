@@ -67,7 +67,8 @@ for (const d of [pc1, pc2]) eq(await d.page.evaluate(() => DB.brebis.map(b => b.
 console.log('OK 2 : annulation sur un ordinateur, saisies de l\'autre gardées.');
 
 // ---------- 3. Appareil resté sur la version d'avant ----------
-await pc1.page.evaluate(() => { DB.aVerifier.push({ id: 'av1', importId: 'x', creeLe: '2027-03-25', document: 'controle', source: 'sieol', campagne: 2026, ligne: 4, numero: '3059', controles: [{ n: 1, date: '2027-02-12', quantite: 900, anomalie: null }] }); saveData(DB); });
+await pc1.page.evaluate(() => { DB.aVerifier.push({ id: 'av1', importId: 'x', creeLe: '2027-03-25', document: 'controle', source: 'sieol', campagne: 2026, ligne: 4, numero: '3059', controles: [{ n: 1, date: '2027-02-12', quantite: 900, anomalie: null }] }); DB.reponsesImports = { 'genre-a': { zeros: 'oui' } }; saveData(DB); });
+await h.attendre(pc2, () => !!(DB.reponsesImports || {})['genre-a'], { label: 'réponses d\'import reçues sur le PC 2', timeout: 30000 });   // lot C : une réponse donnée sur un ordinateur vaut sur l'autre
 await h.attendreServeur(uid, 'aVerifier', r => Object.keys(r.docs || {}).length === 1, 'ligne à vérifier au serveur');
 let ancien = null;
 try { ancien = execFileSync('git', ['show', 'dfd5cae:www/index.html'], { cwd: path.join(LIB_DIR, '..', '..'), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8'); } catch (e) { ancien = null; }
@@ -84,9 +85,11 @@ else {
   const vieux = { ctx, page, erreurs: [], dialogues: [] }; page.on('pageerror', e => vieux.erreurs.push(e.message)); page.on('dialog', d => d.accept());
   await page.goto('http://localhost:' + port + '/index.html?sans-tri-export', { waitUntil: 'load' }); await page.waitForTimeout(300); h.appareils.push(vieux);
   await h.connecter(vieux, m, MDP); await h.attendre(vieux, () => (DB.brebis || []).length === 5, { label: 'version d\'avant : compte lu', timeout: 30000 });
-  await page.evaluate(() => { const f = DB.brebis.find(b => b.id === 'b1'); f.notes = (f.notes || []).concat([{ date: '2027-03-19', texte: 'Note de la version d\'avant' }]); saveData(DB); });
+  await page.evaluate(() => { const f = DB.brebis.find(b => b.id === 'b1'); f.notes = (f.notes || []).concat([{ date: '2027-03-19', texte: 'Note de la version d\'avant' }]); DB.exploitation.nom = 'Nom changé'; saveData(DB); });
+  await h.attendre(pc1, () => DB.exploitation.nom === 'Nom changé', { label: 'réglage de la version d\'avant reçu', timeout: 30000 });
   await h.attendre(pc1, () => DB.brebis.find(b => b.id === 'b1').notes.length === 1, { label: 'note de la version d\'avant reçue', timeout: 30000 }); await h.attendreCalme(uid, 2500);
   eq(Object.values((await h.fiches(uid, 'aVerifier')).docs).map(x => x.numero), ['3059'], '3. la version d\'avant n\'efface pas la ligne à vérifier'); eq(await pc2.page.evaluate(() => DB.aVerifier.length), 1, '3. toujours là sur le PC 2');
+  for (const d of [pc1, pc2]) eq(await d.page.evaluate(() => DB.reponsesImports), { 'genre-a': { zeros: 'oui' } }, '3. réponses d\'import gardées, même après un réglage changé sur la version d\'avant');
   check(!vieux.erreurs.length, '3. aucune erreur : ' + vieux.erreurs.join(' | ')); try { serv.kill(); } catch (e) { /* ignoré */ }
   console.log('OK 3 : appareil resté sur la version d\'avant : lignes à vérifier intactes.');
 }

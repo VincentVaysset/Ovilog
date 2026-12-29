@@ -57,7 +57,7 @@ const V = {
   16: r => r.forEach(x => identique(x, 'séparateur', { mb: true, lact: true })), 17: r => r.forEach(x => identique(x, 'accents', { mb: true })), 18: r => identique(r[0], 'Feuil1', { mb: true, lact: true }),
   19: r => check(r[0].message === 'Ce fichier est un ancien format Excel (.xls). Enregistrez-le en .xlsx dans Excel, puis déposez-le de nouveau.' && !r[0].documents.length, 'xls : message : ' + r[0].message),
   20: r => { identique(r[0], 'sans titres', { question: true }); check(Q(r[0].documents[0]).join() === 'colonnes' && /N° : 847, 963, 0117 · C1 : 1180, 1560, 1680/.test(cle(r[0], 'colonnes').choix[0].exemples), 'sans titres : à confirmer, avec des exemples'); },
-  21: r => { identique(r[0], 'deux laits', { mb: true, question: true }); const q = cle(r[0], 'lait:laquelle'); eq(q.choix.map(x => x.libelle), ['Contrôle 1 traite (mL)', 'Contrôle 1 jour (mL)'], 'deux laits : lequel ?'); },
+  21: r => identique(r[0], 'deux laits : les titres disent « traite » et « jour », aucune question', { mb: true }),
   '21b': r => check(/^Ce fichier donne le lait par jour\. Demandez le lait à la traite au technicien, ou tapez le résumé\.$/.test(r[0].documents[0].refus) && !r[0].documents[0].pret, 'lait par jour seul : refusé'),
   '21c': r => check(cle(r[0], 'lait:sorte').propose === 'jour' && !doc(r[0], 'cahier').pret, 'lait par jour caché : vu grâce au résumé'),
   22: r => { const d = identique(r[0], 'même classeur', { mb: true }); eq(d.dates, { 1: '2027-02-12', 2: '2027-03-26', 3: '2027-05-14' }, 'dates reprises du résumé'); eq(luResume(doc(r[0], 'resume')), resume(), 'résumé du classeur'); },
@@ -99,7 +99,7 @@ r = await T([['Animal', 'C1'], ['847', '1180'], ['963', '8'], ['418', 'boiteuse'
 eq([r.documents[0].aVerifier.map(x => x.ligne), r.documents[0].lignes.map(l => (l.controles[1] ? [l.controles[1].ml, l.controles[1].code] : null)), r.documents[0].avis], [[3, 4, 5], [[1180, null], null, null, null, null, [null, 10], [null, 9]], ['1 brebis sans lait (« 0 ») : case vide.']], 'valeurs douteuses : montrées, jamais devinées ; 0 = case vide, et dit');
 r = await T([['Animal', 'ctl1_ml', 'ctl1_ano'], ['847', '1.480', ''], ['963', '1,560', ''], ['418', '1480,0', '1.0']]);
 eq(r.documents[0].lignes.map(l => [l.controles[1].ml, l.controles[1].code]), [[1480, null], [1560, null], [1480, 1]], 'séparateur de milliers et décimale');
-r = await T([['Animal', 'C1 (L)'], ['847', '1480'], ['963', '1560']]); check(cle(r, 'lait:unite').propose === 'ml', 'titre « L » et valeurs en mL : demandé');
+r = await T([['Animal', 'C1 (L)'], ['847', '1480'], ['963', '1560']]); check(cle(r, 'lait:unite-titre').propose === 'ml', 'titre « L » et valeurs en mL : demandé');
 r = await lire([Buffer.from('Animal;C1;Note\r\n847;1180;"deux\r\nlignes ; et 5"" "\r\n963;1560;\r\n418;1640;5" de boue\r\n')]);
 eq(r.documents[0].lignes.map(l => [l.ligne, l.numero]), [[2, '847'], [4, '963'], [5, '418']], 'guillemets et retour à la ligne dans une case : n° de ligne justes');
 r = await lire([Buffer.from('sep=,\nAnimal,C1\n847,"1,18"\n963,"1,56"\n')]); eq(r.documents[0].lignes.length, 2, '« sep= » en première ligne');

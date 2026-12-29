@@ -27,29 +27,29 @@ for (const bureau of [true, false]) {
   const page = await ouvrir(bureau);
   await page.evaluate(() => render('controle-laitier'));
   check(await page.evaluate(() => !document.getElementById('btn-cl-import-sieol')), nom + ' : plus de bouton d\'import SIEOL');
-  check(await page.evaluate(() => ![...document.querySelectorAll('#app button')].some(b => /Importer/.test(b.textContent))), nom + ' : aucun bouton « Importer » sur l\'écran');
-  check(await page.evaluate(() => /import des résultats : Paramètres › Imports/i.test(document.getElementById('app').textContent)), nom + ' : ligne « import des résultats : Paramètres › Imports »');
+  eq(await page.evaluate(() => [...document.querySelectorAll('#app button')].filter(b => /Importer/.test(b.textContent)).map(b => b.textContent + (b.classList.contains('btn-primary') ? '*' : ''))), bureau ? ['Importer*'] : [], nom + ' : « Importer » en vert sur PC seulement (29/12/2026)');
+  check(await page.evaluate(() => /import des résultats : Paramètres › Imports/i.test(document.getElementById('app').textContent)) === !bureau, nom + ' : ligne « import des résultats » sur mobile seulement (sur PC, le bouton est là)');
   await page.context().close();
 }
-console.log('OK 1 Contrôle laitier PC et mobile : plus aucun bouton d\'import, ligne d\'information sous le titre.');
+console.log('OK 1 Contrôle laitier PC et mobile : « Importer » sur PC, ligne d\'information sur mobile.');
 
 // ================================================================ 2. Paramètres › Imports (PC) : carte, écran intact, retour, import complet
 const pc = await ouvrir(true);
 await pc.evaluate(() => { parametresTab = 'imports'; render('parametres'); });
-await pc.waitForSelector('#import-sieol-cl');
-eq(await pc.evaluate(() => [document.querySelector('#import-controle-laitier .prm-titre').textContent, document.getElementById('import-sieol-cl').textContent, !!document.querySelector('#import-controle-laitier #btn-import-controle-laitier-sieol'), !!document.querySelector('#import-controle-laitier #btn-import-controle-laitier-modele')]), ['Contrôle laitier', 'Depuis SIEOL', true, true], 'UNE carte « Contrôle laitier » : SIEOL puis modèle Excel Ovilog');
-eq(await pc.evaluate(() => document.getElementById('dernier-sieol-cl').textContent), 'aucun', 'dernier import : aucun au départ');
-await pc.click('#btn-import-controle-laitier-sieol');
+await pc.waitForSelector('#import-controle-laitier');
+eq(await pc.evaluate(() => [document.querySelector('#import-controle-laitier .prm-titre').textContent, [...document.querySelectorAll('#import-controle-laitier .btn-primary')].map(b => b.textContent)]), ['Contrôle laitier', ['Importer']], 'UNE carte « Contrôle laitier », un seul bouton d\'import');
+// l'ancien écran SIEOL n'est plus ouvert par aucun bouton ; il reste jusqu'à la validation du nouvel écran (test_import_controle_laitier) : toujours intact
+await pc.evaluate(() => render('import-controle-laitier-sieol'));
 await pc.waitForSelector('#import-cl-resume-file');
 // écran d'import : campagne, fichier résumé ET fichier cahier de contrôle ; les contrôles ne sont plus à choisir avant (trouvés dans les fichiers)
 eq(await pc.evaluate(() => [!!document.getElementById('import-cl-campagne'), [...document.querySelectorAll('.cl-controle-opt')].map(b => b.textContent), !!document.getElementById('import-cl-resume-file'), !!document.getElementById('import-cl-cahier-file'), !!document.getElementById('btn-confirm-import-cl')]),
   [true, [], true, true, true], 'écran SIEOL : campagne, fichier résumé, fichier cahier, confirmation ; aucun contrôle à choisir avant les fichiers');
 // retour (flèche) -> Paramètres › Imports
 await pc.click('#btn-back');
-await pc.waitForSelector('#import-sieol-cl');
+await pc.waitForSelector('#import-controle-laitier');
 eq(await pc.evaluate(() => [currentView, parametresTab, document.querySelector('.tab-btn.active') && document.querySelector('.tab-btn.active').dataset.tab]), ['parametres', 'imports', 'imports'], 'retour : Paramètres, onglet Imports');
 // import complet : résumé + cahier, C1 et C2, confirmation
-await pc.click('#btn-import-controle-laitier-sieol');
+await pc.evaluate(() => render('import-controle-laitier-sieol'));
 await pc.waitForSelector('#import-cl-resume-file');
 const avant = await pc.evaluate(() => { const b = DB.brebis.find(x => x.numeroCourtTravailSieol === '8134'); return { n: (b.controleLaitier || []).length, resumes: DB.resumeControleLaitier.length }; });
 await pc.selectOption('#import-cl-campagne', '2026');
@@ -58,8 +58,8 @@ await pc.setInputFiles('#import-cl-cahier-file', { name: 'cahier.csv', mimeType:
 await pc.waitForSelector('#btn-confirm-import-cl:not(.hidden)', { timeout: 5000 });
 eq(await pc.evaluate(() => [...document.querySelectorAll('#import-cl-controles .cl-controle-opt')].map(b => b.textContent + (b.classList.contains('selected') ? '*' : ''))), ['C1*'], 'contrôles trouvés dans les fichiers : C1, coché d\'office');
 await pc.click('#btn-confirm-import-cl');
-await pc.waitForSelector('#import-sieol-cl');
-const apres = await pc.evaluate(() => { const b = DB.brebis.find(x => x.numeroCourtTravailSieol === '8134'); return { n: (b.controleLaitier || []).length, valeur: (b.controleLaitier || []).map(c => c.quantite), resumes: DB.resumeControleLaitier.length, vue: currentView, onglet: parametresTab, dernier: document.getElementById('dernier-sieol-cl').textContent }; });
+await pc.waitForSelector('#import-controle-laitier');
+const apres = await pc.evaluate(() => { const b = DB.brebis.find(x => x.numeroCourtTravailSieol === '8134'); return { n: (b.controleLaitier || []).length, valeur: (b.controleLaitier || []).map(c => c.quantite), resumes: DB.resumeControleLaitier.length, vue: currentView, onglet: parametresTab, dernier: document.getElementById('dernier-controle-laitier').textContent }; });
 check(apres.n === avant.n + 1 && apres.valeur.includes(1111) && apres.resumes === avant.resumes + 1, 'import : contrôle C1 de la brebis 8134 et résumé écrits comme avant : ' + JSON.stringify(apres));
 eq([apres.vue, apres.onglet], ['parametres', 'imports'], 'fin de l\'import : retour à Paramètres › Imports');
 check(/20-01-2027|campagne 2027/.test(apres.dernier) || /campagne 2027/.test(apres.dernier), 'dernier import mémorisé : ' + apres.dernier);

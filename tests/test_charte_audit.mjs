@@ -152,11 +152,12 @@ console.log('F OK');
     ['Contrôle laitier', "render('controle-laitier')", 'mp'], ['Inventaire', "render('inventaire-actifs')", 'mp'], ['Créer une liste', "render('liste-serie')", 'm'], ['Déclaration', "render('declaration-annuelle')", 'mp'],
     ['Sous délai', "render('sous-delai')", 'mp'], ['Bilan économique', "bilanCampagneTab = 'economique'; render('bilan-campagne')", 'mp'], ['Bilan de lactation', "bilanCampagneTab = 'lactation'; render('bilan-campagne')", 'mp'],
     ['Traitements 12 mois', "DB.exploitation = Object.assign({}, DB.exploitation, { elevageBio: true }); render('traitements-12-mois')", 'p']];
+  // Contrôle laitier sur PC : le vert est à « Importer » (29/12/2026), les deux exports sont blancs, comme en Qualité du lait
   for (const [nom, code, ou] of ECR) for (const [page, lieu] of [[mob, 'm'], [pc, 'p']]) {
     if (!ou.includes(lieu)) continue;
     await ecran(page, code); const e = await exportsDe(page);
     check(e.length > 0, 'G. ' + nom + ' (' + lieu + ') : des exports sont affichés');
-    for (const [t, bg] of e) check((t === 'Export Excel' && bg === BLANC) || (t === 'Export PDF' && bg === VERT), 'G. ' + nom + ' (' + lieu + ') : « ' + t + ' » ' + bg + ' (attendu « Export Excel » blanc ou « Export PDF » vert)');
+    for (const [t, bg] of e) check((t === 'Export Excel' && bg === BLANC) || (t === 'Export PDF' && bg === (nom === 'Contrôle laitier' && lieu === 'p' ? BLANC : VERT)), 'G. ' + nom + ' (' + lieu + ') : « ' + t + ' » ' + bg + ' (attendu « Export Excel » blanc ou « Export PDF » vert)');
     const ix = e.findIndex(x => x[0] === 'Export Excel'), ip = e.findIndex(x => x[0] === 'Export PDF');
     if (ix >= 0 && ip >= 0) check(ix < ip, 'G. ' + nom + ' (' + lieu + ') : Excel avant PDF');
   }
