@@ -3,6 +3,7 @@
    2. annuler sur le premier après des saisies faites sur le second (valeur corrigée, animal créé puis soigné) : gardées ; le second suit l'annulation.
    3. appareil resté sur la version d'avant (commit dfd5cae lu dans l'historique git ; SAUTÉ sinon) : il n'efface pas les lignes à vérifier.
    4. déconnexion : ni ligne ni annulation d'un compte ne passent à un autre. */
+import { deposerImport, enFichier } from './lib/porte_import.mjs';
 import { demarrerHarnais } from './lib/harnais_sync.mjs';
 import { LIB_DIR } from './lib/config.mjs';
 import { execFileSync, spawn } from 'child_process';
@@ -29,10 +30,7 @@ const pc2 = await h.ouvrir({ desktop: true });
 await h.connecter(pc2, m, MDP); await h.attendre(pc2, () => DB.brebis.length === 4, { label: 'PC 2 : compte lu' });
 
 // ---------- 1. Import sur le PC 1, lignes réglées sur les deux, coupés du réseau ----------
-await pc1.page.evaluate(() => render('import-controle-laitier-sieol'));
-await pc1.page.setInputFiles('#import-cl-resume-file', { name: 'r.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;12/02/2027;500;4') });
-await pc1.page.setInputFiles('#import-cl-cahier-file', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('numero_visuel_sieol;ctl1_ml;ctl1_anomalie\n543;1200;\n601;1300;\n3059;900;\n3060;950;\n3061;700;') });
-await pc1.page.waitForSelector('#btn-confirm-import-cl:not(.hidden)'); await pc1.page.click('#btn-confirm-import-cl');
+await deposerImport(pc1.page, [enFichier('r.csv', 'num_controle;date_controle;lait_total;nb_brebis\n1;12/02/2027;500;4'), enFichier('c.csv', 'numero_visuel_sieol;ctl1_ml;ctl1_anomalie\n543;1200;\n601;1300;\n3059;900;\n3060;950;\n3061;700;')]);
 await h.attendre(pc2, () => DB.aVerifier.length === 3 && DB.brebis[0].controleLaitier.length === 1, { label: 'PC 2 : 3 lignes à vérifier reçues', timeout: 30000 });
 await h.attendreCalme(uid);
 await h.reseau(pc1, { coupe: true }); await h.reseau(pc2, { coupe: true });

@@ -48,23 +48,26 @@ Onglets : « Exploitation », « Campagne », « Règles d'élevage », « Liste
 
 ### « Autres façons (modèles Excel d'Ovilog) »
 
-- Une carte par fichier : « N° de travail », « Contrôle laitier », « Lactation », « Nouveaux animaux », « Inséminations »,
-  « Bilan de lactation · PDF SIEOL » et « Cellules par brebis · CLS » (suivi CLS).
-- Chaque carte : « Télécharger le modèle » et « Mode d'emploi » (une feuille PDF).
+- Une carte par modèle : « N° de travail », « Contrôle laitier », « Lactation », « Nouveaux animaux », « Inséminations » et
+  « Cellules par brebis · CLS » (suivi CLS).
+- Chaque carte : « Télécharger le modèle » et « Mode d'emploi » (une feuille PDF). Le modèle rempli se dépose en haut de la page, dans
+  « J'ai reçu un document du technicien ». « Lactation » garde son propre écran, ouvert par sa carte.
 - Rien n'est écrit avant la confirmation. Une brebis non reconnue s'associe à la main ; Ovilog s'en souvient à l'import suivant.
 - Mauvais fichier ? Le bandeau « Annuler » juste après l'import, ou « Annuler le dernier import » en haut de l'onglet, remet tout
   comme avant. Ce que vous avez changé depuis reste, et Ovilog vous dit quoi. Seul le dernier import s'annule, sur l'ordinateur qui l'a
   fait, jusqu'au changement de campagne ou à la restauration d'une sauvegarde.
 - Contrôle laitier : une ligne qu'Ovilog ne sait pas ranger n'est jamais perdue. Elle va dans « À vérifier » (page Contrôle laitier).
-- Les colonnes sont reconnues à leur titre : gardez les titres et les noms d'onglets du modèle, l'ordre ne compte pas. Un onglet ou une
-  colonne non reconnus sont signalés en ambre dans l'aperçu ; si ce n'est pas le bon fichier, Ovilog le dit et n'importe rien.
+- Les colonnes sont reconnues à leur titre : gardez les titres et les noms d'onglets du modèle, l'ordre ne compte pas. Ce
+  qu'Ovilog n'a pas repris est écrit dans l'aperçu ; si ce n'est pas le bon fichier, Ovilog le dit et n'importe rien. Les lignes d'exemple du
+  modèle ne sont jamais enregistrées.
 - Contrôle laitier : le même « Importer » que sur la page Contrôle laitier. Sans date dans le fichier, Ovilog la demande ; le fichier
   résumé la donne.
 - Un n° officiel dans le fichier désigne une seule bête. Un n° court porté par plusieurs : vous choisissez, avec les n° officiels.
 - « Nouveaux animaux » : la colonne Origine dit "née" ou "achetée" (ou "acheté") et décide du motif. La première campagne,
-  Ovilog demande d'abord si le fichier est « Inventaire de départ » (votre troupeau, déjà là) ou « Achat ». Les campagnes suivantes, il
-  demande seulement pour les lignes sans origine : « Achat », « Né ici, oublié » ou « Autre entrée ». Un message ambre signale ce qui se contredit (animal né chez vous avec un autre indicatif,
-  achat avec le vôtre, réponse contraire au fichier) ; rien n'est corrigé seul.
+  Ovilog demande si c'est « Mon troupeau de départ » ou « Des animaux achetés ». Les campagnes suivantes, il demande seulement pour les
+  lignes sans origine si vous les avez achetés, s'ils sont nés ici et oubliés, ou s'il faut les laisser de côté. Un message ambre
+  signale ce qui se contredit (animal né chez vous avec un autre indicatif, achat avec le vôtre, réponse contraire au fichier) ; rien n'est
+  corrigé seul.
 - Père et mère : mettez leur n° officiel. Un n° court ne relie personne tout seul : choisissez le bon parent dans l'aperçu.
 
 ## Lecteur

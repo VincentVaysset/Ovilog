@@ -7,6 +7,7 @@
 import { chromium } from 'playwright';
 import { readFileSync } from 'fs';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, enregistrerImport } from './lib/porte_import.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
@@ -83,12 +84,10 @@ async function ouvrir(bureau) {
 // 4. SIEOL : lait + 07 / 09 / 10 importé tel quel et signalé (23/12)
 {
   const p = await ouvrir(true);
-  await p.evaluate(() => render('import-controle-laitier-sieol')); await p.waitForTimeout(150);
-  await p.setInputFiles('#import-cl-resume-file', { name: 'r.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n4;20/04/2027;1500;10\n') }); await p.waitForTimeout(200);
-  await p.setInputFiles('#import-cl-cahier-file', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('numero_visuel_sieol;ctl4_ml;ctl4_anomalie\n543;1300;09\n601;0;09\n') }); await p.waitForTimeout(300);
-  const rejet = await p.textContent('#import-cl-rejets10');
-  check(/n°543 C4 : 1\s300\smL avec le code 09/.test(rejet), 'SIEOL : lait + 09 signalé dans l\'aperçu : ' + rejet);
-  await p.click('#btn-confirm-import-cl'); await p.waitForTimeout(300);
+  await deposerImport(p, [enFichier('r.csv', 'num_controle;date_controle;lait_total;nb_brebis\n4;20/04/2027;1500;10\n'), enFichier('c.csv', 'numero_visuel_sieol;ctl4_ml;ctl4_anomalie\n543;1300;09\n601;0;09\n')], { enregistrer: false });
+  const rejet = await p.textContent('#ic-impossibles');
+  check(/543 C4 : 1\s300\smL avec le code 09/.test(rejet), 'SIEOL : lait + 09 signalé dans l\'aperçu : ' + rejet);
+  await enregistrerImport(p);
   eq(await p.evaluate(() => DB.brebis.map(b => b.controleLaitier.filter(c => c.controle === 4).map(c => [c.quantite, c.anomalie]))), [[[1300, 9]], [[null, 9]]], 'SIEOL : « 1300 + 09 » importé tel quel (combinaison impossible signalée, 23/12) et « 0 + 09 » = code seul');
   await p.context().close();
 }

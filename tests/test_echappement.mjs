@@ -6,6 +6,7 @@
       celui tapé (rien n'est converti en entités). Aucune donnée réelle, saveData remplacé. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport } from './lib/porte_import.mjs';
 import { jeuPcEcrans } from './lib/jeu_pc_ecrans.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
@@ -199,27 +200,28 @@ console.log('OK 2 aller-retour : notes (brebis, agnelle), évènement du calendr
   const M = (v, t) => v + ` L'É & "x" <i data-piege="${t}">X</i>'"><img data-piege="${t}-img" src="x">`;
   const xl = async feuilles => Buffer.from(await page.evaluate(async s => Array.from(await buildXlsxWorkbook(s)), feuilles));
   const nom = ext => `L'<i data-piege="fichier">X</i>.` + ext, vides = n => Array.from({ length: n }, () => []);
-  const EID = await page.evaluate(() => { DB.exploitation.typeSuivi = 'cls'; saveData = () => true; return DB.brebis[0].eid; });
+  const EID = await page.evaluate(() => { DB.exploitation.typeSuivi = 'cls'; DB.campagneInitialisee = true; return DB.brebis[0].eid; });
   const NA = ['Origine', 'N° officiel (ou EID)', 'Date d\'entrée', 'Statut', 'Père', 'Mère', 'N° de travail complet', 'N° de travail', 'Provenance (vendeur, facultatif)', M('Colonne', 'titre')];
   const na = (o, e, i) => [o, e, M('hier', 'date' + i), M('active', 'statut' + i), M('Pere', 'pere' + i), M('Mere', 'mere' + i), M('250999', 'long' + i), M('599', 'court' + i), M('Vendeur', 'prov' + i), M('x', 'x' + i)];
   const lignesNA = [na('achetée', '25000001262' + '3801', 1), na(M('née', 'orig'), M('250', 'eid'), 2), na('née', EID, 3)];
   const CAS = [
-    ['import-nouveaux-animaux', '#import-nouveaux-animaux-file', 'xlsx', () => xl([['Brebis', lignesNA], ['Béliers', lignesNA.map(l => l.map(c => String(c).replace('3801', '3802')))], ['Agnelles', []]].map(([n, l]) => ({ name: n, rows: [...vides(3), NA, ...l] })))],
+    ['nouveaux animaux', null, 'xlsx', () => xl([['Brebis', lignesNA], ['Béliers', lignesNA.map(l => l.map(c => String(c).replace('3801', '3802')))], ['Agnelles', []]].map(([n, l]) => ({ name: n, rows: [...vides(3), NA, ...l] })))],
     ['import-lactation-modele', '#import-lact-modele-file', 'xlsx', () => xl([{ name: 'Lactation', rows: [...vides(3), ['N° de travail', 'Lactation totale (L, campagne)', 'Jours de traite (campagne)', 'Lactation moyenne', 'Classe par quart', M('Colonne', 'titre')], [M('777', 'num'), 300, 200, 1.5, M('3', 'classe')], [EID, M('300', 'lact'), M('200', 'jours'), M('1', 'moy'), M('2', 'classe2')]] }])],
-    ['import-controle-laitier-modele', '#import-cl-modele-file', 'xlsx', () => xl([{ name: 'Contrôle laitier', rows: [...vides(3), ['', '', M('05-12-2026', 'dateCl')], ['N° officiel (ou EID)', 'N° de travail', 'Contrôle 1 (mL[/code])'], ['', M('777', 'num'), '1400'], [EID, '', M('1400', 'lait')], [EID, '', '1400/09'], ['', '888', '1400/03']] }])],
-    ['import-correspondance-sieol', '#import-corresp-sieol-file', 'xlsx', () => xl([{ name: 'N° de travail', rows: [...vides(3), ['N° officiel (ou EID)', 'N° d\'ordre', 'N° de travail complet', 'N° de travail'], [EID, '', M('250777', 'long'), M('777', 'court')], [M('250', 'eid'), '', '250778', '778']] }])],
-    ['import-inseminations', '#import-ia-file', 'xlsx', () => xl([{ name: 'Béliers', rows: [['Code IA', 'N° officiel', 'ISOL'], [M('641', 'code'), M('FR00001200101', 'off'), M('112', 'isol')], ['642', 'FR00001200102', M('113', 'isol2')]] }, { name: 'Brebis inséminées', rows: [['N° brebis', 'Code IA'], [M('777', 'num'), '642'], [EID, '642'], [EID, M('999', 'code2')]] }])],
-    ['import-cellules', '#import-cel-file', 'xlsx', () => xl([{ name: 'Cellules', rows: [['N° brebis', 'N° d\'échantillon', 'Cellules'], [M('777', 'num'), M('E1', 'ech'), M('5', 'cel')], [EID, M('E2', 'ech2'), '900000']] }])],
-    ['import-bilan-lactation', '#import-lact-file', 'csv', () => Buffer.from('numero_visuel_sieol;date_mise_bas;lact_totale\n' + M('777', 'num') + ';' + M('x', 'date') + ';' + M('300', 'lact') + '\n543;20/01/2026;300\n')],
-    ['import-controle-laitier-sieol', '#import-cl-cahier-file', 'csv', () => Buffer.from('numero_visuel_sieol;num_lactation;ctl1_ml;ctl1_anomalie\n' + M('777', 'num') + ';' + M('2', 'nl') + ';1400;' + M('3', 'ano') + '\n778;2;1400;3\n')]
+    ['contrôle laitier, modèle', null, 'xlsx', () => xl([{ name: 'Contrôle laitier', rows: [...vides(3), ['', '', M('05-12-2026', 'dateCl')], ['N° officiel (ou EID)', 'N° de travail', 'Contrôle 1 (mL[/code])'], ['', M('777', 'num'), '1400'], [EID, '', M('1400', 'lait')], [EID, '', '1400/09'], ['', '888', '1400/03']] }])],
+    ['n° de travail', null, 'xlsx', () => xl([{ name: 'N° de travail', rows: [...vides(3), ['N° officiel (ou EID)', 'N° d\'ordre', 'N° de travail complet', 'N° de travail'], [EID, '', M('250777', 'long'), M('777', 'court')], [M('250', 'eid'), '', '250778', '778']] }])],
+    ['inséminations', null, 'xlsx', () => xl([{ name: 'Béliers', rows: [['Code IA', 'N° officiel', 'ISOL'], [M('641', 'code'), M('FR00001200101', 'off'), M('112', 'isol')], ['642', 'FR00001200102', M('113', 'isol2')]] }, { name: 'Brebis inséminées', rows: [['N° brebis', 'Code IA'], [M('777', 'num'), '642'], [EID, '642'], [EID, M('999', 'code2')]] }])],
+    ['cellules', null, 'xlsx', () => xl([{ name: 'Cellules', rows: [['N° brebis', 'N° d\'échantillon', 'Cellules'], [M('777', 'num'), M('E1', 'ech'), M('5', 'cel')], [EID, M('E2', 'ech2'), '900000']] }])],
+    ['bilan brebis', null, 'csv', () => Buffer.from('numero_visuel_sieol;date_mise_bas;lact_totale\n' + M('777', 'num') + ';' + M('x', 'date') + ';' + M('300', 'lact') + '\n543;20/01/2026;300\n')],
+    ['cahier de contrôle', null, 'csv', () => Buffer.from('numero_visuel_sieol;num_lactation;ctl1_ml;ctl1_anomalie\n' + M('777', 'num') + ';' + M('2', 'nl') + ';1400;' + M('3', 'ano') + '\n778;2;1400;3\n')]
   ];
+  const voir = () => page.evaluate(() => { document.querySelectorAll('details').forEach(d => { d.open = true; }); const t = document.body.innerText; return { inj: [...new Set([...document.querySelectorAll('[data-piege]')].map(e => e.dataset.piege))], ent: (t.match(/&(amp|lt|gt|quot|#39);/g) || []).length, lu: t.includes('data-piege="') }; });
   const rates = [];
   for (const [vue, sel, ext, faire] of CAS) {
-    await page.evaluate(v => { document.querySelectorAll('.sheet-overlay, .modal-overlay').forEach(x => x.id === 'nav-drawer-overlay' || x.remove()); render(v); const l = document.getElementById('import-ia-lot'); if (l) { l.selectedIndex = 1; l.dispatchEvent(new Event('change')); } const u = document.querySelector('.import-cel-unite, [data-val="cellules"]'); if (u) u.click(); }, vue);
-    if (vue === 'import-controle-laitier-sieol') { await page.setInputFiles('#import-cl-resume-file', { name: nom('csv'), mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;20/01/2027;1500;10\n') }); await page.waitForTimeout(200); }
-    await page.setInputFiles(sel, { name: nom(ext), mimeType: ext === 'csv' ? 'text/csv' : X, buffer: await faire() }); await page.waitForTimeout(450);
-    const voir = () => page.evaluate(() => { document.querySelectorAll('details').forEach(d => { d.open = true; }); const t = document.body.innerText; return { inj: [...new Set([...document.querySelectorAll('[data-piege]')].map(e => e.dataset.piege))], ent: (t.match(/&(amp|lt|gt|quot|#39);/g) || []).length, lu: t.includes('data-piege="') }; });
-    const avant = await voir(); await page.evaluate(() => { const b = document.querySelector('[id^="btn-confirm-import"]'); if (b) b.click(); }); await page.waitForTimeout(80); const apres = await voir();
+    await page.evaluate(() => document.querySelectorAll('.sheet-overlay, .modal-overlay').forEach(x => x.id === 'nav-drawer-overlay' || x.remove()));
+    const F = [{ name: nom(ext), mimeType: ext === 'csv' ? 'text/csv' : X, buffer: await faire() }], vues = [];
+    if (sel) { await page.evaluate(v => render(v), vue); await page.setInputFiles(sel, F[0]); await page.waitForTimeout(450); }
+    else await deposerImport(page, vue === 'cahier de contrôle' ? F.concat({ name: 'R' + nom('csv'), mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;20/01/2027;1500;10\n') }) : F, { enregistrer: false, date: vue === 'cellules' ? '2025-11-20' : '2027-01-20', reponses: ['C1', 'Autre jour', 'Un autre jour', 'Cellules', 'Oui, achetés', 'Des animaux achetés', 'à la traite', 'Je tape', 'Des brebis'], premier: true, vu: async () => { vues.push(await voir()); } });
+    const avant = await voir(); vues.forEach(v => { avant.inj.push(...v.inj); avant.ent += v.ent; }); await page.evaluate(() => { const b = document.querySelector('[id^="btn-confirm-import"], #ic-enregistrer, #id-enregistrer, #ia-enregistrer'); if (b) b.click(); }); await page.waitForTimeout(80); const apres = await voir();
     if (avant.inj.length || apres.inj.length) rates.push(vue + ' : éléments injectés ' + [...new Set([...avant.inj, ...apres.inj])].join(', '));
     if (avant.ent || apres.ent) rates.push(vue + ' : double échappement'); if (!avant.lu) rates.push(vue + ' : le fichier piégé n\'a rien montré');
   }

@@ -9,6 +9,7 @@
 import { repondreQuestion } from './lib/question.mjs';
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier } from './lib/porte_import.mjs';
 
 const browser = await chromium.launch(LAUNCH);
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
@@ -228,32 +229,18 @@ check(cl.intact && cl.hm === '', 'aucune donnée modifiée ; mobile : rien');
 // imports réels (fichier chargé) : le bloc d'alerte s'affiche dans l'aperçu, rien n'est écrit
 const apercu = await page.evaluate(() => { const A = DB.brebis[0]; A.sanitaire = [soinModele({ date: '2026-10-01' })]; A.numeroCourtTravailSieol = '1234'; window.__avant9 = JSON.stringify(DB); window.__saves = 0; return eidAffichageCourt(A.eid); });
 // a) import « Cahier de contrôle laitier » SIEOL (CSV résumé + CSV cahier)
-await page.evaluate(() => render('import-controle-laitier-sieol'));
-await page.waitForSelector('#import-cl-resume-file');
-await page.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;05/10/2026;100;10\n') });
-await page.setInputFiles('#import-cl-cahier-file', { name: 'cahier.csv', mimeType: 'text/csv', buffer: Buffer.from('numero_visuel_sieol;ctl1_ml;ctl1_anomalie\n1234;800;\n') });
+await deposerImport(page, [enFichier('resume.csv', 'num_controle;date_controle;lait_total;nb_brebis\n1;05/10/2026;100;10\n'), enFichier('cahier.csv', 'numero_visuel_sieol;ctl1_ml;ctl1_anomalie\n1234;800;\n')], { enregistrer: false });
 await page.waitForSelector('#alerte-cl-delai-lait', { timeout: 5000 });
 let blocCl = await page.evaluate(() => document.getElementById('alerte-cl-delai-lait').textContent.replace(/\s+/g, ' '));
 check(/\(1\)/.test(blocCl) && /n°00001 — contrôle 1 du 05\/10\/2026/.test(blocCl) && /reprise du lait le 09\/10\/2026/.test(blocCl), 'import SIEOL : contrôle du 05/10 listé : ' + blocCl);
 check(await page.evaluate(() => JSON.stringify(DB) === window.__avant9 && window.__saves === 0), 'import SIEOL : aperçu seul, rien modifié');
 // b) import « modèle Ovilog » (xlsx)
-const xlsx = await page.evaluate(async (eidCourt) => {
-  const rows = [['Modèle'], [''], [''], ['', '', '05/10/2026', '', ''], ['EID', 'SIEOL', 'C1', 'C2', 'C3'], [eidCourt, '', '800', '', '']];
-  const b = await buildXlsxWorkbook([{ name: CONTROLE_LAITIER_MODELE_SHEET, rows }]);
-  return Array.from(b);
-}, apercu);
-await page.evaluate(() => render('import-controle-laitier-modele'));
-await page.waitForSelector('#import-cl-modele-file');
-await page.setInputFiles('#import-cl-modele-file', { name: 'modele.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(xlsx) });
+await deposerImport(page, enFichier('modele.xlsx', { 'Contrôle laitier': [['Modèle'], [''], [''], ['', '', '05/10/2026', '', ''], ['EID', 'N° de travail', 'Contrôle 1', 'Contrôle 2', 'Contrôle 3'], [apercu, '', '800', '', '']] }), { enregistrer: false });
 await page.waitForSelector('#alerte-cl-delai-lait', { timeout: 5000 });
 blocCl = await page.evaluate(() => document.getElementById('alerte-cl-delai-lait').textContent.replace(/\s+/g, ' '));
 check(/n°00001 — contrôle 1 du 05\/10\/2026/.test(blocCl), 'import modèle : contrôle du 05/10 listé : ' + blocCl);
 check(await page.evaluate(() => JSON.stringify(DB) === window.__avant9 && window.__saves === 0), 'import modèle : aperçu seul, rien modifié');
-// mobile : même import, aucun bloc
-await page.evaluate(() => { window.electronAPI.isDesktop = false; render('import-controle-laitier-modele'); });
-await page.setInputFiles('#import-cl-modele-file', { name: 'modele.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(xlsx) });
-await page.waitForFunction(() => /à enregistrer/.test(document.getElementById('import-cl-modele-preview').textContent), null, { timeout: 5000 });
-check(await page.evaluate(() => !document.getElementById('alerte-cl-delai-lait')), 'mobile : aperçu d\'import sans bloc d\'alerte');
+// mobile : aucun import (htmlAlerteControlesDelaiLait y est vide, vérifié plus haut)
 await page.evaluate(() => { window.electronAPI.isDesktop = true; });
 console.log('OK 9 import contrôle laitier : seul le contrôle tombant entre le début du soin et la reprise du lait est listé ; rien modifié ; mobile : rien.');
 await browser.close();

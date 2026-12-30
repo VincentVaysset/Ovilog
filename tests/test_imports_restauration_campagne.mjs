@@ -4,6 +4,7 @@
    2. restaurer une sauvegarde qui a ses propres lignes à vérifier : ce sont elles, et elles seules, qui reviennent partout ;
    3. changement de campagne avec le vrai bouton : rappel jamais bloquant, plus d'annulation, la ligne garde sa campagne, et réglée après elle va dans SA campagne
       et complète la Synthèse figée. */
+import { deposerImport, enFichier } from './lib/porte_import.mjs';
 import { demarrerHarnais } from './lib/harnais_sync.mjs';
 const h = await demarrerHarnais();
 const { check } = h, MDP = 'AuditTest12345!';
@@ -24,10 +25,8 @@ await h.attendreServeur(uid, 'brebis', r => Object.keys(r.docs || {}).length ===
 const pc2 = await h.ouvrir({ desktop: true });
 await h.connecter(pc2, m, MDP); await h.attendre(pc2, () => DB.brebis.length === 3, { label: 'PC 2 : compte lu' });
 const importer = async () => {
-  await pc1.page.evaluate(() => { document.querySelectorAll('.tri-snack,.sheet-overlay').forEach(x => x.remove()); render('import-controle-laitier-sieol'); });
-  await pc1.page.setInputFiles('#import-cl-resume-file', { name: 'r.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;12/02/2027;500;3') });
-  await pc1.page.setInputFiles('#import-cl-cahier-file', { name: 'c.csv', mimeType: 'text/csv', buffer: Buffer.from('numero_visuel_sieol;ctl1_ml;ctl1_anomalie\n543;1200;\n601;1300;\n3059;900;') });
-  await pc1.page.waitForSelector('#btn-confirm-import-cl:not(.hidden)'); await pc1.page.click('#btn-confirm-import-cl');
+  await pc1.page.evaluate(() => document.querySelectorAll('.tri-snack,.sheet-overlay').forEach(x => x.remove()));
+  await deposerImport(pc1.page, [enFichier('r.csv', 'num_controle;date_controle;lait_total;nb_brebis\n1;12/02/2027;500;3'), enFichier('c.csv', 'numero_visuel_sieol;ctl1_ml;ctl1_anomalie\n543;1200;\n601;1300;\n3059;900;')]);
   await h.attendre(pc2, () => DB.aVerifier.some(x => x.numero === '3059'), { label: 'PC 2 : ligne à vérifier reçue', timeout: 30000 }); await h.attendreCalme(uid);
   check(await pc1.page.evaluate(() => !!lireJournalImport()), 'import annulable');
 };

@@ -39,6 +39,11 @@ Si `npx playwright install chromium` n'est pas possible (cloud, réseau fermé),
 (ex. `/opt/pw-browsers/chromium`) : `export CHROMIUM_PATH=/opt/pw-browsers/chromium`. Le dossier `tests/node_modules/` est ignoré par git :
 on peut y faire un lien vers une installation globale de Playwright.
 
+### Déposer un fichier d'import
+
+`lib/porte_import.mjs` dépose un fichier dans Paramètres › Imports comme l'éleveur, répond aux questions par leur libellé et enregistre :
+tous les essais d'import passent par là (seul « Lactation » a son propre écran).
+
 ### Deux clics au même endroit
 
 L'appli ignore un second appui au même endroit dans les 300 ms qui suivent un bouton principal (double appui d'un éleveur pressé).

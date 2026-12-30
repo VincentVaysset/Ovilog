@@ -6,11 +6,12 @@
    des agnelles. saveData REMPLACÉ ; jeu synthétique (indicatif 000456), aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, enregistrerImport, texteImport } from './lib/porte_import.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
 const prep = ([nb, type]) => {
-  DB = migrateData({}); saveData = () => true;
+  DB = migrateData({}); window.__s0 = window.__s0 || saveData; saveData = d => window.__s0(d);
   DB.campagneDebut = 2026; DB.campagneDateDemarrage = '2026-10-01'; DB.campagneInitialisee = true;
   DB.exploitation = Object.assign(DB.exploitation || {}, { indicatifMarquage: '000456', typeSuivi: type });
   const E = n => '2500000456' + n;
@@ -142,25 +143,16 @@ const ouvrir = async (mobile, nb, type) => {
 // 4. import SIEOL : contrôles trouvés seuls, ambre au-delà, n° de lactation seul repris
 {
   const p = await ouvrir(false, 0, 'cls');
-  await p.evaluate(() => { DB.cahierControleLaitier = [{ eid: DB.brebis[0].eid, campagne: 2026, classeParQuart: 2, lactMoyen: 300, anoLact: 'X', numLactation: '1' }]; render('import-controle-laitier-sieol'); });
-  await p.waitForSelector('#import-cl-resume-file');
-  check(await p.evaluate(() => document.getElementById('import-cl-controles').classList.contains('hidden') && !document.querySelector('.cl-controle-opt')), 'SIEOL : aucun contrôle à choisir avant les fichiers');
-  await p.selectOption('#import-cl-campagne', '2026');
+  await p.evaluate(() => { DB.cahierControleLaitier = [{ eid: DB.brebis[0].eid, campagne: 2026, classeParQuart: 2, lactMoyen: 300, anoLact: 'X', numLactation: '1' }]; });
   const entete = 'numero_visuel_sieol;' + [1, 2, 3, 4, 5].map(n => `ctl${n}_ml;ctl${n}_anomalie`).join(';') + ';num_lactation;classe_par_quart;lact_moyen;ano_lact';
-  await p.setInputFiles('#import-cl-cahier-file', { name: 'cahier.csv', mimeType: 'text/csv', buffer: Buffer.from(entete + '\n601;1500;;1400;;1300;;1200;;1100;;3;4;250;Y\n602;1490;;1390;;1290;;1190;;;;2;1;200;\n') });
-  await p.waitForSelector('#import-cl-controles:not(.hidden)');
-  const z = await p.evaluate(() => ({ chips: [...document.querySelectorAll('#import-cl-controles .cl-controle-opt')].map(b => b.textContent + (b.classList.contains('selected') ? '*' : '')), audela: document.getElementById('import-cl-au-dela') && document.getElementById('import-cl-au-dela').textContent }));
-  eq(z.chips, ['C1*', 'C2*', 'C3*', 'C4*', 'C5*'], 'SIEOL : contrôles trouvés dans le cahier, cochés d\'office (ctl1 à ctl5)');
-  check(/5 contrôles dans le fichier, le suivi CLS en prévoit 4/.test(z.audela || ''), 'SIEOL : message ambre au-delà du maximum CLS : ' + z.audela);
-  await p.click('#import-cl-controles .cl-controle-opt[data-controle="5"]');
-  check(await p.evaluate(() => !document.querySelector('#import-cl-controles .cl-controle-opt[data-controle="5"]').classList.contains('selected')), 'SIEOL : un contrôle se décoche');
-  await p.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;10/11/2026;1500;3\n2;11/11/2026;1400;3\n3;12/11/2026;1300;3\n4;13/11/2026;1200;3\n') });
-  await p.waitForTimeout(300);
-  eq(await p.evaluate(() => [...document.querySelectorAll('#import-cl-controles .cl-controle-opt')].map(b => b.textContent + (b.classList.contains('selected') ? '*' : ''))), ['C1*', 'C2*', 'C3*', 'C4*', 'C5'], 'SIEOL : le décoché reste décoché quand le résumé arrive');
-  await p.waitForSelector('#btn-confirm-import-cl:not(.hidden)');
-  await p.click('#btn-confirm-import-cl'); await p.waitForTimeout(300);
+  const cahier = enFichier('cahier.csv', entete + '\n601;1500;;1400;;1300;;1200;;1100;;3;4;250;Y\n602;1490;;1390;;1290;;1190;;;;2;1;200;\n');
+  const resume = enFichier('resume.csv', 'num_controle;date_controle;lait_total;nb_brebis\n1;10/11/2026;1500;3\n2;11/11/2026;1400;3\n3;12/11/2026;1300;3\n4;13/11/2026;1200;3\n5;14/11/2026;1100;3\n');
+  const { questions } = await deposerImport(p, [cahier, resume], { enregistrer: false });
+  eq(questions, [], 'SIEOL : contrôles trouvés dans les fichiers (ctl1 à ctl5), rien à choisir');
+  check(/5 contrôles dans le fichier, votre suivi en prévoit 4/.test(await texteImport(p)), 'SIEOL : message ambre au-delà du maximum CLS : ' + await texteImport(p));
+  await enregistrerImport(p);
   const r = await p.evaluate(() => ({ c601: DB.brebis[0].controleLaitier.map(c => c.controle).sort(), c602: DB.brebis[1].controleLaitier.map(c => c.controle).sort(), cahier: DB.cahierControleLaitier.map(c => Object.assign({}, c, { eid: undefined })) }));
-  eq([r.c601, r.c602], [[1, 2, 3, 4], [1, 2, 3, 4]], 'SIEOL : C1 à C4 écrits, C5 décoché non repris');
+  eq([r.c601, r.c602], [[1, 2, 3, 4, 5], [1, 2, 3, 4]], 'SIEOL : C1 à C5 écrits (jamais bloquant), rien pour la case vide');
   eq(r.cahier, [{ campagne: 2026, classeParQuart: 2, lactMoyen: 300, anoLact: 'X', numLactation: '3' }, { campagne: 2026, numLactation: '2' }], 'SIEOL : seul le n° de lactation est repris du cahier ; les autres champs déjà enregistrés restent tels quels');
   await p.context().close();
 }
@@ -172,12 +164,12 @@ const ouvrir = async (mobile, nb, type) => {
     const rows = [vide, vide, vide, ['', '', '10-11-2026', '11-11-2026', '12-11-2026', '13-11-2026', '', '', '', ''],
       ['Numéro EID complet (11 chiffres)', 'N° de travail (ou complet)', ...[1, 2, 3, 4, 5, 6, 7, 8].map(n => 'Contrôle ' + n + ' (mL[/code])')],
       ['', '601', '1500', '1400', '1300', '1200', '', '', '', '']];
-    const r = parserFichierControleLaitierModele(rows);
-    const ancien = parserFichierControleLaitierModele([vide, vide, vide, ['', '', '10-11-2026', '11-11-2026', '12-11-2026'], ['A', 'B', 'x', 'y', 'z'], ['', '601', '1500', '1400', '1300']]);
-    return { ns: Object.keys(r.datesFichier).map(Number), c4: r.lignes[0].controles[4].quantite, d4: r.datesFichier[4], ancien: Object.keys(ancien.datesFichier).map(Number), ancienC3: ancien.lignes[0].controles[3].quantite };
+    return rows;
   });
-  eq([m.ns, m.c4, m.d4], [[1, 2, 3, 4, 5, 6, 7, 8], 1200, '2026-11-13'], 'modèle Excel : C1 à C8 repérés par leur titre, C4 lu');
-  eq([m.ancien, m.ancienC3], [[1, 2, 3], 1300], 'ancien modèle (sans titres lisibles) : C1 à C3 comme avant');
+  await p.evaluate(() => { DB.exploitation.typeSuivi = 'clo'; DB.brebis.forEach(b => { b.controleLaitier = []; }); });
+  await deposerImport(p, enFichier('modele.xlsx', { 'Contrôle laitier': m }));
+  const lu = () => p.evaluate(() => DB.brebis.find(b => b.numeroCourtTravailSieol === '601').controleLaitier.map(c => [c.controle, c.quantite, c.date]).sort());
+  eq(await lu(), [[1, 1500, '2026-11-10'], [2, 1400, '2026-11-11'], [3, 1300, '2026-11-12'], [4, 1200, '2026-11-13']], 'modèle Excel : contrôles repérés par leur titre, dates comprises ; colonnes vides ignorées');
   await p.context().close();
 }
 // 6. rang de lactation plus montré au tri des agnelles ; fiche : n° de lactation seul

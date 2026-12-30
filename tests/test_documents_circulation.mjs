@@ -6,6 +6,7 @@
    du feuillet d'arrivée et « Envoyé ». Désactivé : rien de tout cela. Noms et numéros fictifs. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, texteImport } from './lib/porte_import.mjs';
 import { TITRES_NOUVEAUX_ANIMAUX } from './lib/titres_modeles.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
@@ -61,7 +62,6 @@ for (const pc of [true, false]) {
   await page.evaluate(() => { parametresTab = 'regles'; parametresRubrique = 'regles'; render('parametres'); });
   eq(await page.evaluate(() => !!document.getElementById('card-mouvements-ede')), false, nom + ' : désactivé, pas de carte « Mouvements » dans Règles d\'élevage');
   eq(await page.evaluate(() => [DB.documentsCirculation === undefined, DB.delaiNotificationEde === undefined]), [true, true], nom + ' : désactivé, rien d\'écrit');
-  if (pc) { await page.evaluate(() => render('import-nouveaux-animaux')); eq(await page.evaluate(() => !document.getElementById('import-na-nature').classList.contains('hidden')), false, nom + ' : désactivé, import sans question'); }
   // création à la main, désactivé : identique à avant (pas d'origine, entrée « Création (ajout manuel) »)
   await page.evaluate(() => render('add-belier'));
   eq(await page.evaluate(() => !!document.getElementById('cr-origine-bloc')), false, nom + ' : désactivé, création de bélier sans origine');
@@ -213,32 +213,23 @@ for (const pc of [true, false]) {
     eq(await page.evaluate(() => 'importNature' in DB.brebis[7].mouvements[0]), false, nom + ' : Annuler = mouvement exact d\'avant');
     // import : la PREMIÈRE campagne, question « Inventaire de départ | Achat » ; ensuite la colonne Origine décide (vérifié plus bas)
     await page.evaluate(() => { DB.campagneInitialisee = false; });
-    const fichier = async (feuilles) => { const octets = await page.evaluate(async (f) => Array.from(await buildXlsxWorkbook(f)), feuilles); return { name: 'Modele_Nouveaux_Animaux.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(octets) }; };
-    const entete = [[], [], []];
-    await page.evaluate(() => render('import-nouveaux-animaux'));
-    await page.setInputFiles('#import-nouveaux-animaux-file', await fichier([
-      { name: 'Brebis', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Brebis'], ['achetée', '00000046001', '10\/11\/2026', 'actif', '', '', '', '', 'coop exemple'], ['née', '00000046002', '10\/11\/2026', 'actif', '', '', '', ''], ['achetée', '00000046003', '', 'actif', '', '', '', '', 'Vendeur Nouveau']] },
-      { name: 'Béliers', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Béliers']] }, { name: 'Agnelles', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Agnelles']] }]));
-    await page.waitForTimeout(500);
-    check(await page.isVisible('#import-na-nature'), nom + ' : question « Ce fichier est : » affichée');
-    eq(await page.evaluate(() => document.querySelectorAll('.na-nature.selected').length), 0, nom + ' : aucune réponse par défaut');
-    const avant = await page.evaluate(() => DB.brebis.length);
-    await page.click('#btn-confirm-import-nouveaux-animaux');
-    eq(await page.evaluate(() => [DB.brebis.length, document.getElementById('import-na-nature-err').classList.contains('hidden')]), [avant, false], nom + ' : sans réponse, rien n\'est importé');
-    await page.click('.na-nature[data-val="achat"]');
-    await page.click('#btn-confirm-import-nouveaux-animaux');
+    const entete = [[], [], []], modele = lignes => enFichier('Modele_Nouveaux_Animaux.xlsx', { Brebis: [...entete, TITRES_NOUVEAUX_ANIMAUX['Brebis'], ...lignes], 'Béliers': [...entete, TITRES_NOUVEAUX_ANIMAUX['Béliers']], Agnelles: [...entete, TITRES_NOUVEAUX_ANIMAUX['Agnelles']] });
+    const F = modele([['achetée', '00000046001', '10/11/2026', 'actif', '', '', '', '', 'coop exemple'], ['née', '00000046002', '10/11/2026', 'actif', '', '', '', ''], ['achetée', '00000046003', '', 'actif', '', '', '', '', 'Vendeur Nouveau']]);
+    const avant = await page.evaluate(() => DB.brebis.length); let sans = '';
+    try { await deposerImport(page, F, { enregistrer: false }); } catch (e) { sans = e.message; }
+    check(/Ce sont|réponse/.test(sans), nom + ' : troupeau de départ ou achat : question sans réponse par défaut : ' + sans);
+    eq(await page.evaluate(() => DB.brebis.length), avant, nom + ' : sans réponse, rien n\'est importé');
+    await deposerImport(page, F, { reponses: ['Des animaux achetés'] });
     const crees = await page.evaluate(() => DB.brebis.filter(b => /4600[123]$/.test(b.eid)).map(b => [b.eid.slice(-5), b.mouvements[0].importNature || null, b.mouvements[0].provenance || null, !!b.mouvements[0].dateInconnue]));
-    eq(crees, [['46001', 'achat', 'Coop Exemple', false], ['46002', null, null, false], ['46003', 'achat', 'Vendeur Nouveau', true]], nom + ' : achetées marquées Achat avec leur provenance (orthographe de la liste), née jamais');
+    eq(crees, [['46001', 'achat', 'Coop Exemple', false], ['46002', null, null, false], ['46003', 'achat', 'Vendeur Nouveau', false]], nom + ' : achetées marquées Achat avec leur provenance (orthographe de la liste), née jamais');
     eq(await page.evaluate(() => DB.acheteurs), ['Coop Exemple', 'Abattoir Test', 'Éleveur Test', 'Vendeur Nouveau'], nom + ' : provenance nouvelle ajoutée aux Partenaires');
     const ent = await page.evaluate(() => documentsCirculationCalcules({}).docs.filter(x => x.items.some(i => /4600[13]/.test(i.ref))).map(x => [x.partenaire, x.etat, x.manques]));
-    check(ent.some(e => e[0] === 'Coop Exemple' && e[1] === 'complet') && ent.some(e => e[0] === 'Vendeur Nouveau' && e[1] === 'acompleter' && /date d'entrée/.test(e[2].join())), nom + ' : entrées à notifier ; sans date d\'entrée = à compléter : ' + JSON.stringify(ent));
+check(ent.some(e => e[0] === 'Coop Exemple' && e[1] === 'complet') && ent.some(e => e[0] === 'Vendeur Nouveau' && !/date/.test(e[2].join())), nom + ' : entrées à notifier ; ligne sans date = la date d\'achat de l\'aperçu : ' + JSON.stringify(ent));
 
     // campagnes suivantes : plus d'inventaire de départ, aucune question si toutes les lignes ont une origine, l'achat reste à notifier
-    await page.evaluate(() => { DB.campagneInitialisee = true; render('import-nouveaux-animaux'); });
-    await page.setInputFiles('#import-nouveaux-animaux-file', await fichier([{ name: 'Brebis', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Brebis'], ['achetée', '00000046004', '10/11/2026', 'actif', '', '', '', '', 'Coop Exemple']] }, { name: 'Béliers', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Béliers']] }, { name: 'Agnelles', rows: [...entete, TITRES_NOUVEAUX_ANIMAUX['Agnelles']] }]));
-    await page.waitForTimeout(500);
-    eq([await page.isVisible('#import-na-nature'), await page.evaluate(() => [...document.querySelectorAll('.na-nature')].map(b => b.textContent))], [false, ['Achat', 'Né ici, oublié', 'Autre entrée']], nom + ' : campagnes suivantes : pas de question, jamais « Inventaire de départ »');
-    await page.click('#btn-confirm-import-nouveaux-animaux');
+    await page.evaluate(() => { DB.campagneInitialisee = true; });
+    const suite = await deposerImport(page, modele([['achetée', '00000046004', '10/11/2026', 'actif', '', '', '', '', 'Coop Exemple']]));
+    check(!suite.questions.some(q => /Ce sont/.test(q)), nom + ' : campagnes suivantes : pas de question, jamais « Inventaire de départ » : ' + suite.questions.join(' | '));
     eq(await page.evaluate(() => { const b = DB.brebis.find(x => /46004$/.test(x.eid)); return [b.mouvements[0].importNature, b.mouvements[0].provenance]; }), ['achat', 'Coop Exemple'], nom + ' : ligne « achetée » marquée Achat sans question');
     await page.evaluate(() => { DB.brebis = DB.brebis.filter(x => !/46004$/.test(x.eid)); });
 

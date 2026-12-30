@@ -4,6 +4,7 @@
    Échoue avec le code d'avant. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, enregistrerImport, texteImport } from './lib/porte_import.mjs';
 import { TITRES_NOUVEAUX_ANIMAUX as T } from './lib/titres_modeles.mjs';
 const check = (c, m) => { if (!c) throw new Error('FAIL: ' + m); };
 const eq = (a, b, m) => check(JSON.stringify(a) === JSON.stringify(b), m + ' : ' + JSON.stringify(a) + ' au lieu de ' + JSON.stringify(b));
@@ -28,48 +29,47 @@ const jouer = async (vue, champ, fichier, bouton) => {
     return { erreur: [...document.querySelectorAll('.error-box:not(.hidden)')].map(x => x.innerText).join(' '), avis: (z.querySelector('.import-avis-lecture') || {}).innerText || '', confirmer: v(bouton), texte: document.getElementById('app').innerText.replace(/\s+/g, ' ') }; }, [champ, bouton]);
 };
 const V = [[], [], []];
+// par la porte commune : { t (écran), enregistrer (bouton présent) }
+const porte = async (fichier, o) => { await deposerImport(p, fichier, Object.assign({ enregistrer: false }, o)); return { t: await texteImport(p), enregistrer: !!(await p.$('#ic-enregistrer, #id-enregistrer, #ia-enregistrer')) }; };
+const clair = async (fichier, m) => { const r = await porte(fichier).catch(e => ({ t: e.message })); const etat = await p.evaluate(() => [currentView, (document.querySelector('#pi-message') || {}).innerText || '']); const t = r.t + ' ' + etat[1]; check(!r.enregistrer && /ne reconnaît pas|ne sait pas|n'est pas|Où est|À quoi|Rien à importer|Aucun|Est-ce bien ça/i.test(t), m + ' : ' + t); return t; };
 // ---- 1. Nouveaux animaux : onglets
 {
-  const na = (o) => xl(Object.entries(o)), B = ['née', '00001253101', '12-10-2026', 'actif'], M = ['née', '00001253201', '12-10-2026', 'actif'], A = ['née', '00001253301', '12-10-2026'];
-  const imp = async f => jouer('import-nouveaux-animaux', '#import-nouveaux-animaux-file', f, '#btn-confirm-import-nouveaux-animaux');
-  await base(); await p.evaluate(() => { DB.campagneInitialisee = true; });
-  let r = await imp(await na({ 'Béliers': [...V, T['Béliers'], M], Agnelles: [...V, T.Agnelles, A] }));
-  check(/Onglet « Brebis » absent du fichier : aucune brebis lue/.test(r.avis) && r.confirmer, 'onglet Brebis absent : dit : ' + JSON.stringify(r));
-  await p.evaluate(() => document.querySelector('.na-nature') && document.querySelectorAll('.na-nature')[0].click()); await p.click('#btn-confirm-import-nouveaux-animaux'); await p.waitForTimeout(200);
-  eq(await p.evaluate(() => [DB.brebis.length, DB.beliers.length, DB.agnelles.length]), [4, 1, 1], 'onglet Brebis absent : un bélier et une agnelle, aucune brebis créée');
+  const na = o => enFichier('fichier.xlsx', o), B = ['née', '00001253101', '12-10-2026', 'actif'], M = ['née', '00001253201', '12-10-2026', 'actif'], A = ['née', '00001253301', '12-10-2026'];
+  const nb = () => p.evaluate(() => [DB.brebis.length, DB.beliers.length, DB.agnelles.length]);
   await base();
-  r = await imp(await na({ Brebis: [...V, T.Brebis, B], 'Mes béliers': [...V, T['Béliers'], M], Agnelles: [...V, T.Agnelles] }));
-  check(/Onglet « Mes béliers » non reconnu : aucun animal n'y est lu/.test(r.avis) && /Onglet « Béliers » absent/.test(r.avis), 'onglet renommé : signalé dans l\'aperçu : ' + r.avis);
-  r = await imp(await na({ brebis: [...V, T.Brebis, B], BELIERS: [...V, T['Béliers']], Agnelles: [...V, T.Agnelles], Instructions: [['Lisez-moi']] }));
-  check(r.avis === '' && r.confirmer, 'majuscules, accents, ancienne feuille d\'aide : aucun avis : ' + r.avis);
-  r = await imp(await na({ Feuil1: [...V, T.Brebis, B] }));
-  check(/Ce n'est pas le modèle « Nouveaux animaux »/.test(r.erreur) && /« Feuil1 »/.test(r.erreur) && !r.confirmer, 'aucun onglet attendu : refusé clairement : ' + r.erreur);
-  // colonnes : échangées, en trop, décalées d'une ligne, exemple du modèle
+  await porte(na({ 'Béliers': [...V, T['Béliers'], M], Agnelles: [...V, T.Agnelles, A] }), { reponses: ['Non, nés ici, oubliés'] }); await enregistrerImport(p);
+  eq(await nb(), [4, 1, 1], 'onglet Brebis absent : un bélier et une agnelle, aucune brebis créée');
+  // onglet renommé : jamais rangé en brebis en silence
+  await base();
+  let r = await porte(na({ Brebis: [...V, T.Brebis, B], 'Mes béliers': [...V, T['Béliers'], M], Agnelles: [...V, T.Agnelles] }), { reponses: ['Non, nés ici, oubliés'] });
+  check(/1 brebis, 1 bélier/.test(r.t), 'onglet « Mes béliers » : lu comme béliers : ' + r.t);
+  await base();
+  await porte(na({ brebis: [...V, T.Brebis, B], BELIERS: [...V, T['Béliers'], M], Agnelles: [...V, T.Agnelles], Instructions: [['Lisez-moi']] }), { reponses: ['Non, nés ici, oubliés'] }); await enregistrerImport(p);
+  eq(await nb(), [5, 1, 0], 'majuscules, accents, ancienne feuille d\'aide : bien rangés');
+  // onglet sans nom utile : la catégorie est demandée, jamais devinée
+  await base();
+  let q = ''; try { await porte(na({ Feuil1: [...V, T.Brebis, B] }), { reponses: ['Non, nés ici, oubliés'] }); } catch (e) { q = e.message; }
+  check(/Ce sont|ce sont/.test(q), 'aucun onglet attendu : « ce sont des brebis, des béliers, des agnelles ? » demandé : ' + q);
+  // colonnes échangées, en trop, ligne vide au milieu, exemple du modèle
   const melange = r0 => [r0[3], r0[1], 'bleu', r0[0], r0[2]];
-  r = await imp(await na({ Brebis: [...V, [], melange(T.Brebis).map((x, i) => (i === 2 ? 'Couleur' : x)), melange(B), [], melange(['née', '00000051001', '12-09-2026', 'actif'])], 'Béliers': [...V, T['Béliers']], Agnelles: [...V, T.Agnelles] }));
-  check(/« Couleur » non reconnue, laissée de côté/.test(r.avis) && /« Père »/.test(r.avis), 'colonne en trop et colonnes absentes : dites (peut-être un titre mal écrit) : ' + r.avis);
-  { const plus = t => T[t].concat('Couleur'), r2 = await imp(await na({ Brebis: [...V, plus('Brebis'), B.concat(['', '', '', '', '', 'bleu'])], 'Béliers': [...V, plus('Béliers')], Agnelles: [...V, plus('Agnelles')] }));
-    check(r2.avis === '' && r2.confirmer, 'toutes les colonnes attendues sont là : une colonne en plus ne dit rien : ' + r2.avis);
-    const r3 = await imp(await na({ Brebis: [...V, plus('Brebis').map(x => (x === 'Mère (facultatif)' ? 'Mr' : x)), B], 'Béliers': [...V, T['Béliers']], Agnelles: [...V, T.Agnelles] }));
-    check(/« Mr », « Couleur » non reconnues/.test(r3.avis) && /« Mère » absente/.test(r3.avis), 'titre mal écrit : l\'alerte reste : ' + r3.avis);
-    r = await imp(await na({ Brebis: [...V, [], melange(T.Brebis).map((x, i) => (i === 2 ? 'Couleur' : x)), melange(B), [], melange(['née', '00000051001', '12-09-2026', 'actif'])], 'Béliers': [...V, T['Béliers']], Agnelles: [...V, T.Agnelles] })); }
-  await p.click('#btn-confirm-import-nouveaux-animaux').catch(() => {}); await p.waitForTimeout(200);
-  eq(await p.evaluate(() => DB.brebis.slice(4).map(x => [x.eid, x.statut, x.dateEntree]).slice(0, 1)), [['250000001253101', 'active', '2026-10-12']], 'colonnes échangées : bien lues par leur titre');
+  await base();
+  r = await porte(na({ Brebis: [...V, [], melange(T.Brebis).map((x, i) => (i === 2 ? 'Couleur' : x)), melange(B), [], melange(['née', '00000051001', '12-09-2026', 'actif'])], 'Béliers': [...V, T['Béliers']], Agnelles: [...V, T.Agnelles] }), { reponses: ['Non, nés ici, oubliés'] });
+  check(/Pas repris du fichier : Couleur/.test(r.t), 'colonne en trop : nommée : ' + r.t);
+  await enregistrerImport(p);
+  eq(await p.evaluate(() => DB.brebis.slice(4, 5).map(x => [x.eid, x.statut, x.dateEntree])), [['250000001253101', 'active', '2026-10-12']], 'colonnes échangées : bien lues par leur titre');
 }
 // ---- 2. N° de travail : ligne vide au milieu, colonnes échangées, sans n° officiel
 {
-  const H = ['N° officiel (ou EID)', "N° d'ordre", 'N° de travail complet', 'N° de travail'], C = 'Correspondance SIEOL';
-  const imp = async rows => jouer('import-correspondance-sieol', '#import-corresp-sieol-file', await xl([[C, rows]]), '#btn-confirm-import-corresp-sieol');
+  const H = ['N° officiel (ou EID)', "N° d'ordre", 'N° de travail complet', 'N° de travail'], C = 'Correspondance SIEOL', F = rows => enFichier('fichier.xlsx', { [C]: rows });
   await base();
-  let r = await imp([...V, H, ['00001253003', '', '230303', '303'], [], ['', '', '230999', '999'], ['00001253004', '', '230304', '304'], ['00001299999', '', '239999', '9999']]);
-  check(/Ligne 7 : n° de travail sans n° officiel, laissée de côté/.test(r.texte) && /N° non trouvés/.test(r.texte) && !/EID/.test(r.texte), 'N° de travail : ligne sans n° officiel dite, plus de « EID » : ' + r.texte);
-  await p.click('#btn-confirm-import-corresp-sieol'); await p.waitForTimeout(150);
-  eq(await p.evaluate(() => DB.brebis.slice(2).map(x => x.numeroCourtTravailSieol)), ['303', '304'], 'ligne vide au milieu : la suite est lue');
+  const r = await porte(F([...V, H, ['00001253003', '', '', '303'], [], ['', '', '', '999'], ['00001253004', '', '', '304'], ['00001299999', '', '', '9999']]));
+  check(/ligne 7/i.test(r.t) && !/\bEID\b/.test(r.t), 'N° de travail : ligne sans n° officiel dite, jamais « EID » : ' + r.t);
+  check(/99999/.test(r.t), 'n° officiel absent d\'Ovilog : dit : ' + r.t);
+  await enregistrerImport(p);
+  eq(await p.evaluate(() => [DB.brebis.length, ...DB.brebis.slice(2).map(x => x.numeroCourtTravailSieol)]), [4, '303', '304'], 'ligne vide au milieu : la suite est lue, aucune fiche créée');
   await base();
-  await imp([...V, [H[3], H[0], H[2]], ['303', '00001253003', '230303']]); await p.click('#btn-confirm-import-corresp-sieol'); await p.waitForTimeout(150);
-  eq(await p.evaluate(() => [DB.brebis[2].numeroCourtTravailSieol, DB.brebis[2].numeroLongTravailSieol]), ['303', '230303'], 'colonnes échangées : n° de travail et n° complet justes');
-  r = await imp([...V, ['Colonne A', 'Colonne B'], ['00001253004', '304']]);
-  check(/Ce n'est pas le modèle « N° de travail » : colonnes « N° officiel \(ou EID\) », « N° de travail » introuvables/.test(r.erreur) && !r.confirmer, 'titres absents : refusé : ' + r.erreur);
+  await porte(F([...V, [H[3], H[0], H[2]], ['3303', '00001253003', '230303']])); await enregistrerImport(p);
+  eq(await p.evaluate(() => [DB.brebis[2].numeroCourtTravailSieol, DB.brebis[2].numeroLongTravailSieol]), ['3303', '230303'], 'colonnes échangées : n° de travail et n° complet justes');
 }
 // ---- 3. Lactation : autre fichier, colonnes échangées, classe à sa place
 {
@@ -98,41 +98,34 @@ const V = [[], [], []];
 {
   await base();
   const H = ['N° officiel (ou EID), facultatif', 'N° de travail', 'Contrôle 1 (mL[/code])', 'Contrôle 2 (mL[/code])'];
-  const imp = async rows => jouer('import-controle-laitier-modele', '#import-cl-modele-file', await xl([['Contrôle laitier', rows]]), '#btn-confirm-import-cl-modele');
-  await imp([...V, ['', '06-02-2027', '06-01-2027'], [H[1], H[3], H[2]], ['301', '900', '1500/01']]); await p.click('#btn-confirm-import-cl-modele'); await p.waitForTimeout(150);
+  await porte(enFichier('fichier.xlsx', { 'Contrôle laitier': [...V, ['', '06-02-2027', '06-01-2027'], [H[1], H[3], H[2]], ['301', '900', '1500/01']] })); await enregistrerImport(p);
   eq(await p.evaluate(() => DB.brebis[0].controleLaitier.map(c => [c.controle, c.quantite, c.date]).sort()), [[1, 1500, '2027-01-06'], [2, 900, '2027-02-06']], 'contrôles et dates suivent leur colonne');
-  const r = await imp([...V, [], ['Nom', 'Prénom'], ['a', 'b']]);
-  check(/Ce n'est pas le modèle « Contrôle laitier »/.test(r.erreur) && !r.confirmer, 'titres absents : refusé : ' + r.erreur);
+  await clair(enFichier('fichier.xlsx', { 'Contrôle laitier': [...V, [], ['Nom', 'Prénom'], ['a', 'b']] }), 'titres absents : rien d\'importé, dit');
 }
-// ---- 5. Cahier SIEOL sans résumé : averti, jamais bloqué
+// ---- 5. Cahier SIEOL sans résumé : la date est demandée, jamais inventée ; avec le résumé, aucune question
 {
   await base();
-  const csv = t => ({ name: 'f.csv', mimeType: 'text/csv', buffer: Buffer.from(t) });
-  let r = await jouer('import-controle-laitier-sieol', '#import-cl-cahier-file', csv('numero_visuel_sieol;ctl1_ml;ctl1_ano\n301;1500;\n302;1200;\n'), '#btn-confirm-import-cl');
-  const lu = await p.evaluate(() => (document.getElementById('import-cl-sans-date') || {}).innerText || '');
-  check(/C1 : contrôle sans date/.test(lu) && /fichier résumé/.test(lu) && r.confirmer, 'cahier seul : « sans date » dit, import possible : ' + lu + ' · ' + r.texte.slice(0, 300) + r.erreur);
-  await p.setInputFiles('#import-cl-resume-file', csv('num_controle;date_controle;lait_total;nb_brebis\n1;06/01/2027;500;2\n')); await p.waitForTimeout(300);
-  check(await p.evaluate(() => !document.getElementById('import-cl-sans-date')), 'avec le résumé : plus d\'avertissement');
+  const cahier = enFichier('f.csv', 'numero_visuel_sieol;ctl1_ml;ctl1_ano\n301;1500;\n302;1200;\n');
+  let q = ''; try { await porte(cahier, { reponses: ['à la traite'] }); } catch (e) { q = e.message; }
+  check(/date/i.test(q), 'cahier seul : date demandée : ' + q);
+  const r = await deposerImport(p, [cahier, enFichier('r.csv', 'num_controle;date_controle;lait_total;nb_brebis\n1;06/01/2027;500;2\n')], { enregistrer: false });
+  eq(r.questions, [], 'avec le résumé : plus de question');
 }
 // ---- 5 bis. Bilan de lactation SIEOL (CSV) : colonnes échangées, autre fichier
 {
-  await base();
-  const csv = t => ({ name: 'f.csv', mimeType: 'text/csv', buffer: Buffer.from(t) }), H = 'numero_visuel_sieol;num_lactation;ref;ano_repro;date_mise_bas;taille_portee;mode_repro;ano_lact;';
-  const imp = t => jouer('import-bilan-lactation', '#import-lact-file', csv(t), '#btn-confirm-import-lact');
-  for (const [nom, t] of [['à leur place', H + 'lact_totale;duree_traite;indice_cumule;classe_par_quart\n301;3;;;05/11/2025;2;IA;;312,5;180;104;2\n'], ['échangées', H + 'duree_traite;lact_totale;classe_par_quart;indice_cumule\n301;3;;;05/11/2025;2;IA;;180;312,5;2;104\n'], ['sans titres', '301;3;;;05/11/2025;2;IA;;312,5;180;104;2\n']]) {
-    await base(); const r = await imp(t); check(r.confirmer, 'Bilan CSV, colonnes ' + nom + ' : ' + r.erreur + r.texte.slice(0, 300)); await p.click('#btn-confirm-import-lact'); await p.waitForTimeout(150);
+  const H = 'numero_visuel_sieol;num_lactation;ref;ano_repro;date_mise_bas;taille_portee;mode_repro;ano_lact;';
+  for (const [nom, t] of [['à leur place', H + 'lact_totale;duree_traite;indice_cumule;classe_par_quart\n301;3;;;05/11/2025;2;IA;;312,5;180;104;2\n'], ['échangées', H + 'duree_traite;lact_totale;classe_par_quart;indice_cumule\n301;3;;;05/11/2025;2;IA;;180;312,5;2;104\n']]) {
+    await base(); const r = await porte(enFichier('f.csv', t)); check(r.enregistrer, 'Bilan CSV, colonnes ' + nom + ' : ' + r.t); await enregistrerImport(p);
     eq(await p.evaluate(() => { const l = DB.bilanLactation[0]; return [l.dateMiseBas, l.lactTotale, l.dureeTraite, l.classeParQuart]; }), ['2025-11-05', 312.5, 180, 2], 'Bilan CSV, colonnes ' + nom);
   }
-  const r = await imp('num_controle;lait_total\n1;500\n');
-  check(/Ce n'est pas le Bilan de lactation de SIEOL/.test(r.erreur) && !r.confirmer, 'autre CSV : refusé : ' + r.erreur);
+  await base(); await clair(enFichier('f.csv', '301;3;;;05/11/2025;2;IA;;312,5;180;104;2\n'), 'Bilan CSV sans titres : jamais deviné');
+  await clair(enFichier('f.csv', 'machin;truc\n1;500\n'), 'autre CSV : rien d\'importé, dit');
 }
 // ---- 6. PDF abîmé, en français
 {
-  await base();
-  const r = await jouer('import-bilan-brebis-pdf', '#import-bb-file', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('pas un pdf') }, '#btn-confirm-import-bb');
-  await p.waitForTimeout(1200);
-  const t = await p.evaluate(() => [...document.querySelectorAll('.error-box:not(.hidden)')].map(x => x.innerText).join(' '));
-  check(/n'est pas un PDF lisible/.test(t) && !/Invalid/.test(t), 'PDF abîmé : ' + t);
+  await base(); await p.evaluate(() => { parametresTab = 'imports'; render('parametres'); });
+  await p.setInputFiles('#pi-fichier', { name: 'x.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 abimé') }); await p.waitForSelector('#pi-message .msg-charte', { timeout: 15000 });
+  const t = await p.textContent('#pi-message'); check(/n'est pas un PDF lisible|abîmé/.test(t) && !/Invalid/.test(t), 'PDF abîmé : ' + t);
 }
 // ---- 7. Sauvegarde : contenu dit avant de remplacer ; vide ; abîmée
 {

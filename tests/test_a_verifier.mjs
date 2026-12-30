@@ -5,7 +5,7 @@
    changement de campagne : la ligne garde sa campagne. Échoue avec le code d'avant (lignes perdues). Jeu SYNTHÉTIQUE. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
-import { xlsx } from './lib/classeur.mjs';
+import { deposerImport, enFichier, enregistrerImport, texteImport } from './lib/porte_import.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
@@ -36,21 +36,15 @@ for (const v of ['home', 'controle-laitier', 'parametres']) eq(await pastille(v)
 // ---------- 1. Import SIEOL : 2 brebis retrouvées, 4 lignes gardées à vérifier ----------
 const CAHIER = ['numero_visuel_sieol;ctl1_ml;ctl1_anomalie;num_lactation', '543;1200;;2', '601;1300;8;1', '3059;900;;1', '2140;1480;;3', '488;1100;;2', '933;700;;4'].join('\n');
 const RESUME = ['num_controle;date_controle;lait_total;lait_controle;nb_brebis;nb_ech;coef_ac', '1;12/02/2027;400;300;6;6;1,33'].join('\n');
-async function importerSieol() {
-  await p.evaluate(() => render('import-controle-laitier-sieol'));
-  await p.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from(RESUME, 'latin1') });
-  await p.setInputFiles('#import-cl-cahier-file', { name: 'cahier.csv', mimeType: 'text/csv', buffer: Buffer.from(CAHIER, 'latin1') });
-  await p.waitForSelector('#btn-confirm-import-cl:not(.hidden)');
-}
-await importerSieol();
-check(/4 lignes iront dans « À vérifier »/.test(await p.textContent('#import-a-verifier')), 'aperçu : les 4 lignes annoncées');
+const importerSieol = enregistrer => deposerImport(p, [enFichier('resume.csv', RESUME), enFichier('cahier.csv', CAHIER)], { reponses: ['C1'], enregistrer });
+await importerSieol(false);
+check(/4 lignes à vérifier/.test(await p.textContent('#ic-averifier')), 'aperçu : les 4 lignes annoncées');
 eq(await stocke(), 0, 'rien d\'écrit avant la confirmation');
-await p.click('#btn-confirm-import-cl'); await p.waitForTimeout(200);
-check(/4 lignes à vérifier/.test(alertes.pop() || ''), 'confirmation : 4 lignes à vérifier');
+await enregistrerImport(p);
 eq(await cl('b1'), [[1, 1200, null, '2027-02-12', 2026]], 'brebis retrouvée importée'); eq(await stocke(), 4, '4 lignes enregistrées sur l\'appareil');
 check(await p.isVisible('.sup-snack'), 'bandeau Annuler après l\'import');
 // même fichier importé une 2e fois : jamais en double
-await importerSieol(); await p.click('#btn-confirm-import-cl'); await p.waitForTimeout(200);
+if (/rien à enregistrer/i.test((await importerSieol(false), await texteImport(p)))) throw new Error('les lignes à vérifier restent à garder'); await enregistrerImport(p);
 eq(await stocke(), 4, 'même fichier importé deux fois : toujours 4 lignes');
 for (const v of ['home', 'parametres', 'controle-laitier']) eq(await pastille(v), '4 à vérifier', v + ' : pastille');
 await p.click('#pastille-a-verifier');
@@ -89,15 +83,11 @@ eq(await pastille('controle-laitier'), null, 'pastille partie');
 const V = '';
 const rows = [['Contrôle laitier'], [V], [V], ['Date du contrôle', V, '12/02/2027', '12/03/2027'], ['N° officiel (ou EID)', 'N° de travail', 'Contrôle 1', 'Contrôle 2'],
   [V, '543', '1200', '1,4'], [V, '601', '1300/08', '1250/8'], [V, V, V, '777']];
-const buf = xlsx([{ nom: 'Contrôle laitier', lignes: rows }]);
-await p.evaluate(() => render('import-controle-laitier-modele'));
-await p.setInputFiles('#import-cl-modele-file', { name: 'modele.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(buf) });
-await p.waitForSelector('#import-a-verifier');
-check(/3 lignes iront dans « À vérifier »/.test(await p.textContent('#import-a-verifier')), 'modèle : 3 lignes annoncées');
-check(await p.isVisible('#btn-confirm-import-cl-modele'), 'import possible : il y a des lignes à garder');
-await p.click('#btn-confirm-import-cl-modele'); await p.waitForTimeout(200);
+await deposerImport(p, enFichier('modele.xlsx', { 'Contrôle laitier': rows }), { enregistrer: false });
+check(/2 lignes à vérifier/.test(await p.textContent('#ic-averifier')), 'modèle : 2 lignes annoncées');
+await enregistrerImport(p); if (!(await p.$('#pastille-a-verifier'))) await pastille('controle-laitier');
 await p.click('#pastille-a-verifier');
-eq((await lignes()).map(l => [l[0], l[1], l[2], l[3]]), [['543 ligne 6', 'C2 · 12/03/2027', 'écrit « 1,4 »', 'Lait mal écrit'], ['601 ligne 7', 'C2 · 12/03/2027', 'écrit « 1250/8 »', 'Lait mal écrit'], ['— ligne 8', 'C2 · 12/03/2027', '777 mL', 'Ligne sans n°']], 'modèle : texte exact du fichier');
+eq((await lignes()).map(l => [l[0], l[1], l[2], l[3]]), [['543 ligne 6', 'C2 · 12/03/2027', 'écrit « 1,4 »', 'Lait mal écrit'], ['— ligne 8', 'C2 · 12/03/2027', '777 mL', 'Ligne sans n°']], 'modèle : texte exact du fichier');
 await p.click('#av-table tr:nth-child(1) .av-choisir');
 check(/Tapez le lait du C2 en mL/.test(await p.textContent('#av-table tr:nth-child(1) .rt-apercu')), 'lait vide : dit, rien d\'écrit'); eq((await cl('b1')).length, 1, 'rien d\'écrit');
 // une réception redessine l'écran : le lait déjà tapé reste
@@ -105,8 +95,7 @@ await p.fill('#av-table tr:nth-child(1) .av-lait-champ', '1400'); await p.evalua
 eq(await p.inputValue('#av-table tr:nth-child(1) .av-lait-champ'), '1400', 'texte tapé gardé au redessin');
 await p.click('#av-table tr:nth-child(1) .av-choisir');
 eq(await cl('b1'), [[1, 1200, null, '2027-02-12', 2026], [2, 1400, null, '2027-03-12', 2026]], 'lait retapé enregistré');
-await p.fill('#av-table tr:nth-child(1) .av-lait-champ', '1250/08'); await p.click('#av-table tr:nth-child(1) .av-choisir');
-eq((await cl('b2'))[1], [2, 1250, 8, '2027-03-12', 2026], 'lait et code retapés');
+eq((await cl('b2'))[1], [2, 1250, 8, '2027-03-12', 2026], '« 1250/8 » : lait et code 08, lus directement');
 
 // ---------- 4. Écriture refusée par l'appareil : « NON enregistrée », puis Réessayer = une seule fois ----------
 await p.fill('#av-table tr:nth-child(1) .av-champ', '488');

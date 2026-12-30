@@ -100,20 +100,13 @@ await page.evaluate(() => { render('premiere-configuration'); });
   await page.click('#btn-premconf-suivant'); if (await page.$('#qc-oui')) await page.click('#qc-oui');   // ni nom ni indicatif : « Continuer quand même ? »
   const T = "Nommée d'après l'année de fin. Dates modifiables, elles servent aux bilans et exports."; const e = await sansBulle('Première configuration (étape 2)'); eq(e.infos.map(i => i.t), [T], 'Première configuration, étape 2 : une seule ligne sous les dates de la campagne de départ'); uneInfo(e, T, 'Première configuration');
   check(await page.evaluate(() => !document.getElementById('f-premconf-type-suivi')), 'Première configuration : plus de champ « Type de suivi laitier » (il reste dans Paramètres › Exploitation)'); }
-for (const [vue, champs] of [['import-bilan-lactation', ['Fichier CSV']], ['import-controle-laitier-sieol', ['Fichier résumé', 'Fichier cahier de contrôle']], ['import-correspondance-sieol', ['Fichier modèle Ovilog']], ['import-lactation-modele', ['Fichier modèle Ovilog']], ['import-nouveaux-animaux', ['Fichier modèle Ovilog']], ['import-controle-laitier-modele', ['Fichier modèle Ovilog']]]) {
+for (const [vue, champs] of [['import-lactation-modele', ['Fichier modèle Ovilog']]]) {
   await page.evaluate(v => render(v), vue);
   eq((await sansBulle('Import ' + vue)).infos, [], vue + ' : aucune ligne d\'information (format du fichier : texte dans le manuel)');
   check(await page.evaluate(ch => ch.every(c => [...document.querySelectorAll('#app label')].some(l => l.textContent.trim() === c)), champs), vue + ' : les champs « ' + champs.join(' », « ') + ' » restent, sans bulle');
 }
-// conflits d'import : une ligne d'information sous le titre « Conflits à trancher » ; « Valeurs à vérifier » sans bulle
-await page.evaluate(() => { DB.resumeControleLaitier = [{ campagne: 2026, controle: 1, laitTotal: 1400, nbBrebis: 10 }]; /* vrai conflit : tank 1 400 L enregistré, 1 500 L dans le fichier (un champ absent n'est plus un conflit, il est ajouté) */ window.__avant = JSON.stringify(DB); render('import-controle-laitier-sieol'); });
-await page.selectOption('#import-cl-campagne', '2026');
-await page.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from('num_controle;date_controle;lait_total;nb_brebis\n1;20/01/2027;1500;10\n') });
-await page.waitForFunction(() => document.getElementById('app').textContent.includes('Conflits à trancher'), null, { timeout: 5000 });
-{ const T = 'Rien n\'est écrasé sans votre choix ; sans réponse, la valeur actuelle est conservée.'; const e = await sansBulle('Import SIEOL : conflits'); eq(e.infos.map(i => i.t), ['Tous cochés d\'office ; décochez un contrôle pour ne pas le reprendre.', T], 'Conflits à trancher : une seule ligne d\'information (plus celle des contrôles trouvés dans le fichier)'); uneInfo(e, T, 'Conflits à trancher');
-  check(await page.evaluate(() => { const t = [...document.querySelectorAll('#app div')].find(d => /^Conflits à trancher \(\d+\)$/.test(d.textContent.trim()) && d.children.length === 0); return !!t && t.nextElementSibling && t.nextElementSibling.classList.contains('info'); }), 'Conflits à trancher : la ligne suit immédiatement le titre'); }
 check(await page.evaluate(() => window.__saves === 0), 'groupe 5 : aucune écriture');
-console.log('OK groupe 5 : première configuration (texte sous le champ), sept écrans d\'import sans bulle, conflits d\'import (ligne d\'information).');
+console.log('OK groupe 5 : première configuration (texte sous le champ), écran d\'import de la lactation sans bulle (les autres passent par la porte commune, sans bulle ni ligne d\'information).');
 
 // ================================================================ groupe 6 : lecteur Bluetooth (Changer de lecteur, Diagnostic) et nettoyage final
 await page.evaluate(() => {

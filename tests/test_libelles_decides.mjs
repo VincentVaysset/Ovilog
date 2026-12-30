@@ -7,6 +7,7 @@
 import { chromium } from 'playwright';
 import { readFileSync } from 'fs';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier } from './lib/porte_import.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 
@@ -85,10 +86,14 @@ for (const pc of [true, false]) {
     currentAgnelleId = 'ga'; ficheAgnelleTabId = 'ga'; ficheAgnelleTab = 'ident'; render('agnelle-detail'); o.push(t());
     if (pc) { currentBelierId = 'ra'; render('belier-detail'); o.push(t()); }
     render('agnelles'); [...document.querySelectorAll('.tri-onglet, .tab-btn')].find(b => b.textContent.trim() === 'Gardées').click(); o.push(t());
-    return { ecrans: o, donnee: DB.agnelles.find(a => a.id === 'ga').origine, lu: ['achetée', 'acheté', 'Acheté', 'née'].map(v => { const l = classerLigneNouvelAnimal([v, '00078971301', '15-12-2026'], 'agnelle'); return [(l.champs || l).origine.toLowerCase(), validerNouvelleLigne(l.champs || l).origineOk]; }) };
+    return { ecrans: o, donnee: DB.agnelles.find(a => a.id === 'ga').origine };
   }, pc);
   ach.ecrans.forEach((x, i) => check(/(^|[^a-zé])Acheté(?![a-zé])/.test(x) && !/Achetée(?!s)/.test(x), T + ' : pastille d\'origine « Acheté » (écran ' + i + ') : ' + x.slice(0, 300)));
-  eq([ach.donnee, ach.lu], ['achetée', [['achetée', true], ['achetée', true], ['achetée', true], ['née', true]]], T + ' : donnée inchangée, import : « achetée » et « acheté » lus pareil');
+  eq(ach.donnee, 'achetée', T + ' : donnée inchangée');
+  if (pc) {
+    await deposerImport(page, enFichier('achats.xlsx', { Agnelles: [['Origine', 'N° officiel (ou EID)', 'Date (tri ou entrée)'], ...['achetée', 'acheté', 'Acheté', 'née'].map((o, i) => [o, (i === 3 ? '00045671' : '00078971') + (401 + i), '15/12/2026'])] }), { reponses: ['Des animaux achetés', 'Oui, achetés'] });
+    eq(await page.evaluate(() => DB.agnelles.filter(a => /7140[1-4]$/.test(a.eid)).map(a => a.origine)), ['achetée', 'achetée', 'achetée', 'née'], T + ' : import : « achetée » et « acheté » lus pareil');
+  }
   // registre : mêmes mots que les fiches, mâles et femelles
   const types = await page.evaluate(() => [...new Set(registreMouvementsRows().map(r => r.type))].sort());
   check(['Naissance', 'Mort', 'Vente', 'Mise à jour inventaire'].every(x => types.includes(x)) && types.every(x => ['Naissance', 'Achat', 'Gardée (renouvellement)', "Passage d'agnelle à brebis", 'Autre entrée', 'Vente', 'Vente reproduction', 'Mort', 'Perte', 'Mise à jour inventaire', 'Autoconsommation'].includes(x)), T + ' : registre : seulement des libellés décidés : ' + JSON.stringify(types));

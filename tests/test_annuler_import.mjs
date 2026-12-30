@@ -7,6 +7,7 @@
    5. plus rien à annuler après un changement de campagne ou une restauration. Échoue avec le code d'avant. Jeu SYNTHÉTIQUE. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport } from './lib/porte_import.mjs';
 import { xlsx } from './lib/classeur.mjs';
 import { TITRES_NOUVEAUX_ANIMAUX as T } from './lib/titres_modeles.mjs';
 const check = (c, m) => { if (!c) throw new Error('FAIL: ' + m); };
@@ -41,22 +42,15 @@ const V = [[null], [null], [null]], MX = 'application/vnd.openxmlformats-officed
 const csv = t => ({ name: 'f.csv', mimeType: 'text/csv', buffer: Buffer.from(t, 'latin1') }), xl = o => ({ name: 'f.xlsx', mimeType: MX, buffer: Buffer.from(xlsx(Object.entries(o).map(([nom, lignes]) => ({ nom, lignes })))) });
 const donner = async (vue, champ, f) => { await p.evaluate(v => render(v), vue); await p.setInputFiles(champ, f); await p.waitForTimeout(250); };
 const confirmer = async sel => { await p.click(sel); await p.waitForTimeout(150); };
-// « Remplacer » sur chaque différence de l'aperçu (redessiné à chaque choix)
-const remplacerTout = () => p.evaluate(() => { let n = 0; for (let i = 0; i < 40; i++) { const b = document.querySelectorAll('#app [data-choix="remplacer"]')[i]; if (!b) break; b.click(); n++; } return n; });
 const IMPORTS = {
-  'Contrôle laitier SIEOL': async () => { await donner('import-controle-laitier-sieol', '#import-cl-resume-file', csv('num_controle;date_controle;lait_total;nb_brebis\n1;12/02/2027;500;4\n2;12/03/2027;480;4'));
-    await p.setInputFiles('#import-cl-cahier-file', csv('numero_visuel_sieol;ctl1_ml;ctl1_anomalie;ctl2_ml;num_lactation\n543;1200;;1100;2\n601;1300;8;1250;1\n3059;900;;800;4')); await p.waitForTimeout(250);
-    check(await remplacerTout() > 0, 'SIEOL : différences à remplacer'); await confirmer('#btn-confirm-import-cl'); },
-  'Contrôle laitier Excel': async () => { await donner('import-controle-laitier-modele', '#import-cl-modele-file', xl({ 'Contrôle laitier': [...V, ['Date', null, '12/02/2027', '12/03/2027', '12/04/2027'], ['N° officiel (ou EID)', 'N° de travail', 'Contrôle 1', 'Contrôle 2', 'Contrôle 3'], [null, '543', '1050/01', null, '700/02'], [null, '601', '1300', '1,2', '650'], [null, '99999', '800', null, null]] }));
-    check(await remplacerTout() > 2, 'modèle : date, valeur et mesure à retirer'); await confirmer('#btn-confirm-import-cl-modele'); },
+  'Contrôle laitier SIEOL': () => deposerImport(p, [csv('num_controle;date_controle;lait_total;nb_brebis\n1;12/02/2027;500;4\n2;12/03/2027;480;4'), csv('numero_visuel_sieol;ctl1_ml;ctl1_anomalie;ctl2_ml;num_lactation\n543;1200;;1100;2\n601;1300;8;1250;1\n3059;900;;800;4')], { deja: 'fichier' }),
+  'Contrôle laitier Excel': () => deposerImport(p, xl({ 'Contrôle laitier': [...V, ['Date', null, '12/02/2027', '12/03/2027', '12/04/2027'], ['N° officiel (ou EID)', 'N° de travail', 'Contrôle 1', 'Contrôle 2', 'Contrôle 3'], [null, '543', '1050/01', null, '700/02'], [null, '601', '1300', '1,2', '650'], [null, '99999', '800', null, null]] }), { deja: 'fichier' }),
   'Lactation': async () => { await donner('import-lactation-modele', '#import-lact-modele-file', xl({ Lactation: [...V, ['N° de travail', 'Lactation totale (L, campagne)', 'Jours de traite (campagne)', 'Lactation moyenne', 'Classe par quart'], ['601', '285.4', '178', '258', '4'], ['777', '300', '180', '260', '1']] })); await confirmer('#btn-confirm-import-lact-modele'); },
-  'N° de travail': async () => { await donner('import-correspondance-sieol', '#import-corresp-sieol-file', xl({ 'Correspondance SIEOL': [...V, ['N° officiel (ou EID)', "N° d'ordre", 'N° de travail complet', 'N° de travail'], ['00045620488', null, '250488', '588']] })); await confirmer('#btn-confirm-import-corresp-sieol'); },
-  'Nouveaux animaux': async () => { await donner('import-nouveaux-animaux', '#import-nouveaux-animaux-file', xl({ Brebis: [...V, T.Brebis, ['achetée', '00001253101', '12/10/2026', 'actif'], ['achetée', '00001253102', '12/10/2026', 'actif'], ['achetée', '00001253103', '12/10/2026', 'actif']], 'Béliers': [...V, T['Béliers'], ['achetée', '00001253201', '12/10/2026', 'actif']], Agnelles: [...V, T.Agnelles, ['achetée', '00001263301', '12/10/2026']] }));
-    await p.evaluate(() => { const n = document.querySelectorAll('.na-nature'); if (n.length) n[1].click(); }); await confirmer('#btn-confirm-import-nouveaux-animaux'); },
-  'Inséminations': async () => { await p.evaluate(() => render('import-inseminations')); await p.selectOption('#import-ia-lot', 'LIA'); await p.setInputFiles('#import-ia-file', xl({ 'Béliers': [['Code IA', 'N° officiel', 'ISOL'], ['40518', '00001240518', '112']], 'Brebis inséminées': [['N° brebis', 'Code IA'], ['543', '40518'], ['601', '40518']] }));
-    await p.waitForSelector('#import-ia-table'); await confirmer('#btn-confirm-import-ia'); },
-  'Cellules': async () => { await donner('import-cellules', '#import-cel-file', xl({ Cellules: [['N° brebis', "N° d'échantillon", 'Cellules'], ['543', '101', '1850'], ['601', '102', '610']] })); await p.click('#import-cel-unite .opt-btn[data-val="milliers"]'); await p.check('.import-cel-remplacer'); await confirmer('#btn-confirm-import-cel'); },
-  'Bilan CSV': async () => { await donner('import-bilan-lactation', '#import-lact-file', csv('numero_visuel_sieol;num_lactation;ref;ano_repro;date_mise_bas;taille_portee;mode_repro;ano_lact;lact_totale;duree_traite;indice_cumule;classe_par_quart\n543;3;;;05/11/2025;2;IA;;312,5;180;104;2')); await confirmer('#btn-confirm-import-lact'); },
+  'N° de travail': () => deposerImport(p, xl({ 'Correspondance SIEOL': [...V, ['N° officiel (ou EID)', "N° d'ordre", 'N° de travail complet', 'N° de travail'], ['00045620488', null, '220488', '2488']] })),
+  'Nouveaux animaux': () => deposerImport(p, xl({ Brebis: [...V, T.Brebis, ['achetée', '00001253101', '12/10/2026', 'actif'], ['achetée', '00001253102', '12/10/2026', 'actif'], ['achetée', '00001253103', '12/10/2026', 'actif']], 'Béliers': [...V, T['Béliers'], ['achetée', '00001253201', '12/10/2026', 'actif']], Agnelles: [...V, T.Agnelles, ['achetée', '00001263301', '12/10/2026']] }), { reponses: ['Des animaux achetés', 'Oui, achetés'] }),
+  'Inséminations': () => deposerImport(p, xl({ 'Béliers': [['Code IA', 'N° officiel', 'ISOL'], ['40518', '00001240518', '112']], 'Brebis inséminées': [['N° brebis', 'Code IA'], ['543', '40518'], ['601', '40518']] }), { reponses: ['IA juin'] }),
+  'Cellules': () => deposerImport(p, xl({ Cellules: [['N° brebis', "N° d'échantillon", 'Cellules'], ['543', '101', '1850'], ['601', '102', '610']] }), { reponses: ['C2', 'Milliers'], deja: 'fichier' }),
+  'Bilan CSV': () => deposerImport(p, csv('numero_visuel_sieol;num_lactation;ref;ano_repro;date_mise_bas;taille_portee;mode_repro;ano_lact;lact_totale;duree_traite;indice_cumule;classe_par_quart\n543;3;;;05/11/2025;2;IA;;312,5;180;104;2'), { reponses: ['2026'] }),
 };
 // ---------- 1. Chaque import puis Annuler = exactement comme avant ----------
 for (const [nom, jouer] of Object.entries(IMPORTS)) for (const chemin of ['bandeau', 'bouton']) {

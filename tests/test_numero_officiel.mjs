@@ -9,6 +9,7 @@
 import { chromium } from 'playwright';
 import { readFileSync } from 'fs';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, enregistrerImport, texteImport } from './lib/porte_import.mjs';
 import { jeuPcEcrans } from './lib/jeu_pc_ecrans.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
@@ -33,18 +34,18 @@ const browser = await chromium.launch(LAUNCH);
   eq(r.saisie, [['250000045671024', true], ['250000045671024', true], ['250000045671024', true], ['250000045671024', true], ['000456', false], ['1234', false]], 'eidDepuisSaisie');
   eq(r.import, ['250000045671024', '250000045671024', '250000045671024'], 'import : « FR » accepté, toujours 15 chiffres');
   // import « Nouveaux animaux » : un n° de forme anormale est signalé (encart ambre), créé quand même ; un n° normal ne l'est pas
-  const imp = await page.evaluate(() => {
-    DB = migrateData({}); DB.brebis = []; DB.beliers = []; DB.agnelles = []; DB.registre = { brebis: {}, beliers: {}, agnelles: {} };
-    const rows = Array.from({ length: NOUVEAUX_ANIMAUX_PREMIERE_LIGNE - 1 }, () => []);
-    rows.push(['achetée', 'FR 000456 71031', '01-09-2026', 'actif'], ['achetée', '250100045671032', '01-09-2026', 'actif']);
-    const lignes = parserFeuilleNouveauxAnimaux(rows, 'brebis');
-    const html = renderSectionNouveauxAnimaux('brebis', lignes);
-    const d = document.createElement('div'); d.innerHTML = html;
-    const carte = d.querySelector('#import-avertissement-numero');
-    return { types: lignes.map(l => l.type + ':' + l.champs.eidVal), carte: carte ? carte.textContent.replace(/\s+/g, ' ') : null };
-  });
-  eq(imp.types, ['nouvelle:250000045671031', 'nouvelle:250100045671032'], 'import : « FR » accepté, n° anormal gardé tel quel');
-  check(imp.carte && /N° à vérifier \(1\)/.test(imp.carte) && /250100045671032/.test(imp.carte) && !/71031/.test(imp.carte), 'import : encart « N° à vérifier » pour le seul n° anormal : ' + imp.carte);
+  {
+    const page = await (await browser.newContext({ viewport: { width: 1500, height: 1000 } })).newPage();   // les imports se font sur PC
+    await page.addInitScript(() => { window.electronAPI = { isDesktop: true, version: '1.0.test' }; });
+    await page.goto(URL_APP, { waitUntil: 'load' }); await page.waitForTimeout(300);
+    await page.evaluate(() => { DB = migrateData({}); DB.campagneInitialisee = true; DB.brebis = []; DB.beliers = []; DB.agnelles = []; DB.registre = { brebis: {}, beliers: {}, agnelles: {} }; saveData(DB); });
+    await deposerImport(page, enFichier('achats.xlsx', { Brebis: [['Origine', 'N° officiel (ou EID)', 'Date d\'entrée', 'Statut'], ['achetée', 'FR 000456 71031', '01-09-2026', 'actif'], ['achetée', '250100045671032', '01-09-2026', 'actif']] }), { enregistrer: false });
+    const t = await texteImport(page);
+    check(/1 n° de forme inattendue, gardé tel quel/.test(t), 'import : le seul n° anormal signalé : ' + t);
+    await enregistrerImport(page);
+    eq(await page.evaluate(() => DB.brebis.map(b => b.eid)), ['250000045671031', '250100045671032'], 'import : « FR » accepté, n° anormal gardé tel quel');
+    await page.context().close();
+  }
   await page.context().close();
   console.log('OK 1 fonctions');
 }

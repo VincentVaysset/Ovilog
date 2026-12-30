@@ -8,11 +8,12 @@
    Jeu SYNTHÉTIQUE (indicatifs 000456 / 000012), aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, enregistrerImport, texteImport } from './lib/porte_import.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
 const prep = () => {
-  DB = migrateData({}); window.__saves = 0; saveData = () => { window.__saves++; return true; };
+  DB = migrateData({}); window.__saves = 0; window.__s0 = window.__s0 || saveData; saveData = d => { window.__saves++; return window.__s0(d); };
   DB.campagneDebut = 2026; DB.campagneDateDemarrage = '2026-10-01'; DB.campagneInitialisee = true;
   DB.exploitation = Object.assign(DB.exploitation || {}, { indicatifMarquage: '000456', nom: 'Exploitation exemple', typeSuivi: 'cls', nbControlesSuivi: 4 });
   const mk = (id, eid, court, long) => ({ id, eid, numeroCourtTravailSieol: court, numeroLongTravailSieol: long, statut: 'active', createdAt: 1, echographies: [], sanitaire: [], notes: [], mouvements: [],
@@ -30,7 +31,7 @@ async function ouvrir() {
   p.on('pageerror', e => { throw new Error('PAGEERROR: ' + e.message); });
   p.on('dialog', d => d.accept());
   await p.goto(URL_APP, { waitUntil: 'load' }); await p.waitForTimeout(300);
-  await p.evaluate(prep);
+  await p.evaluate(prep); await p.evaluate(() => { saveData(DB); window.__saves = 0; });
   return p;
 }
 const NUMS = ['543', '601', '250612', '808', '488'];
@@ -39,8 +40,10 @@ const xl = async (p, sheets) => Buffer.from(await p.evaluate(async s => Array.fr
 const tuiles = (p, zone) => p.evaluate(z => [...document.querySelectorAll('#' + z + ' .retrouver-tuiles .tuile-pc')].map(t => t.querySelector('.brd-kpi-l').textContent + ' ' + t.querySelector('.brd-kpi-v').textContent), zone);
 const nums = (p, zone, sel) => p.evaluate(([z, s]) => [...document.querySelectorAll('#' + z + ' ' + s + ' .rt-n')].map(e => e.textContent), [zone, sel]);
 // choisit la brebis 000456 80008 pour 808, tape 20488 pour 488 (aperçu en direct, puis Entrée)
+// écran commun (inséminations…) : même carte, deux tuiles « Brebis retrouvées » / « À retrouver »
 async function retrouver(p, zone) {
-  eq(await tuiles(p, zone), ['brebis retrouvées 3', 'à choisir 1', 'à retrouver 1'], zone + ' : tuiles avant');
+  const commun = zone === 'app', compte = async (n, m, quoi) => commun ? check(new RegExp('Brebis retrouvées ' + n + (m ? ' À retrouver ' + m : ' (?!À retrouver [1-9])')).test(await texteImport(p)), zone + ' : ' + quoi + ' : ' + await texteImport(p)) : eq(await tuiles(p, zone), ['brebis retrouvées ' + n, 'à choisir ' + (m ? 1 : 0), 'à retrouver ' + (m ? 1 : 0)], zone + ' : ' + quoi);
+  await compte(3, 2, 'tuiles avant');
   eq(await nums(p, zone, '.retrouver-carte .rt-ligne'), ['808', '488'], zone + ' : lignes à retrouver');
   const q = await p.textContent('#' + zone + ' .rt-ligne[data-cle] .rt-q');
   check(/808 n'est noté sur aucune fiche/.test(q) && /80008/.test(q), zone + ' : proposition par la numérotation de l\'élevage : ' + q);
@@ -57,7 +60,7 @@ async function retrouver(p, zone) {
   await p.fill(champ, '20488'); await p.waitForTimeout(80);
   check(/n°20488/.test(await p.textContent('#' + zone + ' .retrouver-carte .rt-apercu')), zone + ' : brebis reconnue en direct');
   await p.press(champ, 'Enter'); await p.waitForTimeout(200);
-  eq(await tuiles(p, zone), ['brebis retrouvées 5', 'à choisir 0', 'à retrouver 0'], zone + ' : tuiles après');
+  await compte(5, 0, 'tuiles après');
   check(!(await p.$('#' + zone + ' .retrouver-carte')), zone + ' : plus rien à retrouver');
   eq(await nums(p, zone, '.retrouver-associees .rt-ligne'), ['808', '488'], zone + ' : associées à la main');
   check(/n° 808 retenu pour les prochains imports/.test(await p.textContent('#' + zone + ' .retrouver-associees')), zone + ' : n° retenu annoncé');
@@ -114,25 +117,27 @@ const APRES = [['20043', '543', '250043'], ['20101', '601', '250101'], ['20612',
   await p.context().close();
 }
 
-// 2. Contrôle laitier SIEOL : carte, confirmation, n° retenus, puis réimport retrouvé tout seul
+// contrôle laitier : les lignes à retrouver sont « à vérifier » ; 808 = bouton de la brebis (jamais prise d'office), 488 = n° tapé
+async function aVerifier(p, quoi) {
+  check(/Brebis reconnues 3 À vérifier 2/.test(await texteImport(p)), quoi + ' : 3 reconnues, 2 à vérifier : ' + await texteImport(p));
+  eq(await p.$$eval('.av-choisir', bs => bs.map(b => b.textContent)), ['FR 000456 80008', 'FR 000012 80008'].map((x, i) => x + (i ? ' · achetée' : '')), quoi + ' : brebis possibles pour 808');
+  await p.click('.av-choisir >> nth=0'); await p.waitForTimeout(150);
+  const champ = '#ic-averifier .av-champ >> nth=-1';
+  await p.fill(champ, '20488'); await p.press(champ, 'Enter'); await p.waitForTimeout(150);
+  check(!(await p.$('.av-choisir')) && /Brebis reconnues 5 À vérifier 0/.test(await texteImport(p)), quoi + ' : tout est rangé : ' + await texteImport(p));
+  eq(await p.evaluate(() => window.__saves), 0, quoi + ' : rien d\'écrit avant la confirmation');
+}
+// 2. Contrôle laitier SIEOL : lignes à vérifier, confirmation, n° retenus, puis réimport retrouvé tout seul
 {
   const p = await ouvrir();
   const cahier = 'numero_visuel_sieol;num_lactation;ctl1_ml;ctl1_anomalie\n' + NUMS.map((n, i) => n + ';2;' + (1400 + i * 10) + ';').join('\n') + '\n';
   const resume = 'num_controle;date_controle;lait_total;nb_brebis\n1;20/01/2027;1500;10\n';
-  const charger = async () => {
-    await p.evaluate(() => render('import-controle-laitier-sieol')); await p.waitForTimeout(150);
-    await p.setInputFiles('#import-cl-resume-file', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from(resume) }); await p.waitForTimeout(200);
-    await p.setInputFiles('#import-cl-cahier-file', { name: 'cahier.csv', mimeType: 'text/csv', buffer: Buffer.from(cahier) }); await p.waitForTimeout(300);
-  };
-  await charger();
-  await retrouver(p, 'import-cl-preview');
-  await p.click('#btn-confirm-import-cl'); await p.waitForTimeout(300);
+  const F = [enFichier('resume.csv', resume), enFichier('cahier.csv', cahier)];
+  await deposerImport(p, F, { enregistrer: false }); await aVerifier(p, 'SIEOL'); await enregistrerImport(p);
   eq(await numerosFiches(p), APRES, 'SIEOL : n° retenus');
   eq(await p.evaluate(() => DB.brebis.map(b => (b.controleLaitier || []).length)), [1, 1, 1, 1, 0, 1, 0], 'SIEOL : contrôles écrits sur les brebis retrouvées');
-  await charger();
-  eq(await tuiles(p, 'import-cl-preview'), ['brebis retrouvées 5', 'à choisir 0', 'à retrouver 0'], 'SIEOL : réimport retrouvé tout seul');
-  check(!(await p.$('#import-cl-preview .retrouver-carte')), 'SIEOL : rien à retrouver au réimport');
-  check(!(await p.$('#import-cl-preview .stat-card')), 'SIEOL : plus d\'anciennes tuiles');
+  await deposerImport(p, F, { enregistrer: false });
+  check(!(await p.$('.av-choisir, .av-champ')) && /Brebis reconnues 5 À vérifier 0/.test(await texteImport(p)), 'SIEOL : réimport retrouvé tout seul : ' + await texteImport(p));
   await p.context().close();
 }
 
@@ -154,11 +159,8 @@ const APRES = [['20043', '543', '250043'], ['20101', '601', '250101'], ['20612',
 // 4. Contrôle laitier (modèle Excel Ovilog)
 {
   const p = await ouvrir();
-  await p.evaluate(() => render('import-controle-laitier-modele')); await p.waitForTimeout(150);
-  await p.setInputFiles('#import-cl-modele-file', { name: 'cl.xlsx', mimeType: XM, buffer: await xl(p, [{ name: 'Contrôle laitier', rows: [['Contrôle laitier'], [], [], ['', '', '05-12-2026'], ['EID', 'N° de travail', 'Contrôle 1 (mL[/code])'], ...NUMS.map(n => ['', n, '1400'])] }]) });
-  await p.waitForTimeout(400);
-  await retrouver(p, 'import-cl-modele-preview');
-  await p.click('#btn-confirm-import-cl-modele'); await p.waitForTimeout(300);
+  await deposerImport(p, enFichier('cl.xlsx', { 'Contrôle laitier': [['Contrôle laitier'], [], [], ['', '', '05-12-2026'], ['EID', 'N° de travail', 'Contrôle 1 (mL[/code])'], ...NUMS.map(n => ['', n, '1400'])] }), { enregistrer: false });
+  await aVerifier(p, 'Modèle'); await enregistrerImport(p);
   eq(await p.evaluate(() => DB.brebis.map(b => (b.controleLaitier || []).length)), [1, 1, 1, 1, 0, 1, 0], 'Modèle : contrôles écrits sur les brebis retrouvées');
   eq(await numerosFiches(p), APRES, 'Modèle : n° retenus');
   await p.context().close();
@@ -167,15 +169,9 @@ const APRES = [['20043', '543', '250043'], ['20101', '601', '250101'], ['20612',
 // 5. Inséminations
 {
   const p = await ouvrir();
-  await p.evaluate(() => render('import-inseminations')); await p.waitForTimeout(150);
-  await p.selectOption('#import-ia-lot', 'LIA');
-  await p.setInputFiles('#import-ia-file', { name: 'ia.xlsx', mimeType: XM, buffer: await xl(p, [{ name: 'Béliers', rows: [['Code IA', 'N° officiel', 'ISOL'], ['641', 'FR00001200101', '112']] }, { name: 'Brebis inséminées', rows: [['N° brebis', 'Code IA'], ...NUMS.map(n => [n, '641'])] }]) });
-  await p.waitForSelector('#import-ia-table');
-  eq(await p.$$eval('#import-ia-table tbody tr', trs => trs.map(t => t.dataset.etat)), ['relie', 'relie', 'relie', 'aChoisir', 'aRetrouver'], 'IA : états avant');
-  await retrouver(p, 'import-ia-preview');
-  eq(await p.$$eval('#import-ia-table tbody tr', trs => trs.map(t => t.dataset.etat)), ['relie', 'relie', 'relie', 'relie', 'relie'], 'IA : états après');
-  check(/5 brebis reliées à un père · 1 bélier utilisé/.test(await p.textContent('#import-ia-resume')), 'IA : résumé');
-  await p.click('#btn-confirm-import-ia'); await p.waitForTimeout(300);
+  await deposerImport(p, enFichier('ia.xlsx', { 'Béliers': [['Code IA', 'N° officiel', 'ISOL'], ['641', 'FR00001200101', '112']], 'Brebis inséminées': [['N° brebis', 'Code IA'], ...NUMS.map(n => [n, '641'])] }), { reponses: ['IA octobre'], enregistrer: false });
+  await retrouver(p, 'app');
+  await enregistrerImport(p);
   eq(await p.evaluate(() => DB.brebis.map(b => b.modesRepro[0].ia ? b.modesRepro[0].ia.pereCourt : '')), ['641', '641', '641', '641', '', '641', ''], 'IA : pères posés sur les brebis retrouvées');
   eq(await numerosFiches(p), APRES, 'IA : n° retenus');
   await p.context().close();

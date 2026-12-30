@@ -6,6 +6,7 @@
    « Paternité de l'IA ». saveData REMPLACÉ ; jeu synthétique (indicatifs 000456 / 000012), aucune donnée réelle. */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, enregistrerImport, texteImport } from './lib/porte_import.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
@@ -18,7 +19,7 @@ async function ouvrir(bureau) {
   page.on('dialog', d => d.accept());
   await page.goto(URL_APP, { waitUntil: 'load' }); await page.waitForTimeout(300);
   await page.evaluate(() => {
-    DB = migrateData({}); saveData = () => true;
+    DB = migrateData({}); window.__s0 = window.__s0 || saveData; saveData = d => window.__s0(d);
     DB.campagneDebut = 2026; DB.campagneDateDemarrage = '2026-10-01'; DB.campagneInitialisee = true;
     DB.exploitation = Object.assign(DB.exploitation || {}, { indicatifMarquage: '000456', typeSuivi: 'cls' });
     window.E = n => '250000004569' + String(n).padStart(3, '0');
@@ -33,16 +34,7 @@ async function ouvrir(bureau) {
   });
   return page;
 }
-const xlsx = (page, beliers, brebis) => page.evaluate(async ([be, br]) => Array.from(await buildXlsxWorkbook([
-  { name: 'Béliers', rows: [['Code IA', 'N° officiel', 'ISOL']].concat(be) }, { name: 'Brebis inséminées', rows: [['N° brebis', 'Code IA']].concat(br) }])), [beliers, brebis]);
-async function importer(page, beliers, brebis) {
-  await page.evaluate(() => render('import-inseminations'));
-  await page.selectOption('#import-ia-lot', 'LIA');
-  await page.setInputFiles('#import-ia-file', { name: 'ia.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await xlsx(page, beliers, brebis)) });
-  await page.waitForSelector('#import-ia-table');
-}
-const etats = page => page.evaluate(() => [...document.querySelectorAll('#import-ia-table tbody tr')].map(tr => [tr.cells[0].textContent, tr.dataset.etat]));
-const tuiles = page => page.evaluate(() => [...document.querySelectorAll('#import-ia-tuiles .tuile-pc')].map(t => t.querySelector('.brd-kpi-l').textContent + ' ' + t.querySelector('.brd-kpi-v').textContent));
+const importer = (page, beliers, brebis, o) => deposerImport(page, enFichier('ia.xlsx', { 'Béliers': [['Code IA', 'N° officiel', 'ISOL']].concat(beliers), 'Brebis inséminées': [['N° brebis', 'Code IA']].concat(brebis) }), Object.assign({ reponses: ['IA octobre'], enregistrer: false }, o));
 
 // ================================================================ 1. normalisation et anciens blocs
 const p = await ouvrir(true);
@@ -59,28 +51,24 @@ eq(await p.evaluate(() => [paterniteIaPereTexte({ pereCourt: '40518', pereNumero
   ['FR 000012 40518', 'ISOL 98', null, 'FR 000999 00001'], 'affichage : n° officiel, ISOL ; ancien bloc « inconnue » = pas de père, ancien nom plus affiché');
 
 // ================================================================ 2. import : aperçu et garde-fous, rien d'écrit avant « Enregistrer »
-const avant = await p.evaluate(() => JSON.stringify(DB));
+const avant = await p.evaluate(() => { saveData(DB); return JSON.stringify(DB); });
 await importer(p, [['40518', 'FR 000012 40518', '112,5'], ['40731', '00001240731', '98'], ['40999', 'abc', '']],
   [['69001', '40518'], ['69002', '040731'], ['69002', '40731'], ['69003', ''], ['69004', '40815'], ['69005', '40999'], ['69006', '40518'], ['69099', '40518']]);
-eq(await etats(p), [['n°69001', 'relie'], ['n°69002', 'relie'], ['n°69003', 'inconnue'], ['n°69004', 'codeInconnu'], ['n°69005', 'belierInvalide'], ['n°69006', 'horsLot'], ['69099', 'aRetrouver']],
-  'aperçu : reliée (zéros de tête ignorés, doublon identique fusionné), paternité inconnue, code inconnu, bélier mal renseigné, hors lot, à retrouver');
-eq(await tuiles(p), ['brebis retrouvées 6', 'à choisir 0', 'à retrouver 1'], 'tuiles de l\'aperçu (carte commune des imports)');
-eq(await p.textContent('#import-ia-resume'), '2 brebis reliées à un père · 2 béliers utilisés · 1 paternité inconnue · 3 à vérifier', 'résumé de l\'aperçu');
-check(/absente du lot « IA octobre »[\s\S]*ligne \d+ ignorée/.test(await p.evaluate(() => document.getElementById('import-ia-alertes').textContent)), 'message ambre pour chaque ligne laissée de côté');
+const T = await texteImport(p);
+check(/Brebis retrouvées 6 À retrouver 1/.test(T), 'tuiles de l\'aperçu : ' + T);
+for (const [quoi, re] of [['code absent de la liste des béliers', /40815/], ['bélier mal renseigné', /40999/], ['hors du lot', /69006/], ['à retrouver', /69099/]]) check(re.test(T), 'laissée de côté et dite : ' + quoi + ' : ' + T);
 check(await p.evaluate(a => JSON.stringify(DB) === a, avant), 'rien n\'est écrit avant « Enregistrer »');
-await p.click('#btn-confirm-import-ia');
-check(/2 brebis reliées à leur père/.test(await p.evaluate(() => document.getElementById('import-ia-ok').textContent)), 'message de fin');
+await enregistrerImport(p);
 eq(await p.evaluate(() => [DB.brebis[0].modesRepro[0].ia, DB.brebis[1].modesRepro[0].ia, DB.brebis[2].modesRepro[0].ia || null, DB.brebis[5].modesRepro.length]),
   [{ pereCourt: '40518', pereNumero: '00001240518', indexIsol: 112.5, source: 'import' }, { pereCourt: '40731', pereNumero: '00001240731', indexIsol: 98, source: 'import' }, null, 0],
   'écrit sur l\'IA du lot : n° officiel, code, ISOL ; paternité inconnue et hors lot non touchées');
 eq(await p.evaluate(() => DB.brebis[0].agnelages[0].lambs.map(l => [l.pere, l.pereIa && l.pereIa.indexIsol])), [['FR 000012 40518', 112.5], ['FR 000012 40518', 112.5]], 'agneaux déjà nés : le père suit');
 
-// ================================================================ 3. autre père : remplacé seulement sur case cochée
+// ================================================================ 3. autre père : une question, Remplacer | Garder Ovilog
 await importer(p, [['40731', '00001240731', '98']], [['69001', '40731'], ['69002', '40731']]);
-eq(await etats(p), [['n°69001', 'conflit'], ['n°69002', 'aJour']], 'réimport : autre père = conflit, même père = déjà à jour');
-check(await p.evaluate(() => document.getElementById('btn-confirm-import-ia').disabled), 'rien à enregistrer tant que « Remplacer » n\'est pas cochée');
-await p.check('.import-ia-remplacer');
-await p.click('#btn-confirm-import-ia');
+check(/69001/.test(await p.textContent('#id-deja')) && !/69002/.test(await p.textContent('#id-deja')), 'réimport : autre père = question ; même père = déjà à jour');
+await p.evaluate(() => document.getElementById('id-enregistrer').click()); eq(await p.evaluate(() => DB.brebis[0].modesRepro[0].ia.pereCourt), '40518', 'rien d\'écrit sans réponse');
+await p.click('.id-deja[data-v=fichier]'); await enregistrerImport(p);
 eq(await p.evaluate(() => [DB.brebis[0].modesRepro[0].ia.pereCourt, DB.brebis[0].agnelages[0].lambs[0].pere, DB.brebis[0].agnelages[0].lambs[0].pereIa.indexIsol]), ['40731', 'FR 000012 40731', 98], '« Remplacer » : nouveau père, agneaux mis à jour');
 
 // ================================================================ 4. mise bas après l'import : le père se pose seul

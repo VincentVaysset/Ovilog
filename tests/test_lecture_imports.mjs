@@ -1,7 +1,6 @@
 /* LECTURE COMMUNE DES IMPORTS (lot A, 29/12/2026) : lireFichierImport + analyserImport sur les 36 fichiers « en bazar » de l'éleveur (lib/fichiers_import.mjs) et sur des
    cas plus durs. Règle : même résultat que la référence, ou une question, ou un message ; jamais une erreur en silence. Le résultat attendu est calculé ici d'après
-   les tables d'origine. Vérifie aussi que la lecture ne touche à rien (DB, stockage de l'appareil, écran) et que l'ancien lecteur donne le même résultat sur les fichiers
-   de référence. OVILOG_RAPPORT=1 : écrit le résultat de chaque fichier. Échoue avec le code d'avant (fonctions absentes). */
+   les tables d'origine. Vérifie aussi que la lecture ne touche à rien (DB, stockage de l'appareil, écran) et que le cahier et le modèle Ovilog donnent le même résultat. OVILOG_RAPPORT=1 : écrit le résultat de chaque fichier. Échoue avec le code d'avant (fonctions absentes). */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
 import { xlsx } from './lib/classeur.mjs';
@@ -149,11 +148,10 @@ check(cle(await lire(L21c.f, { reponse: { 'lait:sorte': 'traite' } }), 'lait:sor
 
 // ---- la lecture ne touche à rien
 check(await etat() === avant, 'ni les données, ni le stockage de l\'appareil, ni l\'écran ne changent');
-// ---- ancien et nouveau lecteur : même résultat sur les fichiers de référence
-const ancien = await p.evaluate(async ([c, m]) => { const buf = x => new Uint8Array(x).buffer, t = decodeCsvBuffer(buf(c)), k = n => t[0].indexOf(n);
-  return [t.slice(1).map(r => [r[0], ...[1, 2, 3].map(n => [parseDecimalVirgule(r[k(`ctl${n}_ml`)]) || null, parseInt(r[k(`ctl${n}_anomalie`)], 10) || null])]), parserFichierControleLaitierModele(rangerFeuilleModele(await readXlsxRows(buf(m), 'Contrôle laitier'), 'Contrôle laitier', 'Contrôle laitier').rows).lignes.map(l => [l.sieolVal, ...[1, 2, 3].map(n => [l.controles[n].quantite || null, l.controles[n].anomalie || null])])]; },
-  [[...csv(CAHIER)], [...xlsx([{ nom: 'Contrôle laitier', lignes: [[], [], [], ['', '', '12/02/2027', '26/03/2027', '14/05/2027'], ['N° officiel (ou EID), facultatif', 'N° de travail', 'Contrôle 1 (mL[/code])', 'Contrôle 2 (mL[/code])', 'Contrôle 3 (mL[/code])']].concat(CAHIER.slice(1).map(x => ['', x[0], ...[5, 7, 9].map(i => x[i + 1] ? (x[i] || '0') + '/' + x[i + 1] : x[i])])) }])]]);
-const attendu = cahier().map(x => [x.n, ...[1, 2, 3].map(n => x.c[n] || [null, null])]); eq(ancien[0], attendu, 'ancien lecteur du cahier'); eq(ancien[1], attendu, 'ancien lecteur du modèle');
+// ---- le cahier et le modèle Ovilog rempli des mêmes chiffres : même résultat (l'ancien lecteur, comparé ici jusqu'au 30/12/2026, est retiré)
+const deux = [];
+for (const f of [csv(CAHIER), xlsx([{ nom: 'Contrôle laitier', lignes: [[], [], [], ['', '', '12/02/2027', '26/03/2027', '14/05/2027'], ['N° officiel (ou EID), facultatif', 'N° de travail', 'Contrôle 1 (mL[/code])', 'Contrôle 2 (mL[/code])', 'Contrôle 3 (mL[/code])']].concat(CAHIER.slice(1).map(x => ['', x[0], ...[5, 7, 9].map(i => x[i + 1] ? (x[i] || '0') + '/' + x[i + 1] : x[i])])) }])]) deux.push(lu(doc(await lire([f]), 'cahier')));
+eq(deux[0], cahier(), 'cahier'); eq(deux[1], cahier(), 'modèle Ovilog');
 check(!err.length, 'aucune erreur : ' + err.join(' | '));
 console.log('OK : ' + FICHIERS.length + ' fichiers lus');
 await b.close();

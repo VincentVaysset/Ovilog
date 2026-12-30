@@ -8,6 +8,7 @@
       6. Libellés des sorties, statuts, filtre « Toutes les ventes ». Échoue avec l'ancien code. Indicatifs fictifs 000456 (élevage) et 000789 (vendeur). */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, enregistrerImport, texteImport } from './lib/porte_import.mjs';
 import { TITRES_NOUVEAUX_ANIMAUX } from './lib/titres_modeles.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const canon = x => Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, canon(x[k])])) : x;
@@ -15,7 +16,7 @@ const eq = (a, b, msg) => check(JSON.stringify(canon(a)) === JSON.stringify(cano
 const browser = await chromium.launch(LAUNCH);
 
 const prep = ({ ind, ede, premiere }) => {
-  DB = migrateData({}); saveData = () => true; saveData.ecritStockage = false;
+  DB = migrateData({}); window.__s0 = window.__s0 || saveData; saveData = d => window.__s0(d);
   DB.campagneDebut = 2026; DB.campagneDateDemarrage = premiere ? null : '2026-10-01'; DB.campagneInitialisee = !premiere;
   DB.exploitation = Object.assign(DB.exploitation || {}, { indicatifMarquage: ind, prefixeEid: '' });
   DB.registre = { brebis: {}, beliers: {}, agnelles: {} }; DB.lots = []; DB.mouvementsCollectifs = []; DB.brebis = []; DB.beliers = []; DB.agnelles = [];
@@ -23,22 +24,16 @@ const prep = ({ ind, ede, premiere }) => {
   window.OvilogSync.reglagesAdmin = () => ({ connu: true, data: { notificationEde: ede, notifierAPartirDu: '2026-10-01' } });
   window.f = (id, nat, o) => Object.assign({ id, eid: '2500' + nat, statut: 'active', createdAt: 1, echographies: [], agnelages: [], sanitaire: [], notes: [], controleLaitier: [], modesRepro: [], mouvements: [{ id: 'e' + id, type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: '2024-10-01' }] }, o || {});
 };
-const classeur = lignes => page.evaluate(async ({ L, T }) => {
-  const rows = n => [['Ovilog — ' + n], [''], [''], T[n]];
-  return Array.from(await buildXlsxWorkbook([['Brebis', L.brebis], ['Béliers', L.beliers], ['Agnelles', L.agnelles]].map(([n, l]) => ({ name: n, rows: rows(n).concat(l || []) }))));
-}, { L: lignes, T: TITRES_NOUVEAUX_ANIMAUX });
-const charger = async lignes => {
-  const x = await classeur(lignes);
-  await page.evaluate(() => render('import-nouveaux-animaux'));
-  await page.setInputFiles('#import-nouveaux-animaux-file', { name: 'na.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(x) });
-  await page.waitForFunction(() => (document.getElementById('import-nouveaux-animaux-preview') || {}).textContent, null, { timeout: 8000 });
-};
-const visible = sel => page.evaluate(s => { const e = document.querySelector(s); return !!e && !e.classList.contains('hidden') && e.getClientRects().length > 0; }, sel);
+// les imports se font sur PC : au tour « mobile », le fichier est importé comme sur PC, puis tout le reste est regardé sur mobile
+let mobile = false;
 const texte = sel => page.evaluate(s => (document.querySelector(s) || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim(), sel);
+const enregistrer = async p => { await enregistrerImport(p); if (mobile) await p.evaluate(() => { delete window.electronAPI; }); };
+const charger = async (lignes, o) => { if (mobile) await page.evaluate(() => { window.electronAPI = { isDesktop: true, version: '1.0.test', refocus: () => {} }; }); return deposerImport(page, enFichier('na.xlsx', [['Brebis', lignes.brebis], ['Béliers', lignes.beliers], ['Agnelles', lignes.agnelles]].map(([nom, l]) => ({ nom, lignes: [['Ovilog — ' + nom], [''], [''], TITRES_NOUVEAUX_ANIMAUX[nom]].concat(l || []) }))), Object.assign({ enregistrer: false }, o)); };
+const refuse = async (lignes, m) => { let t = ''; try { await charger(lignes); } catch (e) { t = e.message; } check(/Il manque une réponse/.test(t), m + ' : ' + t); };
 let page;
 
 for (const pc of [true, false]) {
-  const T = pc ? 'PC' : 'mobile';
+  const T = pc ? 'PC' : 'mobile'; mobile = !pc;
   const ctx = await browser.newContext({ viewport: pc ? { width: 1400, height: 1000 } : { width: 390, height: 844 } });
   if (pc) await ctx.addInitScript(() => { window.electronAPI = { isDesktop: true, version: '1.0.test', refocus: () => {} }; });
   page = await ctx.newPage();
@@ -49,37 +44,36 @@ for (const pc of [true, false]) {
   // ---------- 1. motif d'entrée
   // clé : origine écrite + élevage de naissance ; n° différents par catégorie
   const CAS = [['achetée', '000789'], ['achetée', '000456'], ['née', '000456'], ['née', '000789'], ['', '000456'], ['', '000789']];
-  for (const ede of [false, true]) for (const ind of ['000456', '']) for (const [premiere, reponse] of [[true, 'inventaire'], [true, 'achat'], [false, 'achat'], [false, 'naissance'], [false, 'autre']]) {
+  if (pc) for (const ede of [false, true]) for (const ind of ['000456', '']) for (const [premiere, reponse] of [[true, 'inventaire'], [true, 'achat'], [false, 'achat'], [false, 'naissance']]) {
+    if (!ind && reponse === 'naissance') continue;   // « nés ici, oubliés » n'est proposé que si des bêtes portent notre indicatif
     const N = T + (premiere ? ' · 1re campagne' : ' · campagnes suivantes') + ' · EDE ' + (ede ? 'activé' : 'désactivé') + ' · indicatif ' + (ind || 'vide') + ' · réponse ' + reponse;
     await page.evaluate(prep, { ind, ede, premiere });
     const L = (c, i0) => CAS.map(([o, i], k) => c === 'agnelles' ? [o, i + '7' + i0 + '00' + k, '15-12-2026'] : [o, i + '5' + i0 + '00' + k, '15-12-2026', 'actif']);
-    await charger({ brebis: L('brebis', 1), beliers: L('beliers', 2), agnelles: L('agnelles', 3) });
-    check(await visible('#import-na-nature'), N + ' : des origines vides : la question est posée, interrupteur activé ou non');
-    eq(await visible('#import-na-vides'), !premiere, N + ' : campagnes suivantes : les lignes sans origine sont annoncées');
-    eq(await page.evaluate(() => [...document.querySelectorAll('.na-nature')].map(b => b.textContent)), premiere ? ['Inventaire de départ', 'Achat'] : ['Achat', 'Né ici, oublié', 'Autre entrée'], N + ' : réponses proposées');
-    eq(await page.evaluate(() => document.querySelectorAll('.na-nature.selected').length), 0, N + ' : aucune réponse d\'office');
-    await page.click('#btn-confirm-import-nouveaux-animaux');
+    const F = { brebis: L('brebis', 1), beliers: L('beliers', 2), agnelles: L('agnelles', 3) };
+    if (premiere || ind) await refuse(F, N + ' : aucune réponse d\'office');
     eq(await page.evaluate(() => DB.brebis.length + DB.beliers.length + DB.agnelles.length), 0, N + ' : sans réponse, rien d\'importé');
-    await page.click('.na-nature[data-val="' + reponse + '"]');
-    eq(await visible('#import-na-contradiction'), premiere, N + ' : contradiction entre le fichier et la réponse signalée avant l\'import');
-    if (premiere) check((await texte('#import-na-contradiction')).includes(reponse === 'achat' ? '« née »' : '« achetée »'), N + ' : elle nomme les lignes : ' + await texte('#import-na-contradiction'));
-    eq([await page.evaluate(() => !!document.getElementById('import-avertissement-indicatif')), await page.evaluate(() => !!document.getElementById('import-avertissement-achetee-ici'))], ind ? [true, true] : [false, false], N + ' : « née » d\'un autre indicatif et « achetée » avec le nôtre signalées');
-    await page.click('#btn-confirm-import-nouveaux-animaux'); await page.waitForTimeout(100);
+    const rep = { inventaire: 'Mon troupeau de départ', achat: premiere ? 'Des animaux achetés' : 'Oui, achetés', naissance: 'Non, nés ici, oubliés' }[reponse];
+    const { questions } = await charger(F, { reponses: [rep] });
+    check(questions.some(x => premiere ? /Ces animaux sont/.test(x) : /ne sont pas dans Ovilog/.test(x)), N + ' : la question est posée, interrupteur activé ou non : ' + questions.join(' | '));
+    const avis = await texteImport(page);
+    if (reponse === 'inventaire') check(/6 lignes disent « achetée » : comptées dans votre troupeau de départ/.test(avis), N + ' : contradiction dite : ' + avis);
+    if (reponse === 'achat') check(/6 lignes disent « née » : pas comptées comme un achat/.test(avis), N + ' : contradiction dite : ' + avis);
+    if (ind) check(/nés ici ne portent pas votre indicatif/.test(avis) && (reponse !== 'achat' || /portent votre indicatif de marquage : à vérifier/.test(avis)), N + ' : « née » d\'un autre indicatif et « achetée » avec le nôtre signalées : ' + avis);
+    await enregistrer(page);
     // née (fichier) : « Naissance » seulement si la date tombe dans la campagne de naissance : boucles 7 des agnelles, jamais les 5 des brebis et béliers
-    const attendu = k => { const nee = k === 'agnelles' ? 'Naissance' : 'Autre entrée', vide = { achat: 'Achat', naissance: 'Naissance', autre: 'Autre entrée' }[reponse];
+    const attendu = k => { const nee = k === 'agnelles' ? 'Naissance' : 'Autre entrée', vide = { achat: 'Achat', naissance: 'Naissance' }[reponse];
       return reponse === 'inventaire' ? CAS.map(() => 'Inventaire de départ') : ['Achat', 'Achat', nee, ind ? 'Autre entrée' : nee, vide, vide]; };
     const r = await page.evaluate(() => { const o = {}; for (const k of ['brebis', 'beliers', 'agnelles']) o[k] = DB[k].map(a => [libelleTypeMouvement(a.mouvements[0], a), registreMouvementsRows().find(x => x.eid === a.eid).type, causeEntreeEde(a.mouvements[0]) ? 'à notifier' : '-', a.mouvements[0].date]); return o; });
     const v = ede && reponse !== 'inventaire' ? 'à notifier' : '-', w = reponse === 'achat' ? v : '-', notif = [v, v, '-', '-', w, w];
     for (const k of ['brebis', 'beliers', 'agnelles']) eq(r[k], attendu(k).map((m, i) => [m, m, notif[i], '2026-12-15']), N + ' · ' + k);
     if (!ede) eq(await page.evaluate(() => JSON.stringify(DB).includes('importNature')), false, N + ' : interrupteur désactivé, aucune donnée du chantier');
   }
-  // pas d'origine vide et interrupteur désactivé : aucune question (comme avant) ; texte inconnu : ligne invalide
+  // toutes les lignes ont une origine : aucune question « achetés ? » ; origine inconnue : à corriger, jamais enregistrée
   await page.evaluate(prep, { ind: '000456', ede: false });
-  await charger({ brebis: [['achetée', '00078951001', '15-12-2026', 'actif'], ['cadeau', '00078951002', '15-12-2026', 'actif']] });
-  check(!await visible('#import-na-nature'), T + ' : sans origine vide ni chantier : aucune question');
-  check(/Invalides, non créées \(1\)/.test(await texte('#import-nouveaux-animaux-preview')), T + ' : origine « cadeau » : ligne invalide');
-  await page.click('#btn-confirm-import-nouveaux-animaux'); await page.waitForTimeout(80);
-  eq(await page.evaluate(() => DB.brebis.length), 1, T + ' : importé sans question');
+  const { questions: q0 } = await charger({ brebis: [['achetée', '00078951001', '15-12-2026', 'actif'], ['cadeau', '00078951002', '15-12-2026', 'actif']] });
+  check(/« cadeau » : origine inconnue/.test(await texteImport(page)), T + ' : origine « cadeau » : dite : ' + await texteImport(page));
+  await enregistrer(page);
+  eq([await page.evaluate(() => DB.brebis.length), q0], [1, []], T + ' : importé sans question');
   // autres entrées : à la main, tri, changement de campagne, anciens imports, une seule naissance par animal
   eq(await page.evaluate(() => {
     const m = (cause, o) => Object.assign({ type: 'Entrée', cause, date: '2026-12-01' }, o || {}), t = (nat, x, autres, o) => motifEntree(x, Object.assign({ eid: '2500' + nat, mouvements: [x].concat(autres || []) }, o || {}));
@@ -97,8 +91,7 @@ for (const pc of [true, false]) {
     DB.brebis[0].agnelages = [{ id: 'ag', date: '2026-11-08', campagne: 2026, codeRepro: 'MN', lambs: [{ id: 'l1', sexe: 'Femelle', eid: '250000045671191', mouvements: [{ type: 'Entrée', cause: 'Naissance', date: '2026-11-08' }] }] }];
   });
   const lot = Array.from({ length: 23 }, (_, i) => ['achetée', '000789' + (71191 + i), '15-12-2026', i === 22 ? '' : '00012341041', '0007896' + String(1005 + i)]);
-  await charger({ agnelles: lot });
-  await page.click('#btn-confirm-import-nouveaux-animaux'); await page.waitForTimeout(100);
+  await charger({ agnelles: lot }); await enregistrer(page);
   const q = await page.evaluate(() => DB.agnelles.map(a => { const h = document.createElement('div'); h.innerHTML = genealogieNaissanceHtml(a, null, null, null); return [registreMouvementsRows().find(r => r.eid === a.eid).type, [...h.querySelectorAll('.gen-parent')].map(x => x.textContent.replace(/\s+/g, ' ').trim()), h.querySelectorAll('button').length, 'mereLien' in a || 'pereLien' in a]; }));
   eq(q.length, 23, T + ' : 23 agnelles créées');
   q.forEach((x, i) => eq(x, ['Achat', ['Mère : FR 000789 6' + (1005 + i)].concat(i === 22 ? [] : ['Père : FR 000123 41041']), 0, false], T + ' : agnelle achetée n° ' + (i + 1) + ' : Achat, mère puis père en 11 chiffres, aucun lien'));
@@ -131,11 +124,12 @@ for (const pc of [true, false]) {
   await page.evaluate(prep, { ind: '000456', ede: false });
   await page.evaluate(() => { DB.brebis = [f('b1', '00045661005', { numeroCourtTravailSieol: '6105' }), f('b9', '00078961005')]; DB.beliers = [f('r1', '00045641041', { statut: 'actif', numeroTravailSieol: '14' })]; });
   await charger({ agnelles: [['achetée', '00078971301', '15-12-2026', '14', '61005'], ['achetée', '00078971302', '15-12-2026', '14', '61005'], ['achetée', '00078971303', '15-12-2026', '88', '6105']] });
-  eq(await page.evaluate(() => [...document.querySelectorAll('.na-parent')].map(x => [...x.querySelectorAll('.na-parent-choisir')].map(b => b.textContent))), [['FR 000456 61005 · n° de travail 6105', 'FR 000789 61005'], ['FR 000456 41041 · n° de travail 14'], ['FR 000456 61005 · n° de travail 6105', 'FR 000789 61005'], ['FR 000456 41041 · n° de travail 14'], ['FR 000456 61005 · n° de travail 6105']], T + ' : parents à confirmer : tous les candidats en 11 chiffres');
-  await page.locator('.na-parent').nth(0).locator('.na-parent-choisir').nth(1).click();
-  await page.locator('.na-parent').nth(1).locator('.na-parent-choisir').click();
-  await page.locator('.na-parent').nth(1).locator('.na-parent-changer').click();
-  await page.click('#btn-confirm-import-nouveaux-animaux'); await page.waitForTimeout(80);
+  const parents = () => page.evaluate(() => [...document.querySelectorAll('#ia-parents .ia-ligne')].map(x => [x.querySelector('.ia-n').innerText.replace(/\s+/g, ' '), [...x.querySelectorAll('.ia-parent')].map(b => b.textContent)]));
+  eq(await parents(), [['Mère 61005 de FR 000789 71301', ['FR 000456 61005', 'FR 000789 61005']], ['Père 14 de FR 000789 71301', ['FR 000456 41041']], ['Mère 61005 de FR 000789 71302', ['FR 000456 61005', 'FR 000789 61005']], ['Père 14 de FR 000789 71302', ['FR 000456 41041']], ['Mère 6105 de FR 000789 71303', ['FR 000456 61005']]], T + ' : parents à confirmer : tous les candidats en 11 chiffres');
+  await page.locator('#ia-parents .ia-ligne').nth(0).locator('.ia-parent').nth(1).click(); await page.waitForTimeout(80);
+  await page.locator('#ia-parents .ia-ligne').nth(0).locator('.ia-parent').click(); await page.waitForTimeout(80);
+  await page.locator('.ia-parent-changer').nth(1).click(); await page.waitForTimeout(80);
+  await enregistrer(page);
   eq(await page.evaluate(() => DB.agnelles.map(a => [a.mere, a.pere])), [['00078961005', '14'], ['61005', '14'], ['6105', '88']], T + ' : confirmé = 11 chiffres gardés ; non confirmé ou « Changer » = n° du fichier');
 
   // ---------- 4. agnelle achetée → brebis comme les autres ; deux 71191 chez nous

@@ -39,13 +39,11 @@ const res = await page.evaluate(() => {
   R.mouvement_collectif = app();
   showLambSortieModal(DB.brebis[1].agnelages[0].lambs[0], 'vendu', () => {}); R.modale_agneau = document.querySelector('.modal-overlay').outerHTML; document.querySelectorAll('.modal-overlay').forEach(o => o.remove());
   showVendreAgnelleModal(DB.agnelles[0], () => {}); R.modale_agnelle = document.querySelector('.modal-overlay').outerHTML; document.querySelectorAll('.modal-overlay').forEach(o => o.remove());
-  render('import-controle-laitier-modele'); R.import_modele = app();
-  render('import-controle-laitier-sieol'); R.import_sieol = app();
   return R;
 });
 await browser.close();
 if (process.env.OVILOG_MAJ_REF === '1' || !existsSync(REF)) { writeFileSync(REF, JSON.stringify(res)); console.log('Référence écrite : ' + REF + ' (' + Object.entries(res).map(([k, v]) => k + ' ' + v.length).join(', ') + ')'); process.exit(0); }
-// Mise à jour VOULUE d'écrans précis (chantier « bulles ? ») : OVILOG_MAJ_REF_ECRANS=import_modele,import_sieol remplace seulement ces écrans dans la référence
+// Mise à jour VOULUE d'écrans précis (chantier « bulles ? ») : OVILOG_MAJ_REF_ECRANS=modale_agneau,modale_agnelle remplace seulement ces écrans dans la référence
 if (process.env.OVILOG_MAJ_REF_ECRANS) {
   const ref = JSON.parse(readFileSync(REF, 'utf8'));
   for (const k of process.env.OVILOG_MAJ_REF_ECRANS.split(',')) { if (!(k in res)) throw new Error('écran inconnu : ' + k); ref[k] = res[k]; }

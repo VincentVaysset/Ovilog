@@ -6,6 +6,7 @@
    changeable, lot de recherche), exports Excel / PDF, Chantier de tri › Lots (PC) › Contrôles. saveData REMPLACÉ ; jeu synthétique (indicatif 000456). */
 import { chromium } from 'playwright';
 import { LAUNCH, URL_APP } from './lib/config.mjs';
+import { deposerImport, enFichier, enregistrerImport, texteImport } from './lib/porte_import.mjs';
 function check(cond, msg) { if (!cond) throw new Error('FAIL: ' + msg); }
 const eq = (a, b, msg) => check(JSON.stringify(a) === JSON.stringify(b), msg + ' : ' + JSON.stringify(a) + ' attendu ' + JSON.stringify(b));
 const browser = await chromium.launch(LAUNCH);
@@ -18,7 +19,7 @@ async function ouvrir(bureau) {
   page.on('dialog', d => d.accept());
   await page.goto(URL_APP, { waitUntil: 'load' }); await page.waitForTimeout(300);
   await page.evaluate(() => {
-    DB = migrateData({}); window.__saves = 0; saveData = () => { window.__saves++; return true; };
+    DB = migrateData({}); window.__saves = 0; window.__s0 = window.__s0 || saveData; saveData = d => { window.__saves++; return window.__s0(d); };
     DB.campagneDebut = 2026; DB.campagneDateDemarrage = '2026-10-01'; DB.campagneInitialisee = true;
     DB.exploitation = Object.assign(DB.exploitation || {}, { indicatifMarquage: '000456', typeSuivi: 'cls' });
     const fiche = (ordre, court) => ({ id: 'b' + ordre, eid: '2500000045' + ordre, numeroCourtTravailSieol: court || undefined, statut: 'active', createdAt: 1, echographies: [], sanitaire: [], notes: [], modesRepro: [], videesDefinitives: [],
@@ -30,8 +31,7 @@ async function ouvrir(bureau) {
   });
   return page;
 }
-const xlsx = (page, rows) => page.evaluate(async r => Array.from(await buildXlsxWorkbook([{ name: 'Cellules', rows: [['N° brebis', 'N° d\'échantillon', 'Cellules']].concat(r) }])), rows);
-const lignes = page => page.evaluate(() => [...document.querySelectorAll('#import-cel-table tbody tr')].map(tr => [tr.cells[0].textContent, tr.cells[3].textContent.replace(/ /g, ' '), tr.dataset.etat]));
+const feuille = rows => enFichier('cel.xlsx', { Cellules: [['N° brebis', 'N° d\'échantillon', 'Cellules']].concat(rows) });
 const cel = (page, id) => page.evaluate(i => JSON.parse(JSON.stringify((DB.brebis.find(b => b.id === i).cellules || []).map(({ id: _id, ...c }) => c))), id);   // sans l'identifiant technique, posé à l'écriture
 
 // ================================================================ 1. règles de base
@@ -42,38 +42,30 @@ eq(await p.evaluate(() => [seuilCellules(), texteCellules(1250000).replace(/ /g
 console.log('OK 1 : seuil par défaut, lecture des nombres et des unités, dates des contrôles.');
 
 // ================================================================ 2. import : aperçu, unité obligatoire, brebis retrouvées / à choisir / à retrouver, conflit, ligne mal remplie
-await p.evaluate(() => render('import-cellules'));
-check(await p.evaluate(() => document.querySelector('#import-cel-controle').value === '2'), 'pendant un contrôle : le dernier contrôle de la campagne est proposé (C2 · 14\/03\/2027)');
-await p.setInputFiles('#import-cel-file', { name: 'cel.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await xlsx(p, [
-  ['574', '101', '1850'], ['FR 000045 51071', '102', '320'], ['588', '104', '610'], ['6087', '112', '1250'], ['590', '131', '420'], ['', '133', '200'], ['51071', '134', ''], ['574', '135', '900']])) });
-await p.waitForSelector('#import-cel-table');
-check(await p.isVisible('#import-cel-manque') && await p.isDisabled('#btn-confirm-import-cel'), 'sans unité choisie : message, « Importer » désactivé (aucun choix d\'office)');
-await p.click('#import-cel-unite .opt-btn[data-val="milliers"]');
-eq(await lignes(p), [['574', '1 850 000', 'nouveau'], ['571', '320 000', 'nouveau'], ['588', '610 000', 'conflit'], ['6087', '1 250 000', 'aRetrouver'], ['590', '420 000', 'aChoisir'], ['—', '200 000', 'invalide'], ['51071', '—', 'invalide'], ['574', '900 000', 'doublon']],
-  'aperçu : n° de travail et EID retrouvés, 588 déjà un échantillon ce jour, 6087 à retrouver, 590 à choisir (deux brebis), lignes sans n° / sans cellules et doublon laissés de côté');
-check(await p.evaluate(() => !!document.querySelector('#import-cel-table tr[data-etat="nouveau"] .pc-pill, #import-cel-table tr[data-etat="nouveau"] [class*="pill"]')), 'pastille « au-dessus » du seuil dans l\'aperçu (1 850 000)');
+await p.evaluate(() => { saveData(DB); window.__saves = 0; });
+const F1 = feuille([['574', '101', '1850'], ['FR 000045 51071', '102', '320'], ['588', '104', '610'], ['6087', '112', '1250'], ['590', '131', '420'], ['', '133', '200'], ['51071', '134', ''], ['574', '135', '900']]);
+let refus = ''; try { await deposerImport(p, F1, { reponses: ['C2'], enregistrer: false }); } catch (e) { refus = e.message; }
+check(/Cellules|unité|Milliers|réponse/.test(refus), 'sans unité choisie : rien n\'est décidé, un message (aucun choix d\'office) : ' + refus);
+const r1 = await deposerImport(p, F1, { reponses: ['C2', 'Milliers'], enregistrer: false });
+check(r1.questions.some(q => /de quel jour/.test(q)), 'le jour est demandé : ' + r1.questions.join(' | '));
+let T = await texteImport(p);
+check(/Brebis retrouvées 3 À retrouver 2/.test(T), 'aperçu : 571, 574 et 588 retrouvées ; 6087 à retrouver, 590 à choisir (deux brebis) : ' + T);
+check(/574/.test(T) && /ligne 7/.test(T) && /ligne 8/.test(T), 'dits : 574 écrite deux fois avec deux chiffres, ligne sans n°, ligne sans cellules : ' + T);
 eq(await p.evaluate(() => window.__saves), 0, 'rien n\'est écrit pendant l\'aperçu');
-// à retrouver : taper le n° d'ordre puis Associer (Entrée) ; à choisir : bouton de la brebis
+// à retrouver : taper le n° d'ordre puis Associer (Entrée) ; à choisir : bouton de la brebis ; déjà un autre chiffre ce jour-là : une question
 await p.fill('.rt-champ', '51087'); await p.press('.rt-champ', 'Enter');
-await p.click('.rt-choisir[data-eid="250000004555090"]');
-await p.check('.import-cel-remplacer');
-eq((await lignes(p)).map(l => l[2]), ['nouveau', 'nouveau', 'remplace', 'nouveau', 'nouveau', 'invalide', 'invalide', 'doublon'], 'brebis associée à la main, à choisir tranchée, « Remplacer » coché');
-check(/Importer 5 échantillons/.test(await p.textContent('#btn-confirm-import-cel')), 'bouton « Importer 5 échantillons »');
-await p.click('#btn-confirm-import-cel');
-eq(await cel(p, 'b51074'), [{ date: '2027-03-14', campagne: 2026, cellules: 1850000, source: 'import', controle: 2, echantillon: '101' }], '574 : échantillon du C2, en cellules/mL, n° d\'échantillon gardé');
+await p.click('.rt-choisir[data-eid="250000004555090"]'); await p.waitForTimeout(100);
+check(/640\s000/.test(await p.textContent('#id-deja')) && /610\s000/.test(await p.textContent('#id-deja')), '588 : les deux chiffres montrés');
+await p.click('.id-deja[data-v=fichier]'); await enregistrerImport(p);
+eq(await cel(p, 'b51071'), [{ date: '2027-03-14', campagne: 2026, cellules: 320000, source: 'import', controle: 2, echantillon: '102' }], '571 : échantillon du C2, en cellules/mL, n° d\'échantillon gardé');
 eq((await cel(p, 'b51088')).map(e => e.cellules), [610000], '588 : échantillon du jour remplacé (un seul par jour)');
 eq((await cel(p, 'b51087')).map(e => e.cellules), [1250000], 'brebis associée à la main : importée');
 eq((await cel(p, 'b55090')).map(e => e.cellules), [420000], 'brebis choisie parmi deux : importée');
-eq(await cel(p, 'b51090'), [], 'l\'autre 590 : rien');
+eq([await cel(p, 'b51090'), await cel(p, 'b51074')], [[], []], 'l\'autre 590 : rien ; 574 aux deux chiffres : rien');
 eq(await p.evaluate(() => DB.brebis.find(b => b.id === 'b51087').numeroCourtTravailSieol), '6087', 'n° du fichier retenu sur la brebis associée à la main (retrouvée seule au prochain import)');
-check(/5 échantillons de cellules importés/.test(await p.textContent('#import-cel-ok')), 'message de fin d\'import');
-// hors contrôle, en cellules : 571 deux fois dans la campagne
-await p.click('#import-cel-mode .opt-btn[data-val="hors"]');
-await p.fill('#import-cel-date', '2027-04-02'); await p.dispatchEvent('#import-cel-date', 'change');
-await p.setInputFiles('#import-cel-file', { name: 'cel2.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from(await xlsx(p, [['571', '', '540000']])) });
-await p.waitForSelector('#import-cel-table');
-await p.click('#import-cel-unite .opt-btn[data-val="cellules"]');
-await p.click('#btn-confirm-import-cel');
+await deposerImport(p, feuille([['574', '101', '1850']]), { reponses: ['C2', 'Milliers'] }); eq((await cel(p, 'b51074')).map(e => e.cellules), [1850000], '574 redonnée seule');
+// un autre jour, en cellules : 571 deux fois dans la campagne
+await deposerImport(p, feuille([['571', '', '540000']]), { reponses: ['Un autre jour', 'Cellules'], date: '2027-04-02' });
 eq((await cel(p, 'b51071')).map(e => [e.date, e.cellules, e.controle || null]), [['2027-03-14', 320000, 2], ['2027-04-02', 540000, null]], 'hors contrôle : date tapée, sans n° de contrôle, unité « cellules » telle quelle');
 console.log('OK 2 : import (unité obligatoire, retrouver / choisir / associer, Remplacer coché, lignes mal remplies, hors contrôle).');
 
