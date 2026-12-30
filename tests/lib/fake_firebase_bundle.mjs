@@ -264,7 +264,11 @@ export async function runTransaction(db, fn) {
 // Contrat du vrai SDK reproduit : signature (ref, [options,] onNext, onError) ; snapshot.metadata.fromCache ; sans includeMetadataChanges, un
 // changement de métadonnées seul (cache -> serveur, contenu identique) n'appelle PAS le rappel.
 const POLL_MS = 120;
-const cacheLocal = new Map(); // « cache persistant » de cet appareil : dernier contenu serveur vu, par chemin
+// « cache persistant » de cet appareil : dernier contenu serveur vu, par chemin. Comme le vrai SDK, il survit à la fermeture de l'appli (seulement si le test garde aussi la session : __fakePersister).
+const CLE_CACHE = '__fakeCache:';
+const cacheLocal = new Map();
+if (persister()) { try { Object.keys(localStorage).filter(k => k.startsWith(CLE_CACHE)).forEach(k => cacheLocal.set(k.slice(CLE_CACHE.length), JSON.parse(localStorage.getItem(k)))); } catch (e) {} }
+function garderCache(chemin, data) { cacheLocal.set(chemin, data); if (persister()) { try { localStorage.setItem(CLE_CACHE + chemin, JSON.stringify(data)); } catch (e) {} } }
 export function onSnapshot(ref, a, b, c) {
   const options = typeof a === 'function' ? {} : (a || {});
   const onNext = typeof a === 'function' ? a : b;
@@ -302,7 +306,7 @@ export function onSnapshot(ref, a, b, c) {
         if (data.version !== lastVersion || (dernierDuCache === true && options.includeMetadataChanges)) {
           lastVersion = data.version;
           dernierDuCache = false;
-          cacheLocal.set(ref.path, data);
+          garderCache(ref.path, data);
           livrer(data, false);
         }
       }

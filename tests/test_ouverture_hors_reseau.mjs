@@ -26,5 +26,15 @@ eq([await tel.page.evaluate(() => currentView), await notes(tel), await notes(pc
 // l'écoute du serveur a bien repris : une saisie du PC arrive sur le téléphone
 await pc.page.evaluate(() => { DB.brebis[0].notes.push({ date: '2026-12-30', texte: 'Note du PC' }); saveData(DB); }); await h.attendre(tel, () => DB.brebis[0].notes.length === 3, { timeout: 20000, label: 'la note du PC sur le téléphone' });
 await rouvrir(false); await h.attendre(tel, () => currentView === 'home', { timeout: 6000, label: 'rouvert avec du réseau' }); await h.attendreCalme(uid); eq(await notes(tel), ['Note 1', 'Note 2', 'Note du PC'], 'rien en double');
+// Ce qui bloquait la 1.0.605 : une saisie du document du compte pas encore partie (lot, liste bipée, vente groupée, ordonnance, prélèvement, réglage) ; une note ne bloquait pas
+const saisies = { 'un lot': "DB.lots.push({ id: 'l1', nom: 'Lot', type: 'recherche', eids: ['250000045651001'] })", 'une liste bipée': "DB.listeSerie = ['250000045651001']", 'une vente groupée': "(DB.mouvementsCollectifs = DB.mouvementsCollectifs || []).push({ id: 'm1', date: '2026-12-30', type: 'Vente', animaux: [] })",
+  'une ordonnance': "DB.ordonnances.push({ id: 'o1', numero: '1', date: '2026-12-30', produits: [] })", 'un prélèvement': "DB.prelevementsQualite.push({ id: 'p1', date: '2026-12-30' })", 'un réglage': 'DB.seuilCellules = 700000' };
+const compte = d => d.page.evaluate(() => [DB.lots.length, (DB.listeSerie || []).length, (DB.mouvementsCollectifs || []).length, DB.ordonnances.length, DB.prelevementsQualite.length, DB.seuilCellules || 0, DB.brebis.length, DB.brebis[0].notes.length]);
+for (const [nom, geste] of Object.entries(saisies)) {
+  await h.reseau(tel, { coupe: true }); await tel.page.evaluate(g => { (0, eval)(g); saveData(DB); }, geste); const avant = await compte(tel);
+  await rouvrir(true); await h.attendre(tel, () => currentView === 'home', { timeout: 6000, label: 'l\'Accueil, sans réseau, avec ' + nom + ' pas encore parti' }); eq(await compte(tel), avant, nom + ' : rien de perdu sans réseau');
+  await h.reseau(tel, { coupe: false }); await h.attendre(tel, () => window.OvilogSync.envoiTermine(), { timeout: 20000, label: nom + ' envoyé' }); await h.attendreCalme(uid); eq(await compte(tel), avant, nom + ' : réseau revenu');
+}
+eq(await compte(pc), await compte(tel), 'tout est arrivé sur le PC, une seule fois');
 eq([pc.erreurs, tel.erreurs], [[], []], 'erreurs JavaScript');
 await h.fin(); console.log('test_ouverture_hors_reseau : TOUT VERT'); process.exit(0);
