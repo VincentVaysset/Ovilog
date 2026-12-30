@@ -3747,6 +3747,7 @@ let DB = loadData();
 const REGISTRE_ARRAY_FIELDS = ['sanitaire', 'agnelages', 'mouvements', 'echographies', 'controleLaitier', 'modesRepro'];
 const REGISTRE_SCALAR_FIELDS = ['pere', 'mere', 'mereEid', 'numeroLongTravailSieol', 'numeroCourtTravailSieol',
   'numeroSieol', 'numeroTravailSieol', 'dateEntree', 'createdAt', 'videesDefinitives',
+  'dateNaissance',   // animal acheté : naissance donnée par le fichier du vendeur (30/12/2026)
   // marques de traite de chaque campagne (« Pas traite », « Mise à la traite ») : gardées au registre quand la fiche y passe, jamais perdues
   'nonTraite', 'miseTraite', 'reproInconnue',
   // agnelle gardée : date de sevrage (sevrage et traite de sa mère, chantier du 20/12), gardée quand la fiche passe au registre
@@ -10363,7 +10364,7 @@ const porteurSortie = d => {
 /* Deux fiches d'un même animal : la plus remplie reste et reçoit TOUTES les saisies de l'autre (contenu identique : une fois). Une valeur différente qui ne
    peut pas vivre deux fois (n° de travail, père, date d'entrée, marque de la même campagne) est gardée en clair dans une note. Rend { r, autre }. */
 const LISTES_UNE_PAR_CAMPAGNE = ['videesDefinitives', 'nonTraite', 'miseTraite', 'reproInconnue'];
-const LIBELLES_CHAMPS_FICHE = { pere: 'Père', mere: 'Mère', mereEid: 'Mère', motherEid: 'Mère', dateEntree: 'Date d\'entrée', numeroCourtTravailSieol: 'N° de travail', numeroTravail: 'N° de travail', numeroLongTravailSieol: 'N° de travail complet', origine: 'Origine', dateSevrage: 'Sevrage' };
+const LIBELLES_CHAMPS_FICHE = { pere: 'Père', mere: 'Mère', mereEid: 'Mère', motherEid: 'Mère', dateEntree: 'Date d\'entrée', numeroCourtTravailSieol: 'N° de travail', numeroTravail: 'N° de travail', numeroLongTravailSieol: 'N° de travail complet', origine: 'Origine', dateSevrage: 'Sevrage', dateNaissance: 'Naissance' };
 function reunirDeuxFiches(a, b) {
   const nb = f => Object.values(f).reduce((n, v) => n + (Array.isArray(v) ? 10 * v.length : valeurVideIdentite(v) ? 0 : 1), 0);
   const garde = nb(a) !== nb(b) ? (nb(a) > nb(b) ? a : b) : (a.createdAt || 0) <= (b.createdAt || 0) ? a : b, autre = garde === a ? b : a;
@@ -27110,7 +27111,7 @@ const CATEGORIE_ANIMAL_CONFIG = {
       ag.mouvements.push({ type, cause: MOTIFS_VENTE.includes(type) ? null : cause, acheteur, date, collectifId });
       const t = typeMvt(type);
       ag.statut = t === TYPE_MVT.MORT ? 'morte' : t === TYPE_MVT.VENTE ? 'vendue' : t === TYPE_MVT.VENTE_REPRO ? 'vendue reproduction' : t === TYPE_MVT.PERTE ? 'perdue' : t === TYPE_MVT.AUTOCONSO ? 'autoconsommée' : 'autre sortie';
-      archiverDansRegistre('agnelles', ag.eid, { sanitaire: ag.sanitaire, mouvements: ag.mouvements, dateSevrage: ag.dateSevrage });
+      archiverDansRegistre('agnelles', ag.eid, { sanitaire: ag.sanitaire, mouvements: ag.mouvements, dateSevrage: ag.dateSevrage, dateNaissance: ag.dateNaissance });
       DB.agnelles = DB.agnelles.filter(a => a.id !== ag.id);
     }
   },
@@ -30354,13 +30355,14 @@ function effectifEntriesFor(categorie) {
   const map = {};
   Object.keys(archive).forEach(eid => {
     const a = archive[eid];
-    map[eid] = { eid, mouvements: (a.mouvements || []).slice(), dateEntreeFallback: a.dateEntree || null, createdAtFallback: a.createdAt || null };
+    map[eid] = { eid, mouvements: (a.mouvements || []).slice(), dateEntreeFallback: a.dateEntree || null, createdAtFallback: a.createdAt || null, dateNaissance: a.dateNaissance || null };
   });
   const actifs = categorie === 'brebis' ? DB.brebis : categorie === 'beliers' ? DB.beliers : DB.agnelles;
   (actifs || []).forEach(a => {
     if (!map[a.eid]) map[a.eid] = { eid: a.eid, mouvements: [], dateEntreeFallback: null, createdAtFallback: null };
     map[a.eid].mouvements = map[a.eid].mouvements.concat(a.mouvements || []);
     map[a.eid].dateEntreeFallback = a.dateEntree || map[a.eid].dateEntreeFallback || null;
+    map[a.eid].dateNaissance = a.dateNaissance || map[a.eid].dateNaissance || null;
     map[a.eid].createdAtFallback = a.createdAt || map[a.eid].createdAtFallback || null;
   });
   return Object.values(map);
@@ -30383,13 +30385,14 @@ function animalDateSortie(entry) {
 }
 /* Date de naissance (ou d'achat) d'une agnelle, pour le seuil ">6 mois" —
    voir garderAgnelle() : mouvement "Naissance" en priorité (née sur
-   l'exploitation), sinon "Entrée" (achetée : c'est alors sa date d'achat),
+   l'exploitation), sinon la naissance donnée par le vendeur (achetée), sinon "Entrée" (sa date d'achat),
    sinon repli sur dateEntree si la fiche est encore active. Renvoie null
    (agnelle exclue du calcul, jamais une erreur) pour une agnelle triée
    avant l'ajout de ces mouvements ET déjà sortie de l'inventaire depuis :
    aucune trace de sa date de naissance n'a pu être archivée. */
 function agnelleDateReference(entry) {
   return toDateOuNull(premierMouvementDate(entry.mouvements, ['Naissance']))
+    || toDateOuNull(entry.dateNaissance)   // achetée, naissance donnée par le vendeur : le vrai âge, plus la date d'achat
     || toDateOuNull(premierMouvementDate(entry.mouvements, ['Entrée']))
     || toDateOuNull(entry.dateEntreeFallback);
 }
@@ -30622,10 +30625,11 @@ function dateNaissanceConnue(eid) {
   if (!indexNaissancesCache) {
     const idx = new Map(), poser = (e, d) => { const n = onzeChiffres(e); if (n && d && !idx.has(n)) idx.set(n, String(d).slice(0, 10)); };
     const meres = a => (a.agnelages || []).forEach(ag => ag && (ag.lambs || []).forEach(l => { if (l && l.eid) poser(l.eid, ag.date); }));
-    const propre = (e, a) => (a.mouvements || []).forEach(m => { if (m && m.type === TYPE_MVT.NAISSANCE) poser(e, m.date); });
+    const propre = (e, a) => (a.mouvements || []).forEach(m => { if (m && m.type === TYPE_MVT.NAISSANCE) poser(e, m.date); }), achat = (e, a) => poser(e, a.dateNaissance);   // achat : naissance donnée par le vendeur, en dernier
     const reg = c => Object.entries((DB.registre && DB.registre[c]) || {}).filter(([, a]) => a);
     (DB.brebis || []).forEach(meres); reg('brebis').forEach(([, a]) => meres(a));
     [['brebis', DB.brebis], ['beliers', DB.beliers], ['agnelles', DB.agnelles]].forEach(([c, l]) => { (l || []).forEach(a => propre(a.eid, a)); reg(c).forEach(([e, a]) => propre(e, a)); });
+    [['brebis', DB.brebis], ['beliers', DB.beliers], ['agnelles', DB.agnelles]].forEach(([c, l]) => { (l || []).forEach(a => achat(a.eid, a)); reg(c).forEach(([e, a]) => achat(e, a)); });
     indexNaissancesCache = idx;
     Promise.resolve().then(() => { indexNaissancesCache = null; });
   }
@@ -33953,9 +33957,9 @@ const DOCUMENTS_IMPORT = [
   { genre: 'resume', nom: 'Résumé du contrôle laitier', un: 'un résumé de contrôle laitier', champs: CHAMPS_TITRES_RESUME, ok: k => k.controle && (k.laitControle || k.nbBrebis || k.laitTotal) },
   { genre: 'bilan', nom: 'Bilan brebis', un: 'un Bilan brebis', champs: [...REPRO_IMPORT, ...IDENTITES_IMPORT, ['lactTotale', /^(lact|lactation|production|prod|lait) totale?( l)?( campagne)?$|^(litrage|lactation)$/], ['duree', /^(duree|jours|nb jours)( de)?( traite)?( campagne)?$/], ['indice', /^indice( cumule)?$/], ['indexAsc', /^index asc$/], ['cdAsc', /^cd asc$/],
     ['isol', /^(index )?isol(ait)?$/], ['indexProduction', /^index prod\w*$/]], ok: k => k.id && k.lactTotale },
-  { genre: 'animaux', nom: 'Nouveaux animaux', un: 'une liste de nouveaux animaux', champs: [['origine', /^origine$/], ['statut', /^statut$/], ['date', /^date\b/], ['pere', /^pere\b/], ['mere', /^mere\b/], ['provenance', /^provenance\b/], ...IDENTITES_IMPORT], ok: k => k.origine && (k.officiel || k.eid) },
+  { genre: 'animaux', nom: 'Nouveaux animaux', un: 'une liste de nouveaux animaux', champs: [['origine', /^origine$/], ['statut', /^statut$/], ['date', /^date\b/], ['pere', /^pere\b/], ['mere', /^mere\b/], ['provenance', /^provenance\b/], ['naissance', /^(date )?(de )?naissance$|^ne le$|^nee le$|^dn$/], ...IDENTITES_IMPORT], ok: k => k.origine && (k.officiel || k.eid) },
   { genre: 'genealogie', nom: 'Généalogie', un: 'une généalogie', champs: [['pere', /^(n |numero )?(officiel |national )?(du )?pere( facultatif)?$|^sire$|^belier$/], ['mere', /^(n |numero )?(officiel |national )?(de la )?mere( facultatif)?$/], ['codeIa', /^code (ia|belier)( (du )?pere)?$|^belier ia$|^taureau$/], ['travailMere', /^n (de )?travail (de la )?mere$|^mere n (de )?travail$/],
-    ['naissance', /^(date )?(de )?naissance$|^ne le$|^nee le$|^dn$/], ['race', /^race$/], ['indicatif', /^indicatif( de marquage)?$/], ['cheptel', /^(n |numero )?(de )?cheptel$/], ...IDENTITES_IMPORT], ok: k => (k.officiel || k.eid) && k.naissance && (k.pere || k.mere) },
+    ['naissance', /^(date )?(de )?naissance$|^ne le$|^nee le$|^dn$/], ['race', /^race$/], ['indicatif', /^indicatif( de marquage)?$/], ['cheptel', /^(n |numero )?(de )?cheptel$/], ...IDENTITES_IMPORT], ok: k => (k.officiel || k.eid) && k.naissance },
   { genre: 'cellules', nom: 'Cellules par brebis', un: 'un fichier de cellules', champs: [['echantillon', /^(n |numero |num )?(d )?ech\w*$/], ['cellules', /^(nb |nombre de )?cellules( ml)?$|^(ccs|cell|numeration|leucocytes)$/], ...IDENTITES_IMPORT], ok: k => k.id && k.cellules },
   { genre: 'beliersIa', nom: 'Inséminations · béliers', un: 'une liste de béliers d\'insémination', champs: [['codeIa', /^code (ia|belier)$|^belier( ia)?$|^taureau$/], ['isol', /^(index )?isol(ait)?$/], ...IDENTITES_IMPORT], ok: k => k.codeIa && (k.officiel || k.eid || k.isol) && !k.travail },
   { genre: 'brebisIa', nom: 'Inséminations · brebis', un: 'une liste de brebis inséminées', champs: [['codeIa', /^code (ia|belier)$|^belier( ia)?$|^taureau$/], ...IDENTITES_IMPORT], ok: k => k.codeIa && (k.travail || k.complet) },
@@ -34382,6 +34386,8 @@ function lireAutre(f, T, fin, doc, ctx) {
   const L = lignesDeBetes(f, T, fin, doc, ctx), c = (o, k) => (T.cols[k] === undefined ? null : o.r[T.cols[k]]), t = (o, k) => (caseVide(c(o, k)) ? null : texteCase(c(o, k)));
   const parent = (o, k) => { const x = c(o, k) ? numeroFichier(c(o, k), ctx) : null; return x ? x.onze || (x.zerosOfficiel ? x.onzePropose : x.numero) : null; };
   const vide = g => (T.cols[g] === undefined ? null : L.map(o => o.r[T.cols[g]]));
+  // naissance plausible : la campagne écrite sur la boucle (1er chiffre du n° individuel = dernier chiffre de la campagne)
+  const naissances = () => (T.cols.naissance === undefined ? [] : datesColonne(doc, vide('naissance'), 'naissance', (iso, k) => !L[k].onze || (campagneAnneeDebutPourDate(iso) + 1) % 10 === Number(L[k].onze[6]), null));
   if (doc.genre === 'bilan') {
     if (T.cols.isol !== undefined || T.cols.lactMoyenne !== undefined) { doc.genre = 'lactation'; doc.nom = 'Lactation'; doc.un = 'un fichier de lactation'; }
     const d = vide('dateMiseBas') && datesColonne(doc, vide('dateMiseBas'), 'misebas', campagneVoulueImport(ctx), ctx.campagne);
@@ -34393,8 +34399,7 @@ function lireAutre(f, T, fin, doc, ctx) {
     if (doc.annonce !== undefined && doc.annonce !== null && doc.annonce !== doc.lignes.length) doc.refus = 'Document incomplet : ' + doc.lignes.length + ' brebis lues sur ' + doc.annonce + ' annoncées.';
     if (doc.campagneFin && ctx.campagne !== undefined && ctx.campagne !== null && doc.campagneFin !== ctx.campagne + 1) doc.demander('campagne', 'Bilan de la campagne ' + doc.campagneFin + ' : l\'enregistrer dans la campagne ' + doc.campagneFin + ' ?', [{ valeur: doc.campagneFin - 1, libelle: 'Oui, ' + doc.campagneFin }, { valeur: 'non', libelle: 'Non' }], doc.campagneFin - 1);
   } else if (doc.genre === 'genealogie') {
-    // naissance plausible : la campagne écrite sur la boucle (1er chiffre du n° individuel = dernier chiffre de la campagne)
-    const d = datesColonne(doc, vide('naissance'), 'naissance', (iso, k) => !L[k].onze || (campagneAnneeDebutPourDate(iso) + 1) % 10 === Number(L[k].onze[6]), null), vus = {};
+    const d = naissances(), vus = {};
     L.forEach((o, k) => {
       const e = Object.assign({}, o, { naissance: d[k], pere: parent(o, 'pere'), mere: parent(o, 'mere'), codeIa: t(o, 'codeIa'), travailMere: t(o, 'travailMere'), indicatif: t(o, 'indicatif') });
       if (!e.naissance && !caseVide(c(o, 'naissance'))) doc.aVerifier.push({ ligne: o.ligne, quoi: 'naissance', texte: texteCase(c(o, 'naissance')), motif: 'Date non lue.' });
@@ -34413,7 +34418,8 @@ function lireAutre(f, T, fin, doc, ctx) {
     doc.avis.push(doc.lignes.length + ' bête' + (doc.lignes.length > 1 ? 's bipées' : ' bipée') + '.');
   } else if (doc.genre === 'animaux') {
     const d = vide('date') ? datesColonne(doc, vide('date'), 'entree', null, null) : [];
-    L.forEach((o, k) => doc.lignes.push(Object.assign({}, o, { origine: t(o, 'origine'), date: d[k] || null, pere: parent(o, 'pere'), mere: parent(o, 'mere'), provenance: t(o, 'provenance'), statut: t(o, 'statut') })));
+    const ne = naissances(); L.forEach((o, k) => { if (!ne[k] && !caseVide(c(o, 'naissance'))) doc.aVerifier.push({ ligne: o.ligne, quoi: 'naissance', texte: texteCase(c(o, 'naissance')), motif: 'Date non lue.' }); });
+    L.forEach((o, k) => doc.lignes.push(Object.assign({}, o, ne.length ? { naissance: ne[k] || null } : {}, { origine: t(o, 'origine'), date: d[k] || null, pere: parent(o, 'pere'), mere: parent(o, 'mere'), provenance: t(o, 'provenance'), statut: t(o, 'statut') })));
   } else if (doc.genre === 'brebisIa') L.forEach(o => doc.lignes.push(Object.assign({}, o, { codeIa: t(o, 'codeIa') })));
   else L.forEach(o => doc.lignes.push(o));
 }
@@ -34704,7 +34710,7 @@ function analyserImportAnimaux() {
 const categorieFeuille = nom => { const t = titreSimple(nom || ''); return /^belier/.test(t) ? 'belier' : /^agnelle/.test(t) ? 'agnelle' : /^brebis$/.test(t) ? 'brebis' : null; };
 /* Classe les lignes : { creer, connus (complétées ou identiques), refusees, … }. Aucune écriture. */
 function rangerImportAnimaux(A) {
-  const E = importAnimaux, R = { creer: [], completer: [], pareils: 0, refusees: [], differents: [], avis: [], jeunes: [], zerosOfficiel: [], zerosTravail: [], sansCategorie: 0, doubles: [], contraires: [], parents: [], inconnus: [], codesIa: 0 };
+  const E = importAnimaux, R = { creer: [], completer: [], pareils: 0, refusees: [], differents: [], avis: [], jeunes: [], zerosOfficiel: [], zerosTravail: [], sansCategorie: 0, doubles: [], contraires: [], parents: [], inconnus: [], codesIa: 0, naissances: 0, naissancesFausses: [], naissancesLaissees: 0 };
   const vus = new Map(), chiffre = typeof DB.campagneDebut === 'number' ? (DB.campagneDebut + 1) % 10 : null;
   A.documents.forEach(d => {
     const cat = (d.genre === 'animaux' ? categorieFeuille(d.feuille) : null) || E.cat; if (!cat) R.sansCategorie++;
@@ -34745,15 +34751,21 @@ function rangerImportAnimaux(A) {
       if (ailleurs) { R.refusees.push(Object.assign(base, { connu: true, pourquoi: 'Déjà dans Ovilog : ' + ailleurs.statutLabel + (ailleurs.dateLabel ? ', ' + ailleurs.dateLabel : '') + '.' })); return; }
       const v = { dateParsee: e.date || null, statutMappe: null, sieol: c.longVal || c.courtVal ? sieol : null, sien: !!onze && onze.slice(0, 6) === A.ctx.indicatif };
       if (c.statutVal && base.cat !== 'agnelle') { const m = base.cat === 'belier' ? NOUVEAUX_ANIMAUX_STATUT_BELIER : NOUVEAUX_ANIMAUX_STATUT_BREBIS, s = c.statutVal.toLowerCase(); if (!(s in m)) { R.refusees.push(Object.assign(base, { connu: true, pourquoi: '« ' + c.statutVal + ' » : statut inconnu (actif, vendu ou mort).' })); return; } v.statutMappe = m[s]; }
+      // naissance d'un animal ACHETÉ : gardée ; impossible (future ou après l'achat) = laissée de côté, dite
+      if (e.naissance && E.mode === 'achat' && c.origine !== 'née') { if (e.naissance > (v.dateParsee || E.date || jourAujourdhuiISO()) || e.naissance > jourAujourdhuiISO()) R.naissancesFausses.push(n + ' (' + formatDateFr(e.naissance) + ')'); else { c.naissanceVal = e.naissance; R.naissances++; } } else if (e.naissance) R.naissancesLaissees++;
       R.creer.push(Object.assign(base, { validation: v }));
     });
     if (laissees.some(e => E.corriges[cleLigneAnimal(d, e)] && E.corriges[cleLigneAnimal(d, e)] !== 'retiree')) R.avis.push('Ligne corrigée à la main : seul le n° est repris.');
     R.avis.push(...d.avis.filter(t => !/ bip/.test(t)));
     d.aVerifier.filter(x => !x.propose && !['n°', 'EID', 'n° officiel'].includes(x.quoi)).forEach(x => R.avis.push('Ligne ' + x.ligne + ' : ' + x.quoi + ' « ' + x.texte + ' » non lue, laissée vide.'));
-    if (d.genre === 'genealogie') R.avis.push('Repris : le n°, le père (avec son code IA) et la mère. Pas gardées : la date de naissance et la race.' + (R.codesIa ? ' ' + R.codesIa + ' code' + (R.codesIa > 1 ? 's' : '') + ' IA sans n° officiel du père : pas repris.' : ''));
+    if (d.genre === 'genealogie') R.avis.push('Repris : le n°, le père (avec son code IA) et la mère. Pas gardée : la race.' + (R.codesIa ? ' ' + R.codesIa + ' code' + (R.codesIa > 1 ? 's' : '') + ' IA sans n° officiel du père : pas repris.' : ''));
     if (d.ignorees.length) R.avis.push('Pas repris du fichier : ' + d.ignorees.slice(0, 8).join(', ') + (d.ignorees.length > 8 ? '…' : '') + '.');
   });
   const nb = L => (L.length > 1 ? L.length + ' n° sont écrits deux fois' : 'Le n° ' + (numeroOfficielTexte(L[0]) || L[0]) + ' est écrit deux fois') + ' : une seule fiche.';
+  if (R.naissances) R.avis.push(R.naissances + (R.naissances > 1 ? ' dates de naissance gardées.' : ' date de naissance gardée.'));
+  if (R.naissancesFausses.length) R.avis.push('Naissance après l\'achat ou dans le futur, pas gardée : ' + listeCourte(R.naissancesFausses) + '.');
+  if (R.naissancesLaissees) R.avis.push('Date de naissance du fichier : gardée seulement pour un animal acheté.');
+  if (R.completer.concat(R.differents).some(x => x.e.naissance && !dateNaissanceConnue(x.eid))) R.avis.push('Animaux déjà dans Ovilog : leur date de naissance n\'est pas ajoutée.');
   if (R.doubles.length) R.avis.push(nb([...new Set(R.doubles)]));
   R.contraires.forEach(n => R.avis.push((numeroOfficielTexte(n) || n) + ' est écrit deux fois avec des informations différentes : la première ligne est gardée.'));
   if (E.mode === 'achat') { const ici = R.creer.filter(x => x.validation.sien && x.champs.origine !== 'née').length; if (ici) R.avis.push(ici + (ici > 1 ? ' portent' : ' porte') + ' votre indicatif de marquage : à vérifier.'); }
@@ -34855,7 +34867,7 @@ function renderImportAnimaux() {
   clic('.ia-tout', b => { E.tout[b.dataset.cle] = true; redessiner(); });
   clic('.ia-parent', b => { E.parents[b.dataset.cle] = b.dataset.onze; redessiner(); });
   clic('.ia-parent-changer', b => { delete E.parents[b.dataset.cle]; redessiner(); });
-  const dateChamp = document.getElementById('ia-date'); if (dateChamp) dateChamp.oninput = () => { E.date = dateChamp.value; };
+  const dateChamp = document.getElementById('ia-date'); if (dateChamp) { dateChamp.oninput = () => { E.date = dateChamp.value; }; dateChamp.onchange = () => { if (R.naissances || R.naissancesFausses.length) setTimeout(() => { if (importAnimaux === E && document.contains(dateChamp) && document.activeElement !== dateChamp) redessiner(); }, 250); }; }
   const vend = document.getElementById('ia-vendeur'); if (vend) vend.oninput = () => { E.vendeur = vend.value.trim(); };
   app.querySelectorAll('#ia-corriger .ia-ligne').forEach(l => {
     const champ = l.querySelector('.ia-champ'); if (!champ) return;
@@ -37978,6 +37990,7 @@ function creerBrebisImport(champs, validation) {
     echographies: [], agnelages: [], sanitaire: [], mouvements: [], controleLaitier: [], statut: 'active'
   };
   if (champs.pereIa) sheep.pereIa = Object.assign({}, champs.pereIa);
+  if (champs.naissanceVal) sheep.dateNaissance = champs.naissanceVal;
   sheep.mouvements.push(Object.assign({ type: 'Entrée', cause: 'Import Nouveaux animaux (' + (champs.origine || '?') + ')', date: dateMouvement }, dateEntree ? {} : { dateInconnue: true }, marqueNatureImport(champs)));
   if (validation.sieol && (validation.sieol.long || validation.sieol.court)) {
     sheep.numeroLongTravailSieol = validation.sieol.long || null;
@@ -37993,6 +38006,7 @@ function creerBelierImport(champs, validation) {
   const belier = { id: nouvelIdAnimalImporte(), eid: champs.eidVal, createdAt: Date.now(), dateEntree, sanitaire: [], mouvements: [], statut: 'actif' };
   belier.mouvements.push(Object.assign({ type: 'Entrée', cause: 'Import Nouveaux animaux (' + (champs.origine || '?') + ')', date: dateMouvement }, dateEntree ? {} : { dateInconnue: true }, marqueNatureImport(champs)));
   if (champs.numeroLibreVal) belier.numeroTravailSieol = champs.numeroLibreVal;
+  if (champs.naissanceVal) belier.dateNaissance = champs.naissanceVal;
   if (champs.pereVal) belier.pere = champs.pereVal;
   if (champs.mereVal) belier.mere = champs.mereVal;
   if (validation.statutMappe === 'mort') CATEGORIE_ANIMAL_CONFIG.beliers.applySortie(belier, TYPE_MVT.MORT, null, null, dateMouvement, null);
@@ -38004,7 +38018,7 @@ function creerAgnelleImport(champs, validation) {
   const dateMouvement = dateEntree || jourAujourdhuiISO();
   const ag = {
     id: noterAgnelleIci(nouvelIdAnimalImporte()), ...(typeof DB.campagneDebut === 'number' ? { campagneSaisie: DB.campagneDebut } : {}), eid: champs.eidVal, origine: champs.origine.toLowerCase() || (validation.sien || champs.motifReponse === 'naissance' ? 'née' : ''), dateEntree, createdAt: Date.now(),   // origine inconnue : née ici si le n° porte notre indicatif, sinon rien de deviné
-    pere: champs.pereVal || '', mere: champs.mereVal || '', ...(champs.pereIa ? { pereIa: Object.assign({}, champs.pereIa) } : {}), sanitaire: [], mouvements: []
+    pere: champs.pereVal || '', mere: champs.mereVal || '', ...(champs.pereIa ? { pereIa: Object.assign({}, champs.pereIa) } : {}), ...(champs.naissanceVal ? { dateNaissance: champs.naissanceVal } : {}), sanitaire: [], mouvements: []
   };
   ag.mouvements.push(Object.assign({ type: 'Entrée', cause: 'Import Nouveaux animaux (' + (champs.origine || '?') + ')', date: dateMouvement }, dateEntree ? {} : { dateInconnue: true }, marqueNatureImport(champs)));
   if (validation.sieol && (validation.sieol.long || validation.sieol.court)) {
@@ -39967,7 +39981,7 @@ async function executerChangementCampagne(dates) {   // dates : { debut, fin } A
       if (conflit) { agnellesEnConflit.push({ eid: ag.eid, conflit }); return; }
       agnellesDeLaBascule.set(ag.id, JSON.parse(JSON.stringify(ag)));   // saisie d'un autre appareil reçue pendant l'opération : comparée à cette copie
       DB.brebis.push(brebisDepuisAgnelle(ag, nouvelIdFiche(), Date.now(), { type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: dateRenouvellement }));
-      archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements, dateSevrage: ag.dateSevrage });
+      archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements, dateSevrage: ag.dateSevrage, dateNaissance: ag.dateNaissance });
       archiverNotesAgnelleRegistre(ag);
     });
     // Seules les agnelles en conflit restent -- jamais DB.agnelles = []
@@ -40115,6 +40129,7 @@ function brebisDepuisAgnelle(ag, id, createdAt, mouvement) {
     // Généalogie déclarative (texte libre, cas achat/IA) recopiée depuis l'agnelle, ainsi que ses n° de travail
     pere: ag.pere || '', mere: ag.mere || '',
     ...(ag.pereIa ? { pereIa: ag.pereIa } : {}),
+    ...(ag.dateNaissance ? { dateNaissance: ag.dateNaissance } : {}),
     numeroLongTravailSieol: ag.numeroLongTravailSieol || null, numeroCourtTravailSieol: ag.numeroCourtTravailSieol || null,
     createdAt, echographies: [], agnelages: [], sanitaire: ag.sanitaire || [],
     mouvements: [mouvement],
@@ -40148,7 +40163,7 @@ function passerAgnellesTardives() {
     const conflit = conflitEidToutesFormes(ag.eid, ag.id);
     if (conflit) { ag.campagneSaisie = cible; noterVerifBascule(ag.eid, 'conflit', { texte: 'Agnelle saisie hors réseau, restée agnelle : son n° est déjà porté par une autre fiche.' }); return; }
     DB.brebis.push(brebisDepuisAgnelle(ag, 'pb-' + ag.id, Date.parse(jour) || 1, { id: 'pb-' + ag.id, type: 'Entrée', cause: 'Renouvellement (agnelle devenue brebis)', date: jour }));
-    archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements, dateSevrage: ag.dateSevrage });
+    archiverDansRegistre('agnelles', ag.eid, { mouvements: ag.mouvements, dateSevrage: ag.dateSevrage, dateNaissance: ag.dateNaissance });
     archiverNotesAgnelleRegistre(ag);
     DB.agnelles = DB.agnelles.filter(a => a !== ag);
     noterFaitBascule(ag.eid, (mb ? LIBELLE_GARDEE : 'Créée') + ' hors réseau pendant le changement de campagne : passée brebis comme les autres.');

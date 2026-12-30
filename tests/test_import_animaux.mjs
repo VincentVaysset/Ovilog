@@ -62,7 +62,7 @@ eq([await vue(), await questions(), await cochees()], ['import-animaux', ['Ce so
 await clic('#ia-continuer');
 eq(await p.textContent('#app .imp-titre'), '3 agnelles · achat', '3 agnelles');
 eq(await p.inputValue('#ia-date'), '2026-12-30', 'date d\'achat du jour'); check(!(await est('#ia-vendeur')), 'vendeur : seulement avec la notification');
-check(/le père \(avec son code IA\) et la mère\. Pas gardées : la date de naissance et la race\./.test(await texte('#ia-avis')), 'ce qui n\'est pas repris est dit');
+check(/le père \(avec son code IA\) et la mère\. Pas gardée : la race\..*3 dates de naissance gardées/.test(await texte('#ia-avis')), 'ce qui est gardé et ce qui ne l\'est pas : dit');
 await p.fill('#ia-date', '2026-12-12'); await clic('#ia-enregistrer');
 eq(await p.evaluate(() => DB.agnelles.map(a => [a.eid, a.origine, a.dateEntree, onzeChiffres(a.pere), onzeChiffres(a.mere), motifEntree(a.mouvements[0], a), a.mouvements[0].date])),
   [['250000078971011', 'achetée', '2026-12-12', '00099940518', '00078920015', 'Achat', '2026-12-12'], ['250000078971012', 'achetée', '2026-12-12', '00099940518', '00078930121', 'Achat', '2026-12-12'], ['250000078971013', 'achetée', '2026-12-12', '00099940518', '00078940033', 'Achat', '2026-12-12']], 'agnelles achetées, parents repris');
