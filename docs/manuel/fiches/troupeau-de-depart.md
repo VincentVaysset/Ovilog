@@ -12,7 +12,7 @@ Appareil : Mobile pour biper, PC pour un fichier
 
 1. Au téléphone, avec le bâton : Brebis › « Biper mon troupeau ». Chaque bip est enregistré. À la fin : « J'ai fini ».
 2. Ou sur PC : Paramètres › « Imports » › « Je démarre avec mon troupeau » › « J'ai un fichier », ou « Coller ou taper les n° ».
-3. Il faut les n° officiels. Lisez ce qu'Ovilog a compris, puis « Enregistrer … ».
+3. Il faut les n° officiels. Les dates de naissance du fichier sont gardées. Lisez ce qu'Ovilog a compris, puis « Enregistrer … ».
 
 ## Déjà importé sans cette question ?
 

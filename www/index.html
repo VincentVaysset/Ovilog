@@ -2018,6 +2018,11 @@
   .decl-tuile.tuile-pc.bleu { --tp-fond: var(--ch-bleu-pastel); --tp-trait: var(--ch-bleu); --tp-chiffre: var(--ch-bleu); }
   .decl-tuile.tuile-pc.ambre { --tp-fond: var(--ch-ambre-pastel); --tp-trait: var(--ch-ambre-texte); --tp-chiffre: var(--ch-ambre-texte); }
   .decl-tuile.tuile-pc .decl-tuile-v { color: var(--tp-chiffre); }
+  .decl-age-ligne { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 6px 0; min-height: 44px; border-top: 1px solid var(--ch-onglets); font-size: 15px; font-weight: 400; color: var(--ch-texte); cursor: pointer; }
+  .decl-age-ligne input { width: 20px; height: 20px; margin: 0; flex-shrink: 0; }
+  .decl-age-ligne b { color: var(--ch-vert-fonce); font-variant-numeric: tabular-nums; }
+  .decl-age-ligne span { font-size: 13px; color: var(--ch-texte2); }
+  .decl-age-compte { margin: 12px 0; font-size: 15px; font-variant-numeric: tabular-nums; }
   .decl-tuile-nd .decl-tuile-v { font-size: 18px; padding: 8px 0; }
   body.desktop-shell #pc-declaration .brd-actions .btn { width: auto; }
   .prm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
@@ -30409,6 +30414,15 @@ function agnellesPasseesBrebisLe(dateObj) {
   effectifEntriesFor('brebis').forEach(e => { const d = animalDateEntree(e); if (d && d <= dateObj) cles.add(cleIdentite(e.eid)); });
   return cles;
 }
+// Présent à cette date (entré, pas encore sorti ; une agnelle déjà passée brebis ce jour-là compte comme brebis)
+function presentLe(entry, dateObj, passees) {
+  if (passees && passees.has(cleIdentite(entry.eid))) return false;
+  const entree = animalDateEntree(entry), sortie = animalDateSortie(entry);
+  return !!entree && entree <= dateObj && !(sortie && sortie <= dateObj);
+}
+// Dernier jour (exclu) de la campagne de naissance écrite sur la boucle, null si le n° ne la dit pas
+function finCampagneNaissance(eid) { const an = anneeNaissance(eid || ''); return an ? new Date(an, campagneMoisDebutConfig() - 1, campagneJourDebutConfig()) : null; }
+function plusDeSixMoisLe(dateRef, dateObj) { if (!dateRef) return false; const seuil = new Date(dateObj.getTime()); seuil.setMonth(seuil.getMonth() - 6); return dateRef <= seuil; }
 function effectifADate(typeAnimal, dateCible) {
   const categorie = typeAnimal === 'brebis' ? 'brebis' : typeAnimal === 'belier' ? 'beliers' : 'agnelles';
   const dateCibleObj = toDateOuNull(dateCible);
@@ -30416,27 +30430,40 @@ function effectifADate(typeAnimal, dateCible) {
   const passees = categorie === 'agnelles' ? agnellesPasseesBrebisLe(dateCibleObj) : null;
   let count = 0;
   effectifEntriesFor(categorie).forEach(entry => {
-    if (passees && passees.has(cleIdentite(entry.eid))) return;
-    const dateEntree = animalDateEntree(entry);
-    if (!dateEntree || dateEntree > dateCibleObj) return;
-    const dateSortie = animalDateSortie(entry);
-    if (dateSortie && dateSortie <= dateCibleObj) return;
+    if (!presentLe(entry, dateCibleObj, passees)) return;
     if (typeAnimal === 'agnelle') {
-      const dateRef = agnelleDateReference(entry);
       if (debutPresenceInventaire(entry)) {   // inventaire de départ : naissance connue = plus de 6 mois, sinon campagne de naissance terminée (jamais la date de l'import)
-        const ne = toDateOuNull(premierMouvementDate(entry.mouvements, ['Naissance'])) || toDateOuNull(dateNaissanceConnue(entry.eid)), an = anneeNaissance(entry.eid || '');
-        const limite = ne ? new Date(ne.getFullYear(), ne.getMonth() + 6, ne.getDate()) : an ? new Date(an, campagneMoisDebutConfig() - 1, campagneJourDebutConfig()) : null;
+        const ne = toDateOuNull(premierMouvementDate(entry.mouvements, ['Naissance'])) || toDateOuNull(dateNaissanceConnue(entry.eid));
+        const limite = ne ? new Date(ne.getFullYear(), ne.getMonth() + 6, ne.getDate()) : finCampagneNaissance(entry.eid);
         if (limite && limite <= dateCibleObj) count++;
         return;
       }
-      if (!dateRef) return; // pas de date de naissance/achat reconstituable -> exclue, jamais une erreur
-      const seuilAge = new Date(dateCibleObj.getTime());
-      seuilAge.setMonth(seuilAge.getMonth() - 6);
-      if (dateRef > seuilAge) return; // pas encore >6 mois à dateCible
+      // achetée sans naissance : l'éleveur a répondu qu'elle a plus de 6 mois (une vraie date de naissance passe toujours avant)
+      if (!agnelleNaissanceDonnee(entry) && reponseAgeAgnelle(entry) === 'oui') { const fin = finCampagneNaissance(entry.eid); if (fin && fin <= dateCibleObj) { count++; return; } }
+      if (!plusDeSixMoisLe(agnelleDateReference(entry), dateCibleObj)) return;
     }
     count++;
   });
   return count;
+}
+
+/* AGNELLES DÉJÀ ACHETÉES, SANS DATE DE NAISSANCE (décision du propriétaire, 30/12/2026). La Déclaration les comptait d'après leur date d'ACHAT. Si leur campagne de naissance
+   est terminée d'après la boucle (même règle que l'inventaire de départ), elles ont sans doute plus de 6 mois : Ovilog le demande dans la Déclaration, une seule fois, une case par
+   bête, avec le nombre avant / après. On note la RÉPONSE sur le mouvement d'achat (`plusDeSixMois` : 'oui' | 'non'), jamais une date de naissance inventée ; on peut changer d'avis.
+   Une vraie date de naissance (fichier du vendeur) passe toujours avant. Contrôle : test_age_agnelles_achetees. */
+const agnelleNaissanceDonnee = entry => !!(premierMouvementDate(entry.mouvements, ['Naissance']) || entry.dateNaissance);
+function reponseAgeAgnelle(entry) { const m = (entry.mouvements || []).find(x => x && x.type === TYPE_MVT.ENTREE && (x.plusDeSixMois === 'oui' || x.plusDeSixMois === 'non')); return m ? m.plusDeSixMois : null; }
+// Agnelles concernées à un 1er janvier : [{ cle, eid, m, achat, reponse }], dans l'ordre des n°
+function agnellesAgeAConfirmer(annee) {
+  const jour = annee + '-01-01', d = toDateOuNull(jour), out = new Map();
+  if (!d || (demarrageOvilog() || jourAujourdhuiISO()) > jour || !(DB.agnelles || []).concat(Object.values((DB.registre || {}).agnelles || {})).length) return [];
+  const passees = agnellesPasseesBrebisLe(d), fiches = new Map(effectifEntriesFor('agnelles').map(e => [e.eid, e]));
+  entreesDuRegistre().forEach(x => {
+    const e = x.cat === 'agnelles' && x.motif === 'Achat' ? fiches.get(x.eid) : null, fin = e && finCampagneNaissance(e.eid);
+    if (!e || out.has(e.eid) || agnelleNaissanceDonnee(e) || debutPresenceInventaire(e) || !presentLe(e, d, passees) || !fin || fin > d || plusDeSixMoisLe(agnelleDateReference(e), d)) return;
+    out.set(e.eid, { cle: x.cle, eid: e.eid, m: x.m, achat: x.m.date || '', reponse: reponseAgeAgnelle(e) });
+  });
+  return [...out.values()].sort((a, b) => String(a.eid).localeCompare(String(b.eid)));
 }
 
 /* DÉMARRAGE D'OVILOG chez cet éleveur (« AAAA-MM-JJ », null si aucune fiche) = jour de création de la première fiche, encore présente ou
@@ -33392,10 +33419,11 @@ function declarationAnnuelleChiffres(annee) {
     const d = debutPresenceInventaire(e), enr = premierMouvementDate(e.mouvements, ['Entrée']), so = derniereSortieDate(e.mouvements);
     if (d && d <= jour && enr > jour && !(so && so <= jour)) inventaireDebut.push(d);
   }));
+  const agesAgnelles = recensementInsuffisant ? [] : agnellesAgeAConfirmer(annee).filter(x => x.reponse), ageAgnelles = { oui: agesAgnelles.filter(x => x.reponse === 'oui').length, non: agesAgnelles.filter(x => x.reponse === 'non').length };
   const brebisRatio = ratioDonneesInsuffisantes ? null : effectifADate('brebis', jourPrecedent);
   const agneauxVendusRatio = anneeVue ? agneauxVendusAnneeCivile(anneePrecedente) : null;
   const ratio = brebisRatio > 0 ? Math.round((agneauxVendusRatio / brebisRatio) * 1000) / 1000 : null;
-  return { demarrage, premiereAnnee, recensementInsuffisant, anneeIncomplete, recensement, inventaireDebut: { nb: inventaireDebut.length, date: inventaireDebut.sort()[0] || null },
+  return { demarrage, premiereAnnee, recensementInsuffisant, anneeIncomplete, recensement, ageAgnelles, inventaireDebut: { nb: inventaireDebut.length, date: inventaireDebut.sort()[0] || null },
     ratioDonneesInsuffisantes, brebisRatio, agneauxNesRatio: nes, agneauxVendusRatio, ratio };
 }
 // Textes de la Déclaration quand Ovilog n'avait pas encore commencé (écran, PDF, carte Réglementaire)
@@ -33406,6 +33434,12 @@ function texteAnneeIncomplete(c) { return c.anneeIncomplete ? 'depuis le ' + for
 function texteInventaireDeclaration(c) {
   const i = c.inventaireDebut || { nb: 0 };
   return i.nb ? i.nb + ' anima' + (i.nb > 1 ? 'ux' : 'l') + ' de l\'inventaire de départ, sans vraie date d\'entrée : compté' + (i.nb > 1 ? 's présents' : ' présent') + ' depuis le début de la campagne (' + formatDateFr(i.date) + ').' : '';
+}
+// Ligne « 5 agnelles achetées comptées d'après votre réponse » (écran et PDF) ; '' sans réponse
+function texteAgeDeclaration(c, pdf) {
+  const a = c.ageAgnelles || { oui: 0, non: 0 }, n = pdf ? a.oui : a.oui || a.non; if (!n) return '';
+  const s = n > 1 ? 's' : '';
+  return n + ' agnelle' + s + ' achetée' + s + ' sans date de naissance : ' + (a.oui ? 'comptée' : 'pas comptée') + s + ' d\'après ' + (pdf ? 'la réponse de l\'éleveur' : 'votre réponse') + (!pdf && a.oui && a.non ? ' (' + a.non + ' pas comptée' + (a.non > 1 ? 's' : '') + ')' : '') + '.';
 }
 // Ratio affiché à 2 décimales, virgule française, sur l'écran ET dans le PDF (affichage seul : la valeur calculée par declarationAnnuelleChiffres n'est pas modifiée) ; null si non calculable
 function ratioDeclarationTexte(c) { return c.ratio === null || c.ratio === undefined ? null : c.ratio.toFixed(2).replace('.', ','); }
@@ -33423,6 +33457,53 @@ function tonDeclarationTuile(cle, c) {
     return parseFloat(txt.replace(',', '.')) >= SEUIL_RATIO_AIDE_OVINE ? 'vert' : 'ambre';
   }
   return 'neutre';
+}
+let declAgeAgnelles = null;   // { annee, changer, retirees: Set } : question sur l'âge des agnelles achetées, état d'écran
+/* Question « Ces 5 agnelles ont sans doute plus de 6 mois. Les compter ? » : une case par bête, nombre avant / après ; '' s'il n'y a rien à demander */
+function etatAgeAgnelles(annee) {
+  if (!declAgeAgnelles || declAgeAgnelles.annee !== annee) declAgeAgnelles = { annee, changer: false, retirees: new Set() };
+  const E = declAgeAgnelles, toutes = agnellesAgeAConfirmer(annee), liste = E.changer ? toutes : toutes.filter(x => !x.reponse);
+  return { E, liste, cochees: liste.filter(x => !E.retirees.has(x.eid)) };
+}
+function carteAgeAgnellesHtml(annee) {
+  const { E, liste, cochees } = etatAgeAgnelles(annee), n = liste.length; if (!n) return '';
+  return `<div class="card" id="decl-age">
+      <div class="prm-titre" style="margin-bottom:2px;">${n > 1 ? 'Ces ' + n + ' agnelles ont sans doute plus de 6 mois. Les compter ?' : 'Cette agnelle a sans doute plus de 6 mois. La compter ?'}</div>
+      <div class="prm-note" style="margin:0 0 8px;">${n > 1 ? 'Achetées sans date de naissance ; leur boucle est d\'une campagne terminée. Décochez celles' : 'Achetée sans date de naissance ; sa boucle est d\'une campagne terminée. Décochez-la'}${n > 1 ? ' qui n\'ont pas 6 mois.' : ' si elle n\'a pas 6 mois.'}</div>
+      ${liste.map(x => `<label class="decl-age-ligne"><input type="checkbox" class="decl-age-case" data-eid="${echapperHtml(x.eid)}"${E.retirees.has(x.eid) ? '' : ' checked'}><b>${echapperHtml(numeroOfficielTexte(x.eid) || x.eid)}</b>${x.achat ? `<span>achetée le ${formatDateFr(x.achat)}</span>` : ''}</label>`).join('')}
+      <div id="decl-age-compte" class="decl-age-compte"></div>
+      <div class="imp-actions"><button type="button" class="btn btn-primary" id="decl-age-oui"></button><button type="button" class="btn btn-secondary" id="decl-age-non">${E.changer ? 'Annuler' : n > 1 ? 'Ne pas les compter' : 'Ne pas la compter'}</button></div></div>`;
+}
+function brancherAgeAgnelles(annee, compte) {
+  const { E, liste } = etatAgeAgnelles(annee), changer = document.getElementById('decl-age-changer'), redessiner = () => { if (currentView === 'declaration-annuelle') render('declaration-annuelle'); };
+  if (changer) changer.onclick = () => { declAgeAgnelles = { annee, changer: true, retirees: new Set(agnellesAgeAConfirmer(annee).filter(x => x.reponse === 'non').map(x => x.eid)) }; redessiner(); };
+  if (!document.getElementById('decl-age')) return;
+  const base = compte - liste.filter(x => x.reponse === 'oui').length;   // sans aucune de celles-ci
+  const dire = () => {
+    const n = liste.filter(x => !E.retirees.has(x.eid)).length;
+    document.getElementById('decl-age-compte').innerHTML = `Agnelles de plus de 6 mois au ${formatDateFr(annee + '-01-01')} : <b>${compte} → ${base + n}</b>`;
+    document.getElementById('decl-age-oui').textContent = !n ? 'N\'en compter aucune' : liste.length === 1 ? 'Compter cette agnelle' : n === 1 ? 'Compter 1 agnelle' : 'Compter ' + (n === liste.length ? 'ces ' : 'les ') + n + ' agnelles' + (n === liste.length ? '' : ' cochées');
+  };
+  dire();
+  app.querySelectorAll('.decl-age-case').forEach(c => { c.onchange = () => { if (c.checked) E.retirees.delete(c.dataset.eid); else E.retirees.add(c.dataset.eid); dire(); }; });
+  const repondre = aucune => repondreAgeAgnelles(annee, new Map(liste.map(x => [x.eid, aucune || E.retirees.has(x.eid) ? 'non' : 'oui'])), () => { declAgeAgnelles = null; redessiner(); });
+  document.getElementById('decl-age-oui').onclick = () => repondre(false);
+  document.getElementById('decl-age-non').onclick = () => { if (E.changer) { declAgeAgnelles = null; redessiner(); } else repondre(true); };
+}
+// Écrit les réponses (relues au moment du geste), écriture vérifiée, bandeau Annuler = réponses exactes d'avant ; aucune date n'est écrite
+function repondreAgeAgnelles(annee, reponses, ensuite) {
+  const faits = agnellesAgeAConfirmer(annee).filter(x => reponses.has(x.eid)), compter = d => (JSON.stringify(d).match(/"plusDeSixMois":"(oui|non)"/g) || []).sort().join();
+  if (!faits.length) { ensuite(); return; }
+  const poser = (m, v) => { if (v === null) delete m.plusDeSixMois; else m.plusDeSixMois = v; }, avant = compter(DB), parEid = new Map(faits.map(x => [x.eid, 'plusDeSixMois' in x.m ? x.m.plusDeSixMois : null]));
+  faits.forEach(x => poser(x.m, reponses.get(x.eid)));
+  const attendu = compter(DB), oui = faits.filter(x => reponses.get(x.eid) === 'oui').length, n = oui || faits.length, s = n > 1 ? 's' : '';
+  enregistrerVerifie(() => {
+    ensuite();
+    afficherSnackAnnuler(n + ' agnelle' + s + (oui ? ' comptée' : ' pas comptée') + s, () => {
+      agnellesAgeAConfirmer(annee).forEach(x => { if (parEid.has(x.eid) && x.reponse === reponses.get(x.eid)) poser(x.m, parEid.get(x.eid)); });
+      enregistrerVerifie(ensuite, 'Annulation', d => compter(d) === avant);
+    });
+  }, 'Réponse', d => compter(d) === attendu);
 }
 function renderDeclarationAnnuelle() {
   pageTitle.textContent = 'Déclaration annuelle';
@@ -33451,7 +33532,9 @@ function renderDeclarationAnnuelle() {
         c.recensement.agneauxNes === null ? '' : tuile('Agneaux nés en ' + (an - 1), c.recensement.agneauxNes, tonDeclarationTuile('agneauxNes', c), { sous: texteAnneeIncomplete(c) })
       ])}
       ${texteInventaireDeclaration(c) ? `<div class="prm-note" id="decl-inventaire" style="margin:10px 0 0;">${texteInventaireDeclaration(c)}</div>` : ''}
+      ${texteAgeDeclaration(c) ? `<div class="prm-note" id="decl-age-dit" style="margin:10px 0 0;">${texteAgeDeclaration(c)} <button type="button" class="lien-charte" id="decl-age-changer">Changer</button></div>` : ''}
     </div>`;
+  const carteAge = c.recensementInsuffisant ? '' : carteAgeAgnellesHtml(an);
   const carteRatio = `
     <div class="card" id="decl-ratio">
       <div class="prm-titre" style="margin-bottom:2px;">Ratio PAC (aide ovine) · ${an - 1}</div>
@@ -33474,12 +33557,13 @@ function renderDeclarationAnnuelle() {
         <div><h2 class="brd-title brd-doublon">Déclaration ${an}</h2>${sousTitre}</div>
         <div class="brd-actions"><label for="declaration-annee" style="margin:0;font-size:13px;color:var(--text-muted);">Année</label>${selectAnneeHtml}${btnExport}</div>
       </div>
-      ${carteRecensement}${carteRatio}
+      ${carteAge}${carteRecensement}${carteRatio}
     </div>` : `
     <div style="margin:2px 2px 12px;"><h2 class="brd-title" style="font-size:20px;">Déclaration ${an}</h2>${sousTitre}</div>
     <div class="card" style="padding:12px;margin-bottom:14px;"><label for="declaration-annee">Année</label>${selectAnneeHtml}</div>
-    ${carteRecensement}${carteRatio}
+    ${carteAge}${carteRecensement}${carteRatio}
     <div style="margin-top:14px;">${btnExport}</div>`;
+  if (!c.recensementInsuffisant) brancherAgeAgnelles(an, c.recensement.agnelles);
 
   document.getElementById('declaration-annee').onchange = (e) => {
     declarationAnneeSelectionnee = parseInt(e.target.value, 10);
@@ -33508,6 +33592,7 @@ function buildDeclarationAnnuellePdfBytes(annee, c) {
     pdfTuile(tonDeclarationTuile('agnelles', c), 'Agnelles >6 mois présentes', c.recensement.agnelles)
   ].concat(nes));
   if (texteInventaireDeclaration(c)) doc.note(texteInventaireDeclaration(c), 8.5);
+  if (texteAgeDeclaration(c, true)) doc.note(texteAgeDeclaration(c, true), 8.5);
   doc.section('Ratio PAC (aide ovine) · ' + (annee - 1), 'Calculé sur l\'année précédente');
   if (c.ratioDonneesInsuffisantes) {
     doc.note(texteDonneesInsuffisantes(c), 10);
@@ -34710,7 +34795,7 @@ function analyserImportAnimaux() {
 const categorieFeuille = nom => { const t = titreSimple(nom || ''); return /^belier/.test(t) ? 'belier' : /^agnelle/.test(t) ? 'agnelle' : /^brebis$/.test(t) ? 'brebis' : null; };
 /* Classe les lignes : { creer, connus (complétées ou identiques), refusees, … }. Aucune écriture. */
 function rangerImportAnimaux(A) {
-  const E = importAnimaux, R = { creer: [], completer: [], pareils: 0, refusees: [], differents: [], avis: [], jeunes: [], zerosOfficiel: [], zerosTravail: [], sansCategorie: 0, doubles: [], contraires: [], parents: [], inconnus: [], codesIa: 0, naissances: 0, naissancesFausses: [], naissancesLaissees: 0 };
+  const E = importAnimaux, R = { creer: [], completer: [], pareils: 0, refusees: [], differents: [], avis: [], jeunes: [], zerosOfficiel: [], zerosTravail: [], sansCategorie: 0, doubles: [], contraires: [], parents: [], inconnus: [], codesIa: 0, naissances: 0, naissancesFausses: [], naissancesLaissees: 0, naissancesAjoutees: [], naissancesPasAjoutees: 0 };
   const vus = new Map(), chiffre = typeof DB.campagneDebut === 'number' ? (DB.campagneDebut + 1) % 10 : null;
   A.documents.forEach(d => {
     const cat = (d.genre === 'animaux' ? categorieFeuille(d.feuille) : null) || E.cat; if (!cat) R.sansCategorie++;
@@ -34742,8 +34827,15 @@ function rangerImportAnimaux(A) {
       if (deja) {
         c.categorie = deja.categorie; if (deja.categorie === 'belier' && !c.numeroLibreVal) c.numeroLibreVal = travail;
         const k = calculerCompletionDoublon(c, deja.item), ligne = Object.assign(base, { doublon: deja, completion: k });
+        // agnelle déjà achetée, sans naissance : la vraie date du vendeur complète la fiche (elle passe avant la réponse donnée dans la Déclaration) ; les autres fiches ne changent pas
+        if (e.naissance && !dateNaissanceConnue(eid)) {
+          const achat = deja.categorie === 'agnelle' && (deja.item.mouvements || []).find(m => estEntreeAchat(m, deja.item));
+          if (!achat) R.naissancesPasAjoutees++;
+          else if (e.naissance > (achat.date || jourAujourdhuiISO()) || e.naissance > jourAujourdhuiISO()) R.naissancesFausses.push(n + ' (' + formatDateFr(e.naissance) + ')');
+          else { c.naissanceVal = e.naissance; k.naissance = 'ecriture'; R.naissancesAjoutees.push({ item: deja.item, date: e.naissance }); }
+        }
         if (['pere', 'mere', 'sieol'].some(x => k[x] === 'conflit')) R.differents.push(ligne);
-        if (['pere', 'mere', 'sieol', 'pereIa'].some(x => k[x] === 'ecriture')) R.completer.push(ligne); else R.pareils++;
+        if (['pere', 'mere', 'sieol', 'pereIa', 'naissance'].some(x => k[x] === 'ecriture')) R.completer.push(ligne); else R.pareils++;
         return;
       }
       if (sansCreation(E)) { R.inconnus.push(n); return; }
@@ -34751,8 +34843,8 @@ function rangerImportAnimaux(A) {
       if (ailleurs) { R.refusees.push(Object.assign(base, { connu: true, pourquoi: 'Déjà dans Ovilog : ' + ailleurs.statutLabel + (ailleurs.dateLabel ? ', ' + ailleurs.dateLabel : '') + '.' })); return; }
       const v = { dateParsee: e.date || null, statutMappe: null, sieol: c.longVal || c.courtVal ? sieol : null, sien: !!onze && onze.slice(0, 6) === A.ctx.indicatif };
       if (c.statutVal && base.cat !== 'agnelle') { const m = base.cat === 'belier' ? NOUVEAUX_ANIMAUX_STATUT_BELIER : NOUVEAUX_ANIMAUX_STATUT_BREBIS, s = c.statutVal.toLowerCase(); if (!(s in m)) { R.refusees.push(Object.assign(base, { connu: true, pourquoi: '« ' + c.statutVal + ' » : statut inconnu (actif, vendu ou mort).' })); return; } v.statutMappe = m[s]; }
-      // naissance d'un animal ACHETÉ : gardée ; impossible (future ou après l'achat) = laissée de côté, dite
-      if (e.naissance && E.mode === 'achat' && c.origine !== 'née') { if (e.naissance > (v.dateParsee || E.date || jourAujourdhuiISO()) || e.naissance > jourAujourdhuiISO()) R.naissancesFausses.push(n + ' (' + formatDateFr(e.naissance) + ')'); else { c.naissanceVal = e.naissance; R.naissances++; } } else if (e.naissance) R.naissancesLaissees++;
+      // naissance d'un animal ACHETÉ ou du TROUPEAU DE DÉPART : gardée ; impossible (future ou après l'entrée) = laissée de côté, dite
+      if (e.naissance && (E.mode === 'depart' || (E.mode === 'achat' && c.origine !== 'née'))) { if (e.naissance > (v.dateParsee || (E.mode === 'achat' && E.date) || jourAujourdhuiISO()) || e.naissance > jourAujourdhuiISO()) R.naissancesFausses.push(n + ' (' + formatDateFr(e.naissance) + ')'); else { c.naissanceVal = e.naissance; R.naissances++; } } else if (e.naissance) R.naissancesLaissees++;
       R.creer.push(Object.assign(base, { validation: v }));
     });
     if (laissees.some(e => E.corriges[cleLigneAnimal(d, e)] && E.corriges[cleLigneAnimal(d, e)] !== 'retiree')) R.avis.push('Ligne corrigée à la main : seul le n° est repris.');
@@ -34763,9 +34855,15 @@ function rangerImportAnimaux(A) {
   });
   const nb = L => (L.length > 1 ? L.length + ' n° sont écrits deux fois' : 'Le n° ' + (numeroOfficielTexte(L[0]) || L[0]) + ' est écrit deux fois') + ' : une seule fiche.';
   if (R.naissances) R.avis.push(R.naissances + (R.naissances > 1 ? ' dates de naissance gardées.' : ' date de naissance gardée.'));
-  if (R.naissancesFausses.length) R.avis.push('Naissance après l\'achat ou dans le futur, pas gardée : ' + listeCourte(R.naissancesFausses) + '.');
-  if (R.naissancesLaissees) R.avis.push('Date de naissance du fichier : gardée seulement pour un animal acheté.');
-  if (R.completer.concat(R.differents).some(x => x.e.naissance && !dateNaissanceConnue(x.eid))) R.avis.push('Animaux déjà dans Ovilog : leur date de naissance n\'est pas ajoutée.');
+  if (R.naissancesFausses.length) R.avis.push('Naissance après l\'' + (E.mode === 'depart' ? 'entrée' : 'achat') + ' ou dans le futur, pas gardée : ' + listeCourte(R.naissancesFausses) + '.');
+  if (R.naissancesLaissees) R.avis.push('Date de naissance pas gardée pour une ligne « née ».');
+  if (R.naissancesAjoutees.length) {
+    const k = R.naissancesAjoutees.length, an = new Date().getFullYear(), lire = () => [an + 1, an, an - 1].map(y => declarationAnnuelleChiffres(y).recensement.agnelles), avant = lire();   // essai, remis aussitôt
+    R.naissancesAjoutees.forEach(x => { x.item.dateNaissance = x.date; }); let apres; try { apres = lire(); } finally { R.naissancesAjoutees.forEach(x => { delete x.item.dateNaissance; }); }
+    R.avis.push(k + (k > 1 ? ' dates de naissance ajoutées à des agnelles déjà achetées.' : ' date de naissance ajoutée à une agnelle déjà achetée.'));
+    [an + 1, an, an - 1].forEach((y, i) => { if (avant[i] !== apres[i]) R.avis.push('Déclaration, agnelles de plus de 6 mois au ' + formatDateFr(y + '-01-01') + ' : ' + avant[i] + ' → ' + apres[i] + '.'); });
+  }
+  if (R.naissancesPasAjoutees) R.avis.push('Animaux déjà dans Ovilog : leur date de naissance n\'est ajoutée qu\'aux agnelles achetées.');
   if (R.doubles.length) R.avis.push(nb([...new Set(R.doubles)]));
   R.contraires.forEach(n => R.avis.push((numeroOfficielTexte(n) || n) + ' est écrit deux fois avec des informations différentes : la première ligne est gardée.'));
   if (E.mode === 'achat') { const ici = R.creer.filter(x => x.validation.sien && x.champs.origine !== 'née').length; if (ici) R.avis.push(ici + (ici > 1 ? ' portent' : ' porte') + ' votre indicatif de marquage : à vérifier.'); }
@@ -38042,6 +38140,7 @@ function appliquerCompletionDoublon(categorie, ligne) {
     ecrit = true;
   }
   if (completion.pereIa === 'ecriture') { item.pereIa = Object.assign({}, champs.pereIa); ecrit = true; }
+  if (completion.naissance === 'ecriture') { item.dateNaissance = champs.naissanceVal; ecrit = true; }
   if (completion.sieol === 'ecriture' || (completion.sieol === 'conflit' && ligne.resolutionSieol === 'remplacer')) {
     if (categorie === 'belier') item.numeroTravailSieol = champs.numeroLibreVal;
     else {
