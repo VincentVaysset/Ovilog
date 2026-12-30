@@ -68,6 +68,9 @@ eq(await p.evaluate(() => DB.agnelles.map(a => [a.eid, a.origine, a.dateEntree, 
   [['250000078971011', 'achetée', '2026-12-12', '00099940518', '00078920015', 'Achat', '2026-12-12'], ['250000078971012', 'achetée', '2026-12-12', '00099940518', '00078930121', 'Achat', '2026-12-12'], ['250000078971013', 'achetée', '2026-12-12', '00099940518', '00078940033', 'Achat', '2026-12-12']], 'agnelles achetées, parents repris');
 eq(await vue(), 'agnelles-inventaire', 'retour sur la liste des agnelles');
 eq(await p.evaluate(() => [DB.agnelles[0].pereIa.pereCourt, DB.agnelles[0].pereIa.pereNumero, /Père \(IA\)/.test(genealogieNaissanceHtml(DB.agnelles[0], null, null, null))]), ['40518', '00099940518', true], 'code IA du père gardé et montré');
+// simple liste d'animaux tous déjà là (hors généalogie) : aucune question
+await p.evaluate(() => { parametresTab = 'imports'; render('parametres'); }); await technicien(fichier('liste.xlsx', [['N° officiel', "Date d'entrée"], ['FR 000789 71011', '10/12/2026'], ['FR 000789 30121', '12/11/2023']]));
+eq([await vue(), await questions(), await p.textContent('#app .imp-titre')], ['import-animaux', [], 'Animaux déjà dans Ovilog'], 'tous déjà là : aucune question (jamais « 0 animal n\'est pas dans Ovilog »)');
 // généalogie d'animaux déjà là : fiches complétées, rien de créé ; mélangée ou avec notre indicatif : la question
 const GEN = l => [GENEALOGIE[0]].concat(l.map(n => ['FR' + n, '', '010', '08/11/2023', 'FR00099940518', '40518', 'FR00045680020', '820', '000456', '']));
 await depart(false, [['00045641018', '418'], ['00045641020', '420', { pere: '00099911111' }]]); let av = await base(); await technicien(fichier('g.xlsx', GEN(['00045641018', '00045641020'])));
