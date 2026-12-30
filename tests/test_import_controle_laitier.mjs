@@ -42,7 +42,7 @@ check(await est('#btn-cl-importer.btn-primary') && await est('#btn-cl-export-pdf
 await clic('#btn-cl-importer'); check(/Déposez le fichier sans l'ouvrir dans Excel\./.test(await texte('#depot-controle')) && await est('#depot-papier'), 'fenêtre de dépôt'); await clic('#depot-fermer'); check(!(await est('#depot-controle')), 'Fermer');
 await deposer(['mars.xlsx', mars()]);
 eq(await questions(), ['Quel contrôle, et quelle date ?', 'Ce fichier a perdu le 0 du début des n°. « 34 », c\'est la brebis 0034 ?'], 'une page, deux questions');
-eq([await p.inputValue('.ic-date'), await coches()], ['2027-03-26', ['C1', 'Oui', '117', '0117']], 'la date au-dessus du tableau est déjà remplie ; 117 et 0117 proposés d\'après la mise bas');
+eq([await p.inputValue('.ic-date'), await coches()], ['2027-03-26', ['Oui', '117', '0117']], 'la date au-dessus du tableau est déjà remplie, le n° du contrôle jamais coché d\'avance ; 117 et 0117 proposés d\'après la mise bas');
 eq(await base(), avant, 'rien d\'écrit pendant les questions');
 await choisir('#ic-q-controle', 'C2'); await clic('#ic-continuer');
 eq(await titre(), 'Contrôle laitier n° 2 du 26/03/2027 · campagne 2027', 'aperçu');
@@ -61,18 +61,20 @@ await p.evaluate(() => annulerJournalImport(lireJournalImport())); await p.waitF
 { const [x, y] = [JSON.parse(avant), JSON.parse(await base())]; eq(y[0], x[0], 'Annuler le dernier import = exactement comme avant, réponses retenues comprises'); }
 
 // ---------- 2. Même genre de fichier le mois suivant : le zéro n'est plus demandé, 117 / 0117 si ----------
-await deposer(['mars.xlsx', mars()]); await clic('#ic-continuer'); await clic('#ic-enregistrer');
+await deposer(['mars.xlsx', mars()]); await choisir('#ic-q-controle', 'C1'); await clic('#ic-continuer'); await clic('#ic-enregistrer');
 check(await p.evaluate(() => Object.values(DB.reponsesImports).some(r => r.zeros === 'oui')), 'réponse retenue');
 await deposer(['mai.xlsx', mars(lignes.slice(2, 4).concat([[{ n: 3125 }, '', '900', '']]), 'Contrôle du 14/05/2027')]);
-eq([await questions(), await coches(), await p.inputValue('.ic-date')], [['Quel contrôle, et quelle date ?'], ['C2'], '2027-05-14'], 'seule 0034 : plus de question ; contrôle suivant et date proposés');
+eq([await questions(), await coches(), await p.inputValue('.ic-date')], [['Quel contrôle, et quelle date ?'], [], '2027-05-14'], 'seule 0034 : plus de question ; date proposée');
+eq(await p.$$eval('#ic-q-controle .opt-btn', l => l.filter(e => /proposé/.test(e.textContent)).map(e => e.querySelector('b').textContent)), ['C2'], 'contrôle suivant : marqué « proposé », pas coché');
+await clic('#ic-continuer'); check(/Touchez le n° du contrôle\./.test(await texte('#ic-message')) && await est('#ic-questions'), 'continuer sans choisir : rien n\'est décidé, la question reste'); await choisir('#ic-q-controle', 'C2');
 await clic('#ic-continuer'); check(/Comme la dernière fois : zéros remis/.test(await texte('#ic-retenues')) && /34 → 0034/.test(await texte('#ic-avis')), 'dit ce qui a été repris'); await clic('#ic-changer'); eq((await questions()).length, 1, '« Changer » repose la question');
 await deposer(['mai.xlsx', mars(lignes.slice(0, 3), 'Contrôle du 14/05/2027')]); eq((await questions()).length, 2, '117 / 0117 : redemandé à chaque fois');
-await choisir('#ic-q-zeros', 'Je ne sais pas'); await clic('#ic-continuer'); eq((await pourquoi()).filter(x => x[0] === '117').map(x => x[1]), ['Un 0 a pu se perdre au début du n°'], '« Je ne sais pas » : la ligne reste à vérifier');
+await choisir('#ic-q-controle', 'C2'); await choisir('#ic-q-zeros', 'Je ne sais pas'); await clic('#ic-continuer'); eq((await pourquoi()).filter(x => x[0] === '117').map(x => x[1]), ['Un 0 a pu se perdre au début du n°'], '« Je ne sais pas » : la ligne reste à vérifier');
 await clic('#av-table .av-choisir >> nth=0'); check(!(await est('#av-table')) || !(await pourquoi()).length || /déjà un autre lait/.test(await texte('#ic-averifier')), 'réglée dans l\'aperçu, jamais deux laits sur la même brebis');
 // indices contradictoires (mise bas de l'une, ordre des années de l'autre) : rien n'est proposé
 await troupeau([['117', '00045611017', '2026-12-03'], ['0117', '00045601117', '2026-11-27'], ['801', '00045680001'], ['901', '00045690001'], ['3125', '00045631125'], ['418', '00045641018'], ['556', '00045651056']]);
 await deposer(['x.xlsx', mars([[{ n: 801 }, '', '1000', ''], [{ n: 901 }, '', '1000', ''], [{ n: 117 }, '03/12', '1100', ''], [{ n: 117 }, '27/11', '1200', ''], [{ n: 3125 }, '', '1000', ''], [{ n: 418 }, '', '1000', ''], [{ n: 556 }, '', '1000', '']])]);
-eq((await questions()).length, 1, 'mise bas et ordre des lignes se contredisent : pas de proposition'); await clic('#ic-continuer'); eq((await pourquoi()).length, 2, '… les deux lignes vont à vérifier');
+eq((await questions()).length, 1, 'mise bas et ordre des lignes se contredisent : pas de proposition'); await choisir('#ic-q-controle', 'C2'); await clic('#ic-continuer'); eq((await pourquoi()).length, 2, '… les deux lignes vont à vérifier');
 
 // ---------- 3. Fichier corrigé : une seule question, rien sans réponse ----------
 await troupeau(T0, { c1: { 418: 1000, 556: 1100, 601: 1200, 605: 1300 } });

@@ -42,7 +42,7 @@ await clic('#ba-annuler'); eq([await base(), await compteur(), (await cartes()).
 await biper('250000045651056'); eq(await compteur(), '1', 'rebipée après annulation');
 await clic('.ba-cat[data-cat="belier"]'); await biper('250000099910001'); await clic('.ba-cat[data-cat="agnelle"]'); await biper('250000045672002');
 eq([await compteur(), await stocke()], ['1', [2, 1, 1]], 'béliers et agnelles à part');
-await clic('.ba-cat[data-cat="brebis"]'); await biper('250000045673003'); check(/si c'est une agnelle/.test((await cartes())[0]), 'boucle de la campagne : signalée'); await clic('#ba-annuler');
+await clic('.ba-cat[data-cat="brebis"]'); await biper('250000045673003'); check(/campagne 2027 Boucle de cette campagne/.test((await cartes())[0]), 'campagne 2027, jamais 2017 : ' + (await cartes())[0]); check(/sans doute une agnelle\. Continuez/.test((await cartes())[0]) && !(await p.$('#question-charte')), 'boucle de la campagne : signalée, sans arrêter la série'); await clic('#ba-annuler');
 // n° tapé, incomplet
 await p.fill('#scan-troupeau', '21140'); await p.press('#scan-troupeau', 'Enter'); check(/en entier : FR et 11 chiffres/.test(await p.textContent('#ba-err')), 'n° court : refusé');
 await p.fill('#scan-troupeau', 'FR 000789 21140'); await p.press('#scan-troupeau', 'Enter'); await p.waitForTimeout(50); eq(await compteur(), '2', 'n° officiel tapé');
@@ -67,6 +67,15 @@ await depart(true); await clic('[data-ajout="depart"]');
 await p.evaluate(() => { for (let i = 0; i < 300; i++) { window.onEidScanned('25000004565' + String(1000 + i)); if (i % 7 === 0) window.onEidScanned('25000004565' + String(1000 + i)); } });
 eq([await compteur(), await stocke(), await p.evaluate(() => new Set(DB.brebis.map(b => b.eid)).size), await p.evaluate(() => new Set(DB.brebis.map(b => b.id)).size)], ['300', [301, 0, 0], 301, 301], '300 bips : 0 perte, 0 double');
 
+// ---------- 4 bis. Boucles de la campagne bipées dans « Brebis » : une seule question, à la fin ----------
+const serieJeunes = async () => { await depart(true); await clic('[data-ajout="depart"]'); for (const e of ['250000045651056', '250000045672002', '250000045662001', '250000045672003', '250000045672004']) await biper(e); eq([await compteur(), await stocke(), !!(await p.$('#question-charte'))], ['5', [6, 0, 0], false], 'série jamais arrêtée'); await p.evaluate(() => { DB.brebis.find(b => /72004$/.test(b.eid)).notes = [{ id: 'n', date: '2026-12-30', texte: 'boite' }]; saveData(DB); }); await clic('#ba-fini'); };
+await serieJeunes(); check(/3 animaux rangés dans « Brebis » ont une boucle de cette campagne \(FR 000456 72002, FR 000456 72003, FR 000456 72004\)\. Ce sont des agnelles \?/.test((await p.textContent('#question-charte')).replace(/\s+/g, ' ')), 'la question'); await p.click('#qc-oui'); await p.waitForTimeout(100);
+eq([await stocke(), await p.evaluate(() => DB.agnelles.map(a => [a.eid.slice(-5), motifEntree(a.mouvements[0], a)])), await p.evaluate(() => DB.brebis.map(b => b.eid.slice(-5)))], [[4, 0, 2], [['72002', 'Inventaire de départ'], ['72003', 'Inventaire de départ']], ['41018', '51056', '62001', '72004']], 'deux agnelles ; la fiche déjà remplie reste'); check(/72004 : quelque chose a été ajouté/.test(await p.textContent('#message-charte')), 'et c\'est dit'); await p.evaluate(() => document.getElementById('message-charte').remove());
+await serieJeunes(); await p.click('#qc-non'); await p.waitForTimeout(100); eq(await stocke(), [6, 0, 0], '« Non, des brebis » : rien ne change');
+// appareil plein pendant la réponse, puis Réessayer
+await serieJeunes(); await p.evaluate(() => { Storage.prototype.setItem = function (k, v) { if (k === DB_KEY) throw new DOMException('plein', 'QuotaExceededError'); return window.__set.call(this, k, v); }; }); await p.click('#qc-oui'); await p.waitForTimeout(80); eq(await p.evaluate(() => [DB.brebis.length, DB.agnelles.length]), [6, 0], 'pas enregistré : rien ne bouge');
+await p.evaluate(() => { Storage.prototype.setItem = window.__set; }); await p.waitForTimeout(850); await p.click('#sne-reessayer'); await p.waitForTimeout(100); eq(await stocke(), [4, 0, 2], 'Réessayer : une seule fois'); await p.evaluate(() => document.getElementById('message-charte').remove());
+
 // ---------- 5. Biper des achats ----------
 await depart(false); await p.evaluate(() => render('beliers')); await clic('[data-ajout="achat"]');
 eq([await p.textContent('.ba-cat.active'), await p.inputValue('#ba-date')], ['Béliers', '2026-12-30'], 'ouvert sur les béliers, date du jour');
@@ -74,6 +83,14 @@ await p.fill('#ba-date', '2026-12-15'); await p.dispatchEvent('#ba-date', 'chang
 eq(await p.evaluate(() => { const b = DB.beliers[0]; return [b.dateEntree, motifEntree(b.mouvements[0], b)]; }), ['2026-12-15', 'Achat'], 'achat daté');
 await p.fill('#ba-date', '2027-01-15'); await p.dispatchEvent('#ba-date', 'change'); eq(await p.inputValue('#ba-date'), '2026-12-15', 'date future : refusée');
 await clic('#ba-fini'); eq(await vue(), 'beliers', 'J\'ai fini : la liste');
+
+// ---------- 5 bis. Vendeur : même règle que la création à la main (demandé seulement si la notification EDE est activée), une fois pour tout l'achat, facultatif ----------
+const ede = v => p.evaluate(v => { window.OvilogSync = window.OvilogSync || {}; window.OvilogSync.reglagesAdmin = () => ({ connu: true, data: { notificationEde: v, notifierAPartirDu: '2026-08-01' } }); }, v), prov = () => p.evaluate(() => DB.brebis.slice(1).map(b => b.mouvements[0].provenance || null));
+await depart(false); await ede(false); await clic('[data-ajout="achat"]'); check(!(await p.$('#ba-vendeur')), 'notification désactivée : pas demandé');
+await depart(false); await ede(true); await p.evaluate(() => { DB.acheteurs = ['Éleveur B']; saveData(DB); render('list'); }); await clic('[data-ajout="achat"]'); await biper('250000099951001'); await biper('250000099951002'); eq(await prov(), [null, null], 'facultatif : jamais bloqué');
+await p.selectOption('#ba-vendeur', 'Éleveur B'); await p.waitForTimeout(60); eq(await prov(), ['Éleveur B', 'Éleveur B'], 'choisi après deux bips : tout l\'achat'); await biper('250000099951003'); eq([await prov(), await p.inputValue('#ba-vendeur')], [['Éleveur B', 'Éleveur B', 'Éleveur B'], 'Éleveur B'], 'les bips suivants aussi, sans le redemander');
+await p.selectOption('#ba-vendeur', { label: 'Ajouter…' }); await p.fill('#liste-ajout-input', 'Éleveur C'); await p.click('#liste-ajout-ok'); await p.waitForTimeout(60); await biper('250000099951004'); eq([await prov(), await p.evaluate(() => DB.acheteurs)], [['Éleveur B', 'Éleveur B', 'Éleveur B', 'Éleveur C'], ['Éleveur B', 'Éleveur C']], 'un autre vendeur : les premiers gardent le leur');
+await clic('#ba-annuler'); eq((await prov()).length, 3, 'Annuler le dernier'); await clic('#ba-fini'); await depart(false); await ede(true); await p.evaluate(() => { DB.acheteurs = ['Éleveur B']; saveData(DB); render('list'); }); await clic('[data-ajout="achat"]'); await biper('250000099951005'); await p.selectOption('#ba-vendeur', 'Éleveur B'); await clic('#ba-annuler'); eq((await stocke())[0], 1, 'vendeur choisi après le bip : « Annuler le dernier » marche encore'); await ede(false);
 
 // ---------- 6. Première configuration ----------
 const config = async src => { await p.evaluate(() => { document.querySelectorAll('.modal-overlay, .sheet-overlay').forEach(x => x.remove()); DB = migrateData({}); premconfEtat = null; render('premiere-configuration'); }); await p.fill('#f-premconf-nom', 'Élevage du Test'); await p.fill('#f-premconf-marquage', '000456'); await clic('#btn-premconf-suivant');

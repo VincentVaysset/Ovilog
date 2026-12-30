@@ -31,9 +31,10 @@ Onglets : « Exploitation », « Campagne », « Règles d'élevage », « Liste
 - Pour ces deux cartes, il suffit d'une liste de n° officiels (FR et 11 chiffres). L'export du bâton marche aussi. Ovilog montre ce qu'il a
   compris ; un n° incomplet est montré, à corriger. Un animal déjà dans Ovilog n'est jamais créé deux fois : ses cases vides sont remplies, le reste
   ne change pas. Un animal avec une boucle de la campagne en cours : Ovilog demande si c'est une agnelle.
-- « Donner les n° de travail » (seulement s'il en manque) : Ovilog demande par exemple "la brebis 51056 s'appelle 556 ?". « Oui » : il propose
-  tous les n°, vous corrigez, puis « Confirmer … ». Deux brebis qui auraient le même n° : les cases restent vides, à vous de les remplir.
-  « Non, autrement » : tapez-les, ou « J'ai un fichier ».
+- « Donner les n° de travail » (seulement s'il en manque) : Ovilog montre un exemple par année, comme 51056 → 556.
+  Une année est fausse : décochez-la, ses cases resteront vides. « Continuer » : il propose les n° des autres années, vous corrigez, puis
+  « Confirmer … ». Deux brebis qui auraient le même n° : les cases restent vides, à vous de les remplir. Pour le reste, tapez-les, ou
+  « J'ai un fichier ».
 
 ### « Autres façons (modèles Excel d'Ovilog) »
 

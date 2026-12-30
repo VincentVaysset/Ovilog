@@ -11,7 +11,10 @@ Où : Mobile
 - En haut, avec le bâton : « Biper mon troupeau » (la première campagne seulement) et « Biper des achats » (toute l'année). Choisissez
   « Brebis », « Béliers » ou « Agnelles », puis passez le lecteur : chaque bip est enregistré tout de suite. Un animal « Déjà bipée » ou
   « Déjà dans Ovilog » n'est pas ajouté. Une erreur : « Annuler le dernier ». À la fin : « J'ai fini ».
-- Des brebis sans n° de travail ? Après « J'ai fini », Ovilog les propose ; vous corrigez et confirmez, ou « Plus tard ».
+- Vous pouvez biper sans réseau et fermer l'appli : tout est gardé, vous reprenez où vous en étiez.
+- Une boucle de la campagne en cours bipée dans « Brebis » : c'est sans doute une agnelle. Continuez, Ovilog vous le demande à la fin.
+- Des brebis sans n° de travail ? Après « J'ai fini », Ovilog montre un exemple par année ; décochez une année fausse, puis « Continuer ».
+  Vous corrigez et confirmez, ou « Plus tard ».
 - Rond « + » en bas : écran « Nouvelle brebis » (« Scanner ou saisir le n° »). Sans date d'entrée, la fiche indique
   « Date d'entrée : inconnue ». La première campagne, dites si c'est « Inventaire de départ », « Achat » ou « Né ici, oublié » (facultatif).
 

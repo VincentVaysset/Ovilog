@@ -43,7 +43,7 @@ for (const pc of [false, true]) {
     debut: document.getElementById('f-premconf-debut').value, fin: document.getElementById('f-premconf-fin').value, nomCamp: document.getElementById('premconf-nom-campagne').classList.contains('hidden'), info: document.querySelector('#premconf-campagne .info').textContent,
     boutons: [...document.querySelectorAll('.mn-barre .btn')].map(b => b.textContent) }));
   eq([e2.etape, e2.titre], ['Étape 2 sur ' + total, 'Vos données'], nom + ' : étape 2');
-  eq(e2.options, (/mobile/i.test(nom) ? ['Biper mes brebis'] : []).concat(['J\'ai un fichier', 'Restaurer une sauvegarde', 'Plus tard*']), nom + ' : options (biper au téléphone seulement)');
+  eq(e2.options, (/mobile/i.test(nom) ? ['Biper mes brebis'] : []).concat(['J\'ai un fichier', 'Restaurer une sauvegarde', 'Plus tard']), nom + ' : rien de coché ; options (biper au téléphone seulement)');
   eq([e2.debut, e2.fin, e2.nomCamp], ['', '', true], nom + ' : dates VIDES, aucun pré-remplissage, aucun nom de campagne tant qu\'elles ne sont pas valides');
   eq(e2.info, "Nommée d'après l'année de fin. Dates modifiables, elles servent aux bilans et exports.", nom + ' : ligne d\'information');
   eq(e2.boutons, ['Retour', pc ? 'Terminer' : 'Continuer'], nom + ' : Retour / ' + (pc ? 'Terminer' : 'Continuer'));
@@ -51,6 +51,9 @@ for (const pc of [false, true]) {
   // champs obligatoires
   await page.click('#btn-premconf-suivant');
   check(await lire(page, () => document.querySelectorAll('#premconf-dates-msg [data-erreur]').length > 0 && document.querySelector('.assistant-tete .stp').textContent.startsWith('Étape 2')), nom + ' : dates vides : message et on reste sur l\'étape');
+  await dates(page, '2026-10-01', '2027-09-30'); await page.click('#btn-premconf-suivant');
+  check(/Touchez une des réponses/.test(await lire(page, () => document.getElementById('premconf-source-msg').textContent)) && await lire(page, () => document.querySelector('.assistant-tete .stp').textContent.startsWith('Étape 2') && window.__saves === 0), nom + ' : rien choisi : Ovilog demande de choisir');
+  await page.click('.assistant-option[data-source="zero"]'); await dates(page, '', '');
   await dates(page, '2026-10-01', '');
   await page.click('#btn-premconf-suivant');
   check(/date de fin/.test(await lire(page, () => document.getElementById('premconf-dates-msg').textContent)) && await lire(page, () => document.querySelector('.assistant-tete .stp').textContent.startsWith('Étape 2')), nom + ' : fin manquante : bloqué');
@@ -120,7 +123,7 @@ for (const pc of [false, true]) {
 // ---------------- étape lecteur ignorable (« Plus tard »), et issues de l'étape 2 (fichier, sauvegarde JSON)
 {
   const { page } = await ouvrir(false);
-  await page.click('#btn-premconf-suivant'); await page.click('#qc-oui'); await dates(page, '2026-10-01', '2027-09-30'); await page.click('#btn-premconf-suivant');
+  await page.click('#btn-premconf-suivant'); await page.click('#qc-oui'); await page.click('.assistant-option[data-source="zero"]'); await dates(page, '2026-10-01', '2027-09-30'); await page.click('#btn-premconf-suivant');
   await page.click('#btn-premconf-retour');          // « Plus tard » : on termine sans lecteur
   await page.waitForFunction(() => currentView === 'home');
   eq(await lire(page, () => [DB.lecteurBluetooth, DB.campagneDateFin]), [null, '2027-09-30'], 'mobile : « Plus tard » ignore le lecteur et termine quand même');

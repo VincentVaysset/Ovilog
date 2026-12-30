@@ -22,7 +22,8 @@ Où : PC
   - Un doute ? Ovilog pose ses questions sur une seule page, avec sa réponse déjà cochée. Regardez, puis « C'est bon, continuer ».
     Pour ce genre de fichier, il retient où sont les colonnes, l'unité du lait et les zéros ; « Changer » les redemande. Il ne retient
     jamais le n° ni la date du contrôle : il les demande à chaque fichier qui ne les dit pas.
-  - Quel contrôle ? Touchez son n°. Les contrôles prévus dans Paramètres sont montrés ; « Autre » donne les suivants.
+  - Quel contrôle ? Touchez son n°. Les contrôles prévus dans Paramètres sont montrés ; « Autre » donne les suivants. Celui qu'Ovilog
+    devine porte le mot « proposé » : c'est à vous de le toucher.
   - Vous voyez ensuite ce qui sera enregistré. Rien n'est écrit avant « Enregistrer … ». Mauvais fichier : « Annuler ».
   - « Ce n'est pas ça » : Ovilog redemande où sont le n°, le lait et les dates.
   - Le fichier a perdu le 0 du début des n° (0034 devenu 34) : une question pour tout le fichier. Entre 117 et 0117, Ovilog propose

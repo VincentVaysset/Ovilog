@@ -77,13 +77,22 @@ eq(await questions(), ['Quel contrôle, et quelle date ?'], 'n° du contrôle re
 await toucher('Quel contrôle', 'C3'); await p.fill('.ic-date', '2027-05-14'); await clic('#ic-continuer'); eq(await titre(), 'Contrôle laitier n° 3 du 14/05/2027 · campagne 2027', 'le contrôle choisi');
 
 // ---------- 2. « Quel contrôle ? » : les contrôles prévus, puis « Autre » ----------
-const visibles = () => p.$$eval('#ic-q-controle .opt-btn:not(.hidden)', l => l.map(x => x.innerText.trim())), simple = CAS[0][1](2, T.map((t, i) => [t, 1200 + i * 20]));
+const visibles = () => p.$$eval('#ic-q-controle .opt-btn:not(.hidden)', l => l.map(x => x.querySelector('b').textContent)), simple = CAS[0][1](2, T.map((t, i) => [t, 1200 + i * 20]));
 await troupeau({ vide: true }); await deposer('a.xlsx', simple); eq(await visibles(), ['C1', 'C2', 'C3', 'Autre'], 'CLS, 3 prévus');
 await p.click('.ic-autre-n'); eq(await visibles(), ['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8'], '« Autre » ouvre jusqu\'à C8'); await toucher('Quel contrôle', 'C5'); await p.fill('.ic-date', '2027-05-14'); await clic('#ic-continuer'); check(/n° 5 du 14\/05\/2027/.test(await titre()), 'C5 choisi');
 await troupeau({ vide: true, exploitation: { typeSuivi: 'clo', nbControlesSuivi: 6 } }); await deposer('a.xlsx', simple); eq((await visibles()).join(' '), 'C1 C2 C3 C4 C5 C6 Autre', 'CLO, 6 prévus');
 await troupeau({ vide: true, exploitation: { typeSuivi: null } }); await deposer('a.xlsx', simple); eq((await visibles()).join(' '), 'C1 C2 C3 C4 C5 C6 C7 C8', 'suivi pas réglé : tous');
 await troupeau({ vide: true }); await deposer('a.xlsx', [['Contrôle n° 4 du 14/05/2027'], [], ...simple]); check((await visibles()).includes('C8') && await texte('#ic-q-controle .selected') === 'C4', 'C4 écrit dans le fichier : montré, coché');
-await deposer('a.xlsx', CAS[4][1](2, T.map((t, i) => [t, 1200 + i * 20]))); eq(await p.$$eval('#ic-q-controle-premier .opt-btn:not(.hidden)', l => l.map(x => x.innerText.trim())), ['C1', 'C2', 'C3', 'Autre'], 'même chose pour « Le lait du …, c\'est quel contrôle ? »');
+await deposer('a.xlsx', CAS[4][1](2, T.map((t, i) => [t, 1200 + i * 20]))); eq(await p.$$eval('#ic-q-controle-premier .opt-btn:not(.hidden)', l => l.map(x => x.querySelector('b').textContent)), ['C1', 'C2', 'C3', 'Autre'], 'même chose pour « Le lait du …, c\'est quel contrôle ? »');
+
+// « C'est bon, continuer » sans rien toucher : rien n'est décidé seul, le n° deviné est seulement marqué « proposé »
+const bas = () => texte('#ic-message'), reste = async m => check(await est('#ic-questions') && !(await est('#ic-apercu')), m + ' : la question reste');
+const clair = [['N° brebis', 'Lait à la traite'], ...simple.slice(1)];
+await troupeau(); await deposer('a.xlsx', clair); eq([await p.$$eval('#ic-q-controle .selected', l => l.length), await p.$$eval('#ic-q-controle .opt-btn', l => l.filter(x => /proposé/.test(x.textContent)).map(x => x.querySelector('b').textContent)), await p.inputValue('.ic-date')], [0, ['C2'], ''], 'rien de coché');
+await clic('#ic-continuer'); eq(await bas(), 'Touchez le n° du contrôle et tapez sa date.', 'ni n°, ni date'); await reste('ni n°, ni date'); await clic('#ic-sans-date'); eq(await bas(), 'Touchez le n° du contrôle.', '« sans la date » ne choisit pas le n° non plus');
+await toucher('Quel contrôle', 'C1'); eq(await p.inputValue('.ic-date'), '2027-02-12', 'C1 déjà enregistré : sa date'); await toucher('Quel contrôle', 'C2'); eq(await p.inputValue('.ic-date'), '', 'C2 : pas de date connue, jamais celle du C1');
+await clic('#ic-continuer'); eq(await bas(), 'Tapez la date, ou touchez « Continuer sans la date ».', 'pas de date'); await reste('pas de date');
+await deposer('a.xlsx', CAS[4][1](2, T.map((t, i) => [t, 1200 + i * 20]))); await clic('#ic-continuer'); check(/^Répondez d'abord : Le lait du 26\/03\/2027, c'est quel contrôle/.test(await bas()), 'date pour titre : ' + await bas()); await reste('date pour titre');
 
 // ---------- 3. Fichier corrigé : rien sans réponse, et la réponse ne vaut que pour ce qui était affiché ----------
 const deux = (a, c) => [['N° brebis', 'C1 du 12/02/2027 traite (mL)', 'C2 du 26/03/2027 traite (mL)'], ...T.map((t, i) => [t, String(a + i * 20), String(c + i * 20)])];
