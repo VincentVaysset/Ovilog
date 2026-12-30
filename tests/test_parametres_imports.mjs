@@ -21,7 +21,7 @@ const jeu = (typeSuivi) => page.evaluate((ts) => {
   DB.campagneDebut = 2026; DB.campagneInitialisee = true; DB.exploitation = { ...DB.exploitation, typeSuivi: ts };
   const b = (n, court) => ({ id: 'b' + n, eid: '250 0000121' + n, statut: 'active', numeroCourtTravailSieol: court || null, mouvements: [], sanitaire: [], echographies: [], notes: [], agnelages: [], createdAt: 1 });
   DB.brebis = [b('51001', null), b('51002', null)];
-  parametresTab = 'imports'; render('parametres');
+  parametresTab = 'imports'; renderParametresImports.autres = true; render('parametres');
 }, typeSuivi);
 const attendreApercus = () => page.waitForFunction(() => document.querySelectorAll('.prm-import').length > 0 && [...document.querySelectorAll('.prm-apercu')].every(z => z.querySelector('table')), null, { timeout: 15000 });
 const apercu = (cle) => page.evaluate(c => ({ th: [...document.querySelectorAll(`#apercu-${c} th`)].map(e => e.textContent), td: [...document.querySelectorAll(`#apercu-${c} td`)].map(e => e.textContent) }), cle);
@@ -93,12 +93,12 @@ if (modeleCorr) {
   eq(await page.evaluate(() => currentView), 'parametres', 'retour sur Paramètres après l\'import');
   const mem = await page.evaluate(() => JSON.parse(localStorage.getItem('ovilog_derniers_imports')));
   check(mem['correspondance-sieol'] && mem['correspondance-sieol'].lignes === 2 && mem['correspondance-sieol'].campagne === null, 'état mémorisé (2 lignes, pas de campagne) : ' + JSON.stringify(mem));
-  await page.evaluate(() => { parametresTab = 'imports'; render('parametres'); }); await attendreApercus();
+  await page.evaluate(() => { parametresTab = 'imports'; renderParametresImports.autres = true; render('parametres'); }); await attendreApercus();
   check(/^\d\d\/\d\d\/\d{4} · 2 lignes$/.test(await page.evaluate(() => document.getElementById('dernier-correspondance-sieol').textContent)), 'dernier import affiché : ' + await page.evaluate(() => document.getElementById('dernier-correspondance-sieol').textContent));
   console.log('OK 5 : import réel du modèle Correspondance SIEOL -> « dernier import » mémorisé et affiché.');
 } else console.log('SKIP 5 : modèles d\'origine absents de ce poste');
 // ---- 6. mémoire directe avec campagne
-await page.evaluate(() => { noterDernierImport('lactation', 2026, 1); noterDernierImport('controle-laitier', 2026, 351); parametresTab = 'imports'; render('parametres'); }); await attendreApercus();
+await page.evaluate(() => { noterDernierImport('lactation', 2026, 1); noterDernierImport('controle-laitier', 2026, 351); parametresTab = 'imports'; renderParametresImports.autres = true; render('parametres'); }); await attendreApercus();
 eq(await page.evaluate(() => [document.getElementById('dernier-lactation').textContent.replace(/^\d\d\/\d\d\/\d{4}/, 'D'), document.getElementById('dernier-controle-laitier').textContent.replace(/^\d\d\/\d\d\/\d{4}/, 'D')]), ['D · campagne 2027 · 1 ligne', 'D · campagne 2027 · 351 lignes'], 'format avec campagne et pluriel');
 console.log('OK 6 : format « date · campagne · lignes ».');
 

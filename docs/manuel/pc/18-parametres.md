@@ -22,6 +22,21 @@ Onglets : « Exploitation », « Campagne », « Règles d'élevage », « Liste
 
 ## Imports
 
+- « J'ai reçu un document du technicien » : déposez le fichier tel que vous l'avez reçu, Excel, CSV ou PDF. Ovilog trouve ce que c'est et ouvre
+  le bon écran. Pas de fichier : « Je n'ai que le papier ».
+- « Je démarre avec mon troupeau » (la première campagne seulement) : « Biper mes brebis au téléphone », « J'ai un fichier » ou « Coller ou
+  taper les n° ». Ces animaux comptent présents depuis le début de la campagne.
+- « J'ai acheté des animaux » : « J'ai le fichier du vendeur », « Les biper au téléphone » ou « Coller ou taper les n° ». La date d'achat est
+  celle du jour, à changer si besoin.
+- Pour ces deux cartes, il suffit d'une liste de n° officiels (FR et 11 chiffres). L'export du bâton marche aussi. Ovilog montre ce qu'il a
+  compris ; un n° incomplet est montré, à corriger. Un animal déjà dans Ovilog n'est jamais créé deux fois : ses cases vides sont remplies, le reste
+  ne change pas. Un animal avec une boucle de la campagne en cours : Ovilog demande si c'est une agnelle.
+- « Donner les n° de travail » (seulement s'il en manque) : Ovilog demande par exemple "la brebis 51056 s'appelle 556 ?". « Oui » : il propose
+  tous les n°, vous corrigez, puis « Confirmer … ». Deux brebis qui auraient le même n° : les cases restent vides, à vous de les remplir.
+  « Non, autrement » : tapez-les, ou « J'ai un fichier ».
+
+### « Autres façons (modèles Excel d'Ovilog) »
+
 - Une carte par fichier : « N° de travail », « Contrôle laitier », « Lactation », « Nouveaux animaux », « Inséminations »,
   « Bilan de lactation · PDF SIEOL » et « Cellules par brebis · CLS » (suivi CLS).
 - Chaque carte : « Télécharger le modèle » et « Mode d'emploi » (une feuille PDF).

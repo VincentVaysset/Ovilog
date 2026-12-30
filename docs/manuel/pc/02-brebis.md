@@ -5,6 +5,7 @@ Où : PC
 ## La liste
 
 - Onglets « Actives » et « Sorties ». Tableau triable ; tapez un n° pour filtrer.
+- « Importer », en haut : une liste de brebis à ajouter (fichier, ou n° collés). Même bouton sur Béliers et Agnelles.
 
 ## La fiche
 

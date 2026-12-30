@@ -110,7 +110,7 @@ const ENTETE = 'num_controle;date_controle;lait_total;lait_controle;nb_brebis;nb
   + [1, 2, 3, 4, 5, 6, 7, 8, 9, 11].map(x => `ano${x}_ant;ano${x}_adu;ano${x}_troupeau`).join(';');
 const ligne = (c, date, tank, eprouv, nbB, coef, nbA, nbD, mtT, mjT, ano8) => [c, date, tank, eprouv, nbB, 0, coef, nbA, nbD, '1,00', '2,00', '3,00', 1000, 1100, mtT, 1500, 1600, mjT, ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 11].flatMap(x => x === 8 ? [0, ano8, ano8] : [0, 0, 0])].join(';');
 async function importer(p, csv, choix) {
-  await p.evaluate(() => { parametresTab = 'imports'; render('parametres'); });
+  await p.evaluate(() => { parametresTab = 'imports'; renderParametresImports.autres = true; render('parametres'); });
   await p.waitForTimeout(850); await p.click('#btn-import-controle-laitier');
   await p.setInputFiles('#depot-fichier', { name: 'resume.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await p.waitForSelector('#ic-questions'); await p.click('#ic-q-campagne .ic-choix >> nth=0'); await p.waitForTimeout(850); await p.click('#ic-continuer');   // contrôle de la campagne précédente : demandé

@@ -25,7 +25,7 @@ await p.evaluate(() => {
   DB.brebis = []; DB.beliers = []; DB.agnelles = []; DB.lots = []; DB.registre = { brebis: {}, beliers: {}, agnelles: {} };
   window.__f = [];
   saveOrShareBinaryFile = async (n, b) => { if (exportCapture) { exportCapture.terminer(); return; } window.__f.push({ n, b: Array.from(b) }); if (triExportFin) { const f = triExportFin; triExportFin = null; setTimeout(f, 0); } };
-  parametresTab = 'imports'; render('parametres');
+  parametresTab = 'imports'; renderParametresImports.autres = true; render('parametres');
 });
 await p.waitForTimeout(600);
 const texte = mots => mots.join(' ');

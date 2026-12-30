@@ -35,7 +35,7 @@ console.log('OK 1 Contrôle laitier PC et mobile : « Importer » sur PC, ligne 
 
 // ================================================================ 2. Paramètres › Imports (PC) : carte, écran intact, retour, import complet
 const pc = await ouvrir(true);
-await pc.evaluate(() => { parametresTab = 'imports'; render('parametres'); });
+await pc.evaluate(() => { parametresTab = 'imports'; renderParametresImports.autres = true; render('parametres'); });
 await pc.waitForSelector('#import-controle-laitier');
 eq(await pc.evaluate(() => [document.querySelector('#import-controle-laitier .prm-titre').textContent, [...document.querySelectorAll('#import-controle-laitier .btn-primary')].map(b => b.textContent)]), ['Contrôle laitier', ['Importer']], 'UNE carte « Contrôle laitier », un seul bouton d\'import');
 // l'ancien écran SIEOL n'est plus ouvert par aucun bouton ; il reste jusqu'à la validation du nouvel écran (test_import_controle_laitier) : toujours intact

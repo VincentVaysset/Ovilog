@@ -2,6 +2,7 @@
 
 Où : PC
 
+- « Importer », en haut : une liste à ajouter (fichier du vendeur, ou n° collés).
 - Fiche : pastilles « Gardée (renouvellement) » ou « Acheté », origine de naissance (« Né IA »…), tuiles classe de la mère, lactation de la
   mère N-1, ISOL du père. Naissance : la date si elle est connue, sinon « campagne … » d'après le n° (un agneau né en novembre est de la
   campagne suivante). Onglets « Vue d'ensemble », « Sanitaire », « Mouvements ».
