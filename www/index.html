@@ -34024,14 +34024,15 @@ function colonneDuNumero(f, T, fin, doc, ctx) {
   const L = f.lignes.slice(T.fin + 1, fin).filter(r => r.some(c => !caseVide(c))), large = L.reduce((m, r) => Math.max(m, r.length), 0);
   if (!(ctx.brebis || []).length || !L.length) return;
   const actuelle = ['officiel', 'eid', 'travail', 'complet', 'ordre'].map(k => T.cols[k]).filter(i => i !== undefined), part = i => L.filter(r => connuTroupeau(ctx, r[i])).length / L.length;
-  if (!ctx.forcer && actuelle.some(i => part(i) >= 0.2)) return;
+  if (!ctx.forcer && !doc.montrer && actuelle.some(i => part(i) >= 0.2)) return;
   const pris = new Set(T.laits.map(c => c.i).concat(T.codes.map(c => c.i), actuelle)), P = Array.from({ length: large }, (x, i) => i).filter(i => !pris.has(i)).map(i => ({ i, p: part(i), d: new Set(L.map(r => texteCase(r[i]))).size / L.length })).filter(x => x.p >= 0.6 && x.d > 0.7).sort((a, b) => b.p - a.p);
   if (!P.length) return;
   const nom = i => (T.titres && texteCase(f.lignes[T.fin][i])) || 'colonne ' + (i + 1), vague = i => /^(n|no|num|numero|nos)$/.test(titreImport(nom(i)));
   let choisi = P[0];
-  if (ctx.forcer || actuelle.length || !(vague(choisi.i) && choisi.p >= 0.8)) {
-    const rep = doc.demander('numero:colonne', 'Où est le n° de la brebis ?', P.map(x => x.i).concat(actuelle).map(i => ({ valeur: titreImport(nom(i)), libelle: nom(i), exemples: L.map(r => texteCase(r[i])).filter(Boolean).slice(0, 3) })), titreImport(nom(choisi.i)));
-    choisi = P.concat(actuelle.map(i => ({ i }))).find(x => titreImport(nom(x.i)) === rep) || choisi;
+  if (ctx.forcer || doc.montrer || actuelle.length || !(vague(choisi.i) && choisi.p >= 0.8)) {
+    const I = P.map(x => x.i).concat(actuelle), V = valeursColonnes(I.map(nom));
+    const rep = doc.demander('numero:colonne', 'Où est le n° de la brebis ?', I.map((i, k) => ({ valeur: V[k], libelle: nom(i), exemples: L.map(r => texteCase(r[i])).filter(Boolean).slice(0, 3) })), V[0]);
+    if (V.includes(rep)) choisi = { i: I[V.indexOf(rep)] };
   }
   ['officiel', 'eid', 'travail', 'complet', 'ordre'].forEach(k => { delete T.cols[k]; delete doc.colonnes[k]; });
   T.cols.travail = choisi.i; doc.colonnes.travail = nom(choisi.i); doc.ignorees = doc.ignorees.filter(x => x !== nom(choisi.i));
@@ -34050,13 +34051,19 @@ function nouveauDocument(f, T, ctx) {
   const retenues = (ctx.reponses || {})[doc.signature] || {}, dites = (ctx.dites || {})[doc.cle] || {};
   doc.demander = (cle, texte, choix, propose, contredite) => {
     if (dites[cle] !== undefined) return dites[cle];
-    if (retenues[cle] !== undefined && !contredite) { if (!doc.retenues.some(x => x.cle === cle)) doc.retenues.push({ cle, libelle: (choix.find(c => c.valeur === retenues[cle]) || { libelle: String(retenues[cle]) }).libelle }); return retenues[cle]; }
+    if (!contredite && choix.some(c => c.valeur === retenues[cle])) { if (!doc.retenues.some(x => x.cle === cle)) doc.retenues.push({ cle, libelle: (choix.find(c => c.valeur === retenues[cle]) || { libelle: String(retenues[cle]) }).libelle }); return retenues[cle]; }
     if (!doc.questions.some(q => q.cle === cle)) doc.questions.push({ cle, texte, choix, propose: propose === undefined ? null : propose });
     return propose === undefined ? null : propose;
   };
   return doc;
 }
 // Lignes de bêtes d'un tableau ; totaux, lignes sans n° et n° illisibles mis de côté AVEC leur motif
+/* Valeur de chaque colonne proposée dans une question. Elle décrit le GENRE de fichier : le titre, sans ses chiffres (une date, un n° de contrôle changent d'un fichier à
+   l'autre). Deux colonnes pareilles, ou sans titre = leur place dans CE fichier (« col:… »), jamais retenue pour le suivant. */
+function valeursColonnes(noms) {
+  const formes = noms.map(n => (/^colonne \d+$/.test(n) ? '' : titreImport(n).replace(/\d+/g, '#')));
+  return formes.map((x, k) => (x && formes.filter(y => y === x).length === 1 ? x : 'col:' + k));
+}
 function lignesDeBetes(f, T, fin, doc, ctx) {
   const res = [], ID = ['officiel', 'eid', 'travail', 'complet', 'ordre'].filter(k => T.cols[k] !== undefined);
   // « numero_officiel » du Bilan CSV porte en fait le n° de travail : le contenu décide, pas le titre
@@ -34144,33 +34151,42 @@ function enteteControle(f, T, ctx) {
   if (!date && !sures.size && !autres.size && f.fichier) { sures.clear(); autres.clear(); const avant = nums.size; lire(f.fichier.replace(/\.[a-z]{3,4}$/i, '').replace(/_/g, ' '), ''); date = seule(sures) || seule(autres); if (!avant) controle = seule(nums); }
   return { date, controle };
 }
+/* N° de contrôle PROPOSÉ (jamais décidé) d'après les dates du fichier : celui de la même date déjà dans Ovilog, sinon le suivant ; une date d'avant un contrôle déjà
+   enregistré ne dit rien = rien de proposé. */
+function controleProposeImport(dates, ctx) {
+  const connus = ctx.datesConnues || {}, suivant = ctx.controlePropose === undefined && dates.length ? 1 : ctx.controlePropose || undefined, L = Object.values(connus);
+  for (let k = 0; k < dates.length; k++) { const n = Object.keys(connus).find(x => connus[x] === dates[k]); if (n) return Number(n) - k >= 1 ? Number(n) - k : undefined; }
+  return dates.length && (L.some(d => d >= dates[0]) || (dates.length > 1 && L.length < suivant - 1)) ? undefined : suivant;
+}
 function lireCahier(f, T, fin, doc, ctx) {
   const L = lignesDeBetes(f, T, fin, doc, ctx);
-  if (ctx.forcer) { T.laits.length = 0; T.codes.length = 0; }   // « Ce n'est pas ça » : le lait est redemandé
+  if (ctx.forcer || doc.montrer) { T.laits.length = 0; T.codes.length = 0; }   // « Ce n'est pas ça » : le lait est redemandé
   // titres inconnus : la colonne du lait est demandée, avec la plus probable proposée
   if (!T.laits.length) {
     const g = devinerCahier(L.map(o => o.r), ctx), possibles = g.P.filter(p => p.nb && !Object.values(T.cols).includes(p.i) && p.nombres > 0.5), nomCol = p => (T.titres && texteCase(f.lignes[T.fin][p.i])) || 'colonne ' + (p.i + 1);
-    const rep = doc.demander('lait:colonne', 'Où est le lait dans ce fichier ?', possibles.map(p => ({ valeur: titreImport(nomCol(p)), libelle: nomCol(p), exemples: p.exemples })), g.laits.length ? titreImport(nomCol(g.laits[0])) : undefined), col = possibles.find(p => titreImport(nomCol(p)) === rep);
+    const V = valeursColonnes(possibles.map(nomCol)), rep = doc.demander('lait:colonne', 'Où est le lait dans ce fichier ?', possibles.map((p, k) => ({ valeur: V[k], libelle: nomCol(p), exemples: p.exemples })), g.laits.length ? V[possibles.indexOf(g.laits[0])] : undefined), col = possibles[V.indexOf(rep)];
     const suite = col && g.laits.includes(col) ? g.laits : col ? [col] : [];
-    suite.forEach((p, k) => T.laits.push({ i: p.i, n: suite.length > 1 ? k + 1 : null, titre: nomCol(p), dit: true }));
+    suite.forEach((p, k) => T.laits.push({ i: p.i, n: suite.length > 1 ? k + 1 : null, suppose: suite.length > 1, titre: nomCol(p), dit: true }));   // plusieurs colonnes : C1, C2… à confirmer dessous
     g.codes.filter(c => suite.some(p => p.i === c.de)).forEach(c => T.codes.push({ i: c.i, de: c.de, n: (T.laits.find(l => l.i === c.de) || {}).n }));
   }
   // « Lait 1, Lait 2, Lait 3 » : trois contrôles, ou plusieurs mesures du même ? Une seule question
-  const supposes = T.laits.filter(c => c.suppose);
-  if (supposes.length && doc.demander('controle:numeros', supposes.map(c => '« ' + c.titre + ' »').join(', ') + (supposes.length > 1 ? ' : ce sont les contrôles ' : ' : c\'est le contrôle ') + supposes.map(c => 'C' + c.n).join(', ') + ' ?', [{ valeur: 'oui', libelle: 'Oui' }, { valeur: 'non', libelle: 'Non' }], 'oui') === 'non') supposes.forEach(c => { c.n = null; });
+  const supposes = T.laits.filter(c => c.suppose), sansN = c => { T.codes.forEach(x => { if (x.de === null && x.n === c.n) x.de = c.i; }); c.n = null; };
+  // une seule colonne « Lait 1 » : le n° du titre ne dit pas quel contrôle c'est (le même titre revient chaque mois) ; « Quel contrôle ? » est posée à chaque fichier
+  if (T.laits.length === 1 && supposes.length === 1) { doc.numeroTitre = supposes[0].n; sansN(supposes[0]); }
+  else if (supposes.length && doc.demander('controle:numeros', supposes.map(c => '« ' + c.titre + ' »').join(', ') + (supposes.length > 1 ? ' : ce sont les contrôles ' : ' : c\'est le contrôle ') + supposes.map(c => 'C' + c.n).join(', ') + ' ?', [{ valeur: 'oui', libelle: 'Oui' }, { valeur: 'non', libelle: 'Non' }], 'oui') === 'non') supposes.forEach(sansN);
   // deux colonnes de lait pour un même contrôle : laquelle ?
   const long = T.cols.controle !== undefined, parN = {};
   T.laits.forEach(c => { const n = c.date ? 'd' + c.date : c.n === null ? 'x' : c.n; (parN[n] = parN[n] || []).push(c); });
   let laits = T.laits;
   if (Object.values(parN).some(l => l.length > 1)) {
-    const rangs = Object.values(parN).find(l => l.length > 1), forme = c => titreImport(c.titre).replace(/\d+/g, '#');
+    const rangs = Object.values(parN).find(l => l.length > 1), V = valeursColonnes(rangs.map(c => c.titre));
     const propose = rangs.find(c => c.traite) || rangs.find(c => !c.jour);
     // un seul titre dit « traite », tous les autres disent « jour » : c'est clair, pas de question (29/12/2026)
     const claire = l => { const t = l.filter(c => c.traite && !c.jour); return t.length === 1 && l.every(c => c === t[0] || (c.jour && !c.traite)) ? t[0] : null; };
     if (Object.values(parN).every(l => l.length === 1 || claire(l))) laits = Object.values(parN).map(l => (l.length === 1 ? l[0] : claire(l)));
     else {
-    const rep = doc.demander('lait:laquelle', 'Laquelle est le lait du contrôle, à la traite ?', rangs.map(c => ({ valeur: forme(c), libelle: c.titre, exemples: exemplesColonne(L, c.i) })), propose && rangs.filter(c => forme(c) === forme(propose)).length === 1 ? forme(propose) : undefined);
-    laits = Object.values(parN).map(l => (l.length === 1 ? l[0] : l.find(c => forme(c) === rep))).filter(Boolean);
+    const rep = doc.demander('lait:laquelle', 'Laquelle est le lait du contrôle, à la traite ?', rangs.map((c, k) => ({ valeur: V[k], libelle: c.titre, exemples: exemplesColonne(L, c.i) })), propose ? V[rangs.indexOf(propose)] : undefined);
+    laits = Object.values(parN).map(l => { if (l.length === 1) return l[0]; const W = valeursColonnes(l.map(c => c.titre)), c = l[W.indexOf(rep)]; if (rep && !c) doc.avis.push('Lait laissé de côté, colonne pas trouvée : ' + l.map(x => x.titre).join(', ') + '.'); return c; }).filter(Boolean);
     if (rep) laits.forEach(c => { c.dit = true; });
     }
   }
@@ -34189,7 +34205,7 @@ function lireCahier(f, T, fin, doc, ctx) {
   if (parDate.length) {
     const R = ctx.resumes || [], trouve = d => (R.find(r => r.date === d) || {}).controle;
     if (parDate.every(c => trouve(c.date))) parDate.forEach(c => { c.n = trouve(c.date); });
-    else { const rep = doc.demander('controle:premier', 'Le lait du ' + formatDateFr(parDate[0].date) + ', c\'est quel contrôle ?', Array.from({ length: CONTROLES_IMPORT_MAX }, (x, k) => ({ valeur: k + 1, libelle: 'C' + (k + 1) })), 1); parDate.forEach((c, k) => { c.n = Number(rep) + k; }); }
+    else { const rep = doc.demander('controle:premier', 'Le lait du ' + formatDateFr(parDate[0].date) + ', c\'est quel contrôle ?', Array.from({ length: Math.max(1, CONTROLES_IMPORT_MAX - parDate.length + 1) }, (x, k) => ({ valeur: k + 1, libelle: 'C' + (k + 1) })), controleProposeImport(parDate.map(c => c.date), ctx)); parDate.forEach((c, k) => { c.n = Number(rep) + k; }); }
     parDate.forEach(c => dit(c.n, c.date));
   }
   laits.filter(c => c.n !== null && c.date).forEach(c => dit(c.n, c.date));   // « C1 du 12/02/2027 »
@@ -34231,7 +34247,7 @@ function lireCahier(f, T, fin, doc, ctx) {
     doc.lignes.forEach(e => { delete e.vus; });
     doc.long = true;
   } else {
-    if (laits.some(c => c.n === null)) { const connus = ctx.datesConnues || {}, memeDate = Object.keys(connus).find(n => entete.date && connus[n] === entete.date); const rep = doc.demander('controle:lequel', 'Quel contrôle est-ce ?', Array.from({ length: CONTROLES_IMPORT_MAX }, (x, k) => ({ valeur: k + 1, libelle: 'C' + (k + 1) })), entete.controle || (memeDate ? Number(memeDate) : ctx.controlePropose)); laits.forEach(c => { if (c.n === null) c.n = rep ? Number(rep) : null; }); }
+    if (laits.some(c => c.n === null)) { const memeDate = entete.date && Object.values(ctx.datesConnues || {}).includes(entete.date); const rep = doc.demander('controle:lequel', 'Quel contrôle est-ce ?', Array.from({ length: CONTROLES_IMPORT_MAX }, (x, k) => ({ valeur: k + 1, libelle: 'C' + (k + 1) })), entete.controle || (doc.numeroTitre && !memeDate && doc.numeroTitre !== ctx.controlePropose ? undefined : controleProposeImport(entete.date ? [entete.date] : [], ctx)) || undefined); laits.forEach(c => { if (c.n === null) c.n = rep ? Number(rep) : null; }); }
     L.forEach((o, k) => {
       const e = Object.assign({}, o, lireRepro(o, T, datesMb, k), { controles: {} });
       laits.forEach(c => { const x = lireControle(o, c); if (x.zero) zeros++; noterBrut(e, c.n, x); if (c.n !== null && (x.ml !== null || x.code !== null)) e.controles[c.n] = { ml: x.ml, code: x.code }; });
@@ -34445,7 +34461,7 @@ function analyserImport(fichier, ctx) {
         if (eids && eids === f.lignes.length) tables.push({ f, T: Object.assign(reconnaitreColonnes(['eid'], [], DOCUMENTS_IMPORT.find(D => D.genre === 'baton')), { titres: null, ligne: -1, fin: -1 }), fin: f.lignes.length });
         for (let debut = 0; !tables.length && debut < Math.min(2, f.lignes.length); debut++) {
           const g = devinerCahier(f.lignes.slice(debut), ctx); if (!g.id || !g.laits.length) continue;
-          const T = { D: DOCUMENTS_IMPORT[0], cols: { travail: g.id.i }, laits: g.laits.map((p, k) => ({ i: p.i, n: k + 1, titre: 'colonne ' + (p.i + 1), dit: true })), codes: g.codes.map(c => ({ i: c.i, de: c.de, n: null })), anomalies: [], pris: new Set(), titres: null, ligne: debut - 1, fin: debut - 1, id: true };
+          const T = { D: DOCUMENTS_IMPORT[0], cols: { travail: g.id.i }, laits: g.laits.map((p, k) => ({ i: p.i, n: g.laits.length > 1 ? k + 1 : null, titre: 'colonne ' + (p.i + 1), dit: true })), codes: g.codes.map(c => ({ i: c.i, de: c.de, n: null })), anomalies: [], pris: new Set(), titres: null, ligne: debut - 1, fin: debut - 1, id: true };
           g.titres = debut > 0; tables.push({ f, T, fin: f.lignes.length, devine: g });
         }
       }
@@ -34458,7 +34474,8 @@ function analyserImport(fichier, ctx) {
     tables.forEach(({ f: g, T, fin, devine }) => {
       const doc = nouveauDocument(g, T, ctx); doc.csv = (g.type || fichier.type) === 'csv';
       if (T.D.genre === 'cahier') { cahiers.push(doc); }
-      if (devine) doc.demander('colonnes', (devine.titres ? 'Les titres de ce fichier ne sont pas connus.' : 'Ce fichier n\'a pas de titres.') + ' Est-ce bien ça ?', [{ valeur: 'oui', libelle: 'Oui', exemples: 'N° : ' + devine.id.exemples.join(', ') + devine.laits.map((p, k) => ' · C' + (k + 1) + ' : ' + p.exemples.join(', ')).join('') }, { valeur: 'non', libelle: 'Non' }], 'oui');
+      // plusieurs colonnes de lait : la réponse dit aussi quels contrôles ce sont, elle n'est donc jamais retenue (« colonnes:controles »)
+      if (devine) doc.montrer = doc.demander(devine.laits.length > 1 ? 'colonnes:controles' : 'colonnes', (devine.titres ? 'Les titres de ce fichier ne sont pas connus.' : 'Ce fichier n\'a pas de titres.') + ' Est-ce bien ça ?', [{ valeur: 'oui', libelle: 'Oui', exemples: 'N° : ' + devine.id.exemples.join(', ') + devine.laits.map((p, k) => ' · ' + (devine.laits.length > 1 ? 'C' + (k + 1) : 'lait') + ' : ' + p.exemples.join(', ')).join('') }, { valeur: 'non', libelle: 'Non' }], 'oui') === 'non';
       doc.lecture = { f: g, T, fin }; documents.push(doc);
     });
   });
@@ -34477,7 +34494,7 @@ function analyserImport(fichier, ctx) {
   else if (documents.length) { documents.length = 1; documents[0].questions.length = 0; documents[0].refus = 'Aucune ligne à importer dans ce fichier.'; }
   const FENETRES = { controle: ['cahier', 'resume'], bilan: ['bilan', 'lactation'], genealogie: ['genealogie'], cellules: ['cellules'], inseminations: ['beliersIa', 'brebisIa'], numeros: ['numeros'], animaux: ['animaux', 'genealogie', 'numeros', 'baton', 'venus'] }, voulus = FENETRES[ctx.attendu];
   documents.forEach(d => {
-    delete d.lecture; delete d.demander; d.laissees.forEach(x => { delete x.r; }); d.lignes.forEach(e => { delete e.r; delete e.enNombre; delete e.parFormat; }); d.doublons = d.genre === 'resume' || d.genre === 'beliersIa' ? [] : doublonsDocument(d.lignes);
+    delete d.lecture; delete d.demander; delete d.montrer; delete d.numeroTitre; d.laissees.forEach(x => { delete x.r; }); d.lignes.forEach(e => { delete e.r; delete e.enNombre; delete e.parFormat; }); d.doublons = d.genre === 'resume' || d.genre === 'beliersIa' ? [] : doublonsDocument(d.lignes);
     if (voulus && !d.refus && !voulus.includes(d.genre)) d.questions.unshift({ cle: 'autre-document', texte: 'C\'est ' + d.un + '. L\'importer ?', choix: [{ valeur: 'oui', libelle: 'Oui' }, { valeur: 'non', libelle: 'Non' }], propose: 'oui' });
     // même n° sur deux lignes avec deux laits différents : jamais « prêt », les deux lignes sont à vérifier
     if (d.genre === 'cahier') d.doublons.forEach(x => {
@@ -35105,8 +35122,14 @@ function auRegistreAVerifier(numero) {
 }
 let aVerifierSaisies = {};   // id de ligne -> { numero, lait: { n: texte } } : ce qui est tapé, gardé quand l'écran se redessine
 /* Tableau des lignes à vérifier : le MÊME sur l'écran « À vérifier » et dans l'aperçu d'un import (mêmes gestes). `motif` d'une ligne : 'zero' (le 0 du début a pu se
-   perdre : les brebis avec et sans ce 0 sont proposées), 'double' (deux laits pour la même brebis). */
-function tableAVerifierHtml(L, saisies) {
+   perdre : les brebis avec et sans ce 0 sont proposées), 'double' (deux laits pour la même brebis). `gardes(x, animal)` : les laits déjà gardés pour cette brebis, sur les
+   mêmes contrôles ([textes]) ; l'autre ligne d'un 'double' dit alors ce qu'elle devient : pas enregistrée, à retirer ou à donner à sa vraie brebis, jamais perdue en silence. */
+// Une brebis possible = son n° officiel seul ; le n° de travail devant seulement quand c'est lui qui est en question (117 ou 0117)
+function libelleBrebisAVerifier(a, avecTravail) {
+  return (avecTravail && a.numeroCourtTravailSieol ? a.numeroCourtTravailSieol + ' · ' : '') + (numeroOfficielTexte(a.eid) || numeroAnimal(a)) + (/ · achetée$/.test(libelleAnimalImport(a)) ? ' · achetée' : '');
+}
+const texteLaitsAVerifier = l => l.map(c => (c.brut !== undefined ? 'écrit ' + c.brut : (c.quantite === null || c.quantite === undefined ? 'sans lait' : mlFichier(c.quantite)) + (c.anomalie ? ' / ' + codeAnomalieTexte(c.anomalie) : ''))).join(', ');
+function tableAVerifierHtml(L, saisies, gardes) {
   const ligneHtml = x => {
     const s = saisies[x.id] || { lait: {} }, id = echapperHtml(x.id), connue = x.eid ? DB.brebis.find(b => cleanEid(b.eid) === cleanEid(x.eid)) : null;
     const zero = !connue && x.motif === 'zero' ? DB.brebis.filter(a => memeSansZeros(a, x.numero)) : [];
@@ -35114,12 +35137,13 @@ function tableAVerifierHtml(L, saisies) {
     const possibles = connue ? [] : r.type === 'direct' ? [r.animal] : r.type === 'choix' ? r.candidats : [];
     const registre = !connue && !possibles.length && auRegistreAVerifier(x.eid || x.numero), trop = x.controles.some(c => c.brut !== undefined && laitTropHaut(c.brut));
     const pourquoi = connue ? (trop ? 'Plus de 5 000 mL à la traite' : 'Lait mal écrit') : registre ? 'Cette brebis est au registre' : !x.numero ? 'Ligne sans n°' : x.motif === 'double' ? 'Deux laits pour cette brebis' : zero.length ? 'Un 0 a pu se perdre au début du n°' : possibles.length > 1 ? possibles.length + ' brebis possibles' : possibles.length ? 'À confirmer' : 'Inconnue dans Ovilog';
-    const lait = x.controles.map(c => `<div>${c.brut === undefined ? descriptionMesureControleLaitier(c.quantite, c.anomalie) : `<label class="av-lait">écrit « ${echapperHtml(c.brut)} »<input type="text" class="av-lait-champ" id="av-lait-${id}-${c.n}" data-id="${id}" data-n="${c.n}" value="${echapperHtml(s.lait[c.n] || '')}" placeholder="ex : 1400 ou 1400/08" aria-label="Lait du contrôle ${c.n}, en mL" autocomplete="off"></label>`}</div>`).join('');
+    const autre = x.motif === 'double' && possibles.length === 1 ? gardes(x, possibles[0]) : [], mesure = x.motif === 'double' && possibles.length === 1 ? 'Garder ' + (x.controles.some(c => c.brut !== undefined) ? 'ce lait' : x.controles.length === 1 ? texteLaitsAVerifier(x.controles) : 'ces laits') : '';
+    const lait = x.controles.map(c => `<div>${c.brut === undefined ? descriptionMesureControleLaitier(c.quantite, c.anomalie).replace(' mL', '&nbsp;mL') : `<label class="av-lait">écrit « ${echapperHtml(c.brut)} »<input type="text" class="av-lait-champ" id="av-lait-${id}-${c.n}" data-id="${id}" data-n="${c.n}" value="${echapperHtml(s.lait[c.n] || '')}" placeholder="ex : 1400 ou 1400/08" aria-label="Lait du contrôle ${c.n}, en mL" autocomplete="off"></label>`}</div>`).join('');
     return `<tr data-id="${id}">
       <td>${connue ? echapperHtml(numeroAnimal(connue)) : x.numero ? echapperHtml(x.numero) : '—'}<div class="av-gris">ligne ${echapperHtml(x.ligne)}</div></td>
       <td>${x.controles.map(c => `<div>C${c.n}${c.date ? ' · ' + formatDateFr(c.date) : ''}</div>`).join('')}${x.campagne !== DB.campagneDebut ? `<div class="av-gris">campagne ${campagneLabel(x.campagne)}</div>` : ''}</td>
-      <td>${lait}</td><td>${pourquoi}</td>
-      <td><div class="rt-choix">${possibles.map(a => `<button type="button" class="btn btn-secondary av-choisir" data-id="${id}" data-fiche="${echapperHtml(a.id)}">${echapperHtml(libelleAnimalImport(a))}</button>`).join('')}
+      <td>${lait}</td><td>${autre.length ? `<b>${echapperHtml(autre.join(', '))} gardé</b> pour cette brebis.<div class="av-gris av-autre">Cette ligne n'est pas enregistrée : retirez-la, ou tapez le n° de la bonne brebis.</div>` : pourquoi}</td>
+      <td><div class="rt-choix">${possibles.map(a => `<button type="button" class="btn btn-secondary av-choisir" data-id="${id}" data-fiche="${echapperHtml(a.id)}">${echapperHtml(mesure || libelleBrebisAVerifier(a, zero.length > 1))}</button>`).join('')}
         ${connue ? `<button type="button" class="btn btn-primary av-choisir" data-id="${id}" data-fiche="${echapperHtml(connue.id)}">Enregistrer</button>` : registre ? '' : `<input type="text" class="av-champ" id="av-champ-${id}" data-id="${id}" value="${echapperHtml(s.numero || '')}" placeholder="N° de la brebis" aria-label="N° de la brebis" autocomplete="off"><button type="button" class="btn btn-secondary av-valider" data-id="${id}">Valider</button>`}
         <button type="button" class="btn btn-secondary av-retirer" data-id="${id}">${connue || registre || !x.numero || x.motif ? 'Retirer la ligne' : 'Pas chez moi'}</button></div><div class="rt-apercu" id="av-msg-${id}"></div></td></tr>`;
   };
@@ -35163,7 +35187,7 @@ function renderAVerifier() {
   const L = lignesAVerifier().slice().sort((a, b) => b.campagne - a.campagne || (a.ligne || 0) - (b.ligne || 0));
   if (!L.length) { aVerifierSaisies = {}; app.innerHTML = '<div class="card"><div class="empty" style="margin:0;">Rien à vérifier.</div></div>'; return; }
   app.innerHTML = `<div class="card"><p class="brd-note" style="margin:0 0 10px;">Ces lignes de vos contrôles laitiers attendent votre réponse. Rien n'est enregistré sans vous.</p>
-    ${tableAVerifierHtml(L, aVerifierSaisies)}</div>`;
+    ${tableAVerifierHtml(L, aVerifierSaisies, (x, a) => x.controles.map(c => [c, (a.controleLaitier || [])[controleLaitierCampagneIdxN(a, c.n, x.campagne)]]).filter(([c, e]) => e && !(e.quantite === c.quantite && (e.anomalie || null) === (c.anomalie || null))).map(([, e]) => texteLaitsAVerifier([e])))}</div>`;
   brancherTableAVerifier(app, aVerifierSaisies, { choisir: reglerLigneAVerifier, retirer: id => {
     const x = lignesAVerifier().find(y => y.id === id);
     if (!x) { ligneDejaReglee(); return; }
@@ -35198,6 +35222,8 @@ function reglerLigneAVerifier(id, ficheId, dire) {
   const existant = c => (sheep.controleLaitier || [])[controleLaitierCampagneIdxN(sheep, c.n, x.campagne)];
   const pareil = (e, c) => e.quantite === c.quantite && (e.anomalie || null) === (c.anomalie || null);
   const differents = controles.filter(c => existant(c) && !pareil(existant(c), c));
+  const autres = x.motif === 'double' ? lignesAVerifier().filter(y => y !== x && y.motif === 'double' && y.campagne === x.campagne && y.numero === x.numero && y.controles.some(c => controles.some(k => k.n === c.n))) : [];
+  const suiteDouble = autres.length ? ' · ' + (autres.length > 1 ? 'les autres lignes (' : 'l\'autre ligne (') + autres.map(y => texteLaitsAVerifier(y.controles)).join(' ; ') + (autres.length > 1 ? ') restent' : ') reste') + ' à vérifier' : '';
   const enregistrer = remplacer => ecrireLigneAVerifier(x, () => {
     controles.forEach(c => {
       const e = existant(c);
@@ -35211,7 +35237,7 @@ function reglerLigneAVerifier(id, ficheId, dire) {
     if (x.numLactation) noterNumLactation(sheep.eid, x.campagne, x.numLactation);
     completerSyntheseFigee(x.campagne, 'import du contrôle laitier');
     delete aVerifierSaisies[id];
-    return { texte: String(numeroAnimal(sheep)) + ' : ' + controles.map(c => 'C' + c.n).join(', ') + (differents.length && !remplacer ? ' gardé comme avant' : ' enregistré') };
+    return { texte: String(numeroAnimal(sheep)) + ' : ' + controles.map(c => 'C' + c.n).join(', ') + (differents.length && !remplacer ? ' gardé comme avant' : ' enregistré') + suiteDouble };
   });
   if (!differents.length) { enregistrer(true); return; }
   const dit = (e, c) => 'C' + c.n + ' : ' + (e.quantite === null || e.quantite === undefined ? 'sans lait' : e.quantite + ' mL') + (e.anomalie ? ' · ' + texteAnomalieControle(e.anomalie) : '');
@@ -35231,13 +35257,17 @@ function noterNumLactation(eid, campagne, numLactation) {
    écriture par ecrireImport. Rien n'est écrit avant « Enregistrer ».
    Ce qui n'est pas sûr va dans « À vérifier », jamais enregistré tout seul : brebis introuvable ou plusieurs possibles, ligne sans n°, lait mal écrit, lait de plus de
    5 000 mL à la traite, même brebis sur deux lignes avec deux laits différents, zéro du début peut-être perdu.
-   Réponses retenues par genre de fichier (DB.reponsesImports, réglage de compte), jamais le n° ni la date du contrôle, ni la campagne, ni 117 ou 0117.
+   Réponses retenues par genre de fichier (DB.reponsesImports, réglage de compte) : LISTE FERMÉE, seulement ce qui décrit le genre (quelle colonne est quoi, litres ou mL,
+   traite ou jour, zéros perdus). JAMAIS ce qui est propre à un fichier : n° du contrôle (même déduit d'un titre « Lait 1 »), date et son sens, campagne, 117 ou 0117 ; une
+   telle réponse retenue par une version d'avant n'est plus lue (reponsesDuGenre).
    Contrôle : test_import_controle_laitier. */
-const REPONSES_RETENUES_IMPORT = ['numero:colonne', 'lait:colonne', 'controle:numeros', 'lait:laquelle', 'lait:unite', 'lait:unite-titre', 'lait:sorte', 'codes:colonnes', 'colonnes', 'dates:misebas', 'dates:controle', 'zeros'];
-const LIBELLES_RETENUES_IMPORT = { 'numero:colonne': 'n° de la brebis', 'lait:colonne': 'lait', 'controle:numeros': 'n° des contrôles', 'lait:laquelle': 'lait', 'lait:unite': 'lait en litres', 'lait:unite-titre': 'lait en', 'lait:sorte': 'sorte de lait', 'codes:colonnes': 'codes', colonnes: 'colonnes', 'dates:misebas': 'dates', 'dates:controle': 'dates', zeros: 'zéros remis' };
+const REPONSES_RETENUES_IMPORT = ['numero:colonne', 'lait:colonne', 'lait:laquelle', 'codes:colonnes', 'colonnes', 'lait:unite', 'lait:unite-titre', 'lait:sorte', 'zeros'];
+const LIBELLES_RETENUES_IMPORT = { 'numero:colonne': 'n° de la brebis', 'lait:colonne': 'lait', 'lait:laquelle': 'lait', 'lait:unite': 'lait en litres', 'lait:unite-titre': 'lait en', 'lait:sorte': 'sorte de lait', 'codes:colonnes': 'codes', colonnes: 'colonnes', zeros: 'zéros remis' };
 // Autres documents reconnus dans cette fenêtre : l'écran qui les importe aujourd'hui
 const VUES_AUTRES_IMPORTS = { bilan: 'import-bilan-lactation', lactation: 'import-lactation-modele', animaux: 'import-nouveaux-animaux', numeros: 'import-correspondance-sieol', cellules: 'import-cellules', beliersIa: 'import-inseminations', brebisIa: 'import-inseminations' };
 const cleReponsesImport = signature => 'f' + empreinteTexte(signature);
+const reponseRetenable = (k, v) => REPONSES_RETENUES_IMPORT.includes(k) && !/^col:/.test(String(v)) && !(k === 'colonnes' && v !== 'oui');
+const reponsesDuGenre = signature => Object.fromEntries(Object.entries((DB.reponsesImports || {})[cleReponsesImport(signature)] || {}).filter(([k, v]) => reponseRetenable(k, v)));
 let importControle = null;   // import en cours (fichiers lus, réponses, choix) ; rien n'est dans DB avant « Enregistrer »
 function nouvelImportControle() {
   return { fichiers: [], dites: {}, dates: {}, campagne: null, forcer: false, genre: null, oublier: false, zeros: null, zerosChoix: {}, decoches: new Set(), remplacer: null, choix: {}, saisies: {}, code10: { tous: false, lait: new Set() }, papier: null, tout: false, message: '', analyse: null };
@@ -35274,7 +35304,7 @@ function ouvrirDepotControle(ajouter) {
         lus.push({ nom: x.name, type: l.type, feuilles: l.feuilles.map(f => Object.assign(f, { fichier: x.name, type: l.type })) });
       }
     } catch (e) { dire(messageLectureImport(e)); return; } finally { zone.classList.remove('attente'); champ.value = ''; }
-    const E = ajouter && importControle ? importControle : nouvelImportControle();
+    const E = ajouter && importControle && !lus.some(l => importControle.fichiers.some(f => f.nom === l.nom)) ? importControle : Object.assign(nouvelImportControle(), ajouter && importControle ? { fichiers: importControle.fichiers } : {});   // même nom = le fichier est remplacé : ses réponses ne valent plus
     E.fichiers = E.fichiers.filter(f => !lus.some(l => l.nom === f.nom)).concat(lus); E.analyse = null;
     if (!importControle || !ajouter) importControleOrigine = currentView === 'import-controle-laitier' ? importControleOrigine : currentView;
     importControle = E; fermer(); render('import-controle-laitier');
@@ -35302,11 +35332,12 @@ function datesConnuesControles(campagne) {
 }
 function analyserImportControle() {
   const E = importControle; if (E.analyse) return E.analyse;
-  const campagne = campagneImportControle(), connues = datesConnuesControles(campagne), dernier = dernierControleCampagne(campagne), S = DB.reponsesImports || {};
-  const reponses = new Proxy({}, { get: (o, sig) => (E.oublier || typeof sig !== 'string' ? undefined : S[cleReponsesImport(sig)]) });
+  const campagne = campagneImportControle(), connues = datesConnuesControles(campagne), suivant = dernierControleCampagne(campagne, true) + 1;
+  const reponses = new Proxy({}, { get: (o, sig) => (E.oublier || typeof sig !== 'string' ? undefined : reponsesDuGenre(sig)) });
   const A = analyserImport({ type: E.fichiers.length === 1 ? E.fichiers[0].type : 'plusieurs', feuilles: E.fichiers.flatMap(f => f.feuilles) }, {
     brebis: DB.brebis, indicatif: indicatifMarquageElevage(), campagne, attendu: 'controle', reponses, dites: E.dites, datesDites: E.dates, datesConnues: connues,
-    controlePropose: Math.min(dernier + 1, NB_CONTROLES_MAX), forcer: E.forcer, genre: E.genre,
+    controlePropose: suivant > maxControlesSuivi() ? null : suivant,   // tous les contrôles prévus sont là : rien de proposé
+    forcer: E.forcer, genre: E.genre,
     resumes: (DB.resumeControleLaitier || []).filter(r => r.campagne === campagne) });
   A.cahiers = A.documents.filter(d => d.genre === 'cahier' && !E.resumeSeul); A.resumes = A.documents.filter(d => d.genre === 'resume'); A.autres = A.documents.filter(d => d.genre !== 'cahier' && d.genre !== 'resume');
   A.controles = [...new Set(A.cahiers.flatMap(d => d.controles).concat(A.resumes.flatMap(d => d.lignes.map(e => e.controle))))].filter(n => n >= 1 && n <= NB_CONTROLES_MAX).sort((a, b) => a - b);
@@ -35350,7 +35381,7 @@ function rangerImportControle(A) {
     // jamais deux lignes proposées sur la même brebis
     const vus = new Map(); L.forEach(x => { const a = x.animal || (x.double && x.double.propose) || x.seule; if (a) vus.set(a, (vus.get(a) || 0) + 1); });
     L.forEach(x => { if (x.double && x.double.propose && vus.get(x.double.propose) > 1) x.double.propose = null; });
-    const oui = E.zeros === 'oui' || (E.zeros === null && !E.oublier && doc.signature && ((DB.reponsesImports || {})[cleReponsesImport(doc.signature)] || {}).zeros === 'oui');
+    const oui = E.zeros === 'oui' || (E.zeros === null && !E.oublier && doc.signature && reponsesDuGenre(doc.signature).zeros === 'oui');
     L.forEach(x => {
       if (x.seule) { R.zeros.seules.push({ lu: x.e.numero, animal: x.seule, oui }); if (oui) x.animal = x.seule; }
       if (x.double && x.double.propose) { R.zeros.doubles.push(x.double); if (E.zeros !== null) { const id = E.zerosChoix[x.cle] === undefined ? x.double.propose.id : E.zerosChoix[x.cle]; x.animal = x.possibles.find(a => a.id === id) || null; } }
@@ -35476,22 +35507,23 @@ function renderImportControleLaitier() {
   const demandeZeros = E.zeros === null && (R.zeros.doubles.length > 0 || R.zeros.seules.some(z => !z.oui));
   if (Q.length || champsDates.length || demandeZeros) {
     const deja = E.reponsesPage = E.reponsesPage || {};
-    const choixHtml = (nom, choix, propose) => `<div class="pc-seg2 imp-choix" role="group">${choix.map(c => { const v = deja[nom] === undefined ? propose : deja[nom]; return `<button type="button" class="opt-btn ic-choix${v !== null && v !== undefined && String(v) === String(c.valeur) ? ' selected' : ''}" data-nom="${echapperHtml(nom)}" data-valeur="${echapperHtml(String(c.valeur))}" aria-pressed="${v !== null && v !== undefined && String(v) === String(c.valeur)}"><b>${echapperHtml(c.libelle)}</b>${c.exemples && c.exemples.length ? `<span>${echapperHtml([].concat(c.exemples).join(', '))}</span>` : ''}</button>`; }).join('')}</div>`;
+    const choixHtml = (nom, choix, propose, prevus) => `<div class="pc-seg2 imp-choix" role="group">${choix.map(c => { const v = deja[nom] === undefined ? propose : deja[nom], cache = prevus && c.valeur > prevus && !(v > prevus); return `<button type="button" class="opt-btn ic-choix${cache ? ' hidden' : ''}${v !== null && v !== undefined && String(v) === String(c.valeur) ? ' selected' : ''}" data-nom="${echapperHtml(nom)}" data-valeur="${echapperHtml(String(c.valeur))}" aria-pressed="${v !== null && v !== undefined && String(v) === String(c.valeur)}"><b>${echapperHtml(c.libelle)}</b>${c.exemples && c.exemples.length ? `<span>${echapperHtml([].concat(c.exemples).join(', '))}</span>` : ''}</button>`; }).join('')}${prevus && choix.some(c => c.valeur > prevus) && !((deja[nom] === undefined ? propose : deja[nom]) > prevus) ? '<button type="button" class="opt-btn ic-autre-n"><b>Autre</b></button>' : ''}</div>`;
     const bloc = (id, titre, corps) => `<div class="imp-question" id="${id}"><div class="imp-q">${titre}</div>${corps}</div>`;
     const Z = R.zeros, seules = Z.seules.filter(z => !z.oui), textZero = z => echapperHtml(z.lu) + ' → ' + echapperHtml(numeroAnimal(z.animal));
     const dateHtml = x => `<label class="imp-date">${x.n === null ? 'Date du contrôle' : 'Date du C' + x.n}<input type="date" class="ic-date" id="ic-date-${x.n === null ? 'x' : x.n}" data-n="${x.n === null ? 'x' : x.n}" value="${echapperHtml((E.datesTapees || {})[x.n === null ? 'x' : x.n] !== undefined ? E.datesTapees[x.n === null ? 'x' : x.n] : x.date || '')}"></label>`;
     app.innerHTML = `<div class="card imp-carte" id="ic-questions"><div class="imp-titre">On dirait ${A.cahiers.length ? 'un contrôle laitier' : 'un résumé de contrôle laitier'}</div><p class="imp-fichier">${echapperHtml(noms)}</p>
-      ${Q.map((q, i) => bloc('ic-q-' + q.cle.replace(/[^a-z]/g, '-'), echapperHtml(q.texte), choixHtml('q' + i, q.choix, q.propose))).join('')}
-      ${champsDates.length ? bloc('ic-q-controle', lequel ? 'Quel contrôle, et quelle date ?' : champsDates.length > 1 ? 'Quelles sont les dates des contrôles ?' : 'Quelle est la date du C' + champsDates[0].n + ' ?', (lequel ? choixHtml('controle', lequel.choix, lequel.propose) : '') + `<div class="imp-dates">${champsDates.map(dateHtml).join('')}</div>`) : ''}
+      ${Q.map((q, i) => bloc('ic-q-' + q.cle.replace(/[^a-z]/g, '-'), echapperHtml(q.texte), choixHtml('q' + i, q.choix, q.propose, q.cle === 'controle:premier' ? maxControlesSuivi() : 0))).join('')}
+      ${champsDates.length ? bloc('ic-q-controle', lequel ? 'Quel contrôle, et quelle date ?' : champsDates.length > 1 ? 'Quelles sont les dates des contrôles ?' : 'Quelle est la date du C' + champsDates[0].n + ' ?', (lequel ? choixHtml('controle', lequel.choix, lequel.propose, maxControlesSuivi()) : '') + `<div class="imp-dates">${champsDates.map(dateHtml).join('')}</div>`) : ''}
       ${demandeZeros ? bloc('ic-q-zeros', seules.length ? `Ce fichier a perdu le 0 du début des n°. « ${echapperHtml(seules[0].lu)} », c'est la brebis ${echapperHtml(numeroAnimal(seules[0].animal))} ?` : 'Ce fichier a perdu le 0 du début des n°. Est-ce la bonne brebis ?',
         `${seules.length ? `<p class="brd-note imp-liste">${seules.slice(0, 30).map(textZero).join(' · ')}${seules.length > 30 ? ' … (' + seules.length + ' en tout)' : ''}</p>` : ''}
         ${seules.length ? choixHtml('zeros', [{ valeur: 'oui', libelle: 'Oui' }, { valeur: 'non', libelle: 'Non, je vérifierai' }], 'oui') : ''}
         ${Z.doubles.map(z => `<div class="imp-zero"><span>Ligne ${z.ligne} : <b>${echapperHtml(z.lu)}</b> · ${z.lait.map(m => echapperHtml('C' + m.n + ' ' + (m.brut !== undefined ? m.brut : texteMesureImport(m)))).join(', ')}</span>${choixHtml('z' + z.cle, z.possibles.map(a => ({ valeur: a.id, libelle: String(a.numeroCourtTravailSieol || numeroAnimal(a)), exemples: numeroOfficielTexte(a.eid) || '' })).concat([{ valeur: '', libelle: 'Je ne sais pas' }]), E.zerosChoix[z.cle] === undefined ? z.propose.id : E.zerosChoix[z.cle])}</div>`).join('')}`) : ''}
       <div id="ic-message">${E.message ? `<div class="msg-charte alerte"><span>${echapperHtml(E.message)}</span></div>` : ''}</div>
       <div class="imp-actions"><button type="button" class="btn btn-primary" id="ic-continuer">C'est bon, continuer</button>${champsDates.length ? (A.resumes.length || champsDates.every(x => x.date) ? '' : '<button type="button" class="btn btn-secondary" id="ic-ajouter">Ajouter le résumé (il donne les dates)</button>') + '<button type="button" class="btn btn-secondary" id="ic-sans-date">Continuer sans la date</button>' : ''}${fermerBtn}</div>
-      ${Q.some(q => REPONSES_RETENUES_IMPORT.includes(q.cle)) || seules.length ? '<p class="brd-note">Ovilog retient vos réponses pour ce genre de fichier.</p>' : ''}</div>`;
+      ${Q.some(q => q.choix.some(c => reponseRetenable(q.cle, c.valeur))) || seules.length ? '<p class="brd-note">Pour ce genre de fichier, Ovilog retient où sont les colonnes, l\'unité du lait et les zéros. Jamais le n° ni la date du contrôle.</p>' : ''}</div>`;
     brancher();
     app.querySelectorAll('.ic-choix').forEach(b => { b.onclick = () => { deja[b.dataset.nom] = b.dataset.valeur; app.querySelectorAll('.ic-choix').forEach(x => { if (x.dataset.nom === b.dataset.nom) { const s = x === b; x.classList.toggle('selected', s); x.setAttribute('aria-pressed', s); } }); }; });
+    app.querySelectorAll('.ic-autre-n').forEach(b => { b.onclick = () => { b.parentElement.querySelectorAll('.hidden').forEach(x => x.classList.remove('hidden')); b.remove(); }; });   // « Autre » : jusqu'à C8
     app.querySelectorAll('.ic-date').forEach(i => { i.oninput = () => { (E.datesTapees = E.datesTapees || {})[i.dataset.n] = i.value; }; });
     const choisie = nom => { const b = [...app.querySelectorAll('.ic-choix.selected')].find(x => x.dataset.nom === nom); return b ? b.dataset.valeur : null; };
     const continuer = sansDates => {
@@ -35523,7 +35555,9 @@ function code10ImportControle(R) {
 function dessinerApercuControle(E, A, R, o) {
   const campagne = campagneImportControle(), resumes = resumesImportControle(A, R.pris), diff = differencesImportControle(A, R, resumes), nb = R.retenues.length, pl = (n, a, b) => (n > 1 ? b : a);
   const trouves = A.controles, dit = n => 'n° ' + n + (A.dates[n] ? ' du ' + formatDateFr(A.dates[n]) : ', sans date'), sansDate = R.pris.filter(n => !A.dates[n]);
-  const titre = (A.cahiers.length ? 'Contrôle' + pl(R.pris.length, '', 's') + ' laitier' + pl(R.pris.length, '', 's') : pl(R.pris.length, 'Résumé', 'Résumés')) + ' ' + R.pris.map(dit).join(' · ') + (campagne !== DB.campagneDebut ? ' · campagne ' + campagneLabel(campagne) : '');
+  const titre = (A.cahiers.length ? 'Contrôle' + pl(R.pris.length, '', 's') + ' laitier' + pl(R.pris.length, '', 's') : pl(R.pris.length, 'Résumé', 'Résumés')) + ' ' + R.pris.map(dit).join(' · ') + ' · campagne ' + campagneLabel(campagne);
+  // la réponse vaut pour CES différences : elles changent (contrôle coché, fichier ajouté, ligne réglée) = la question est reposée
+  if (E.remplacer && E.remplacerPour !== JSON.stringify(diff)) E.remplacer = null;
   const dernier = resumes.filter(r => r.champs.laitTroupeau).pop(), autres = A.autres.map(d => d.un), avis = [];
   // ce qu'Ovilog a fait ou laissé de côté : dit en une ligne chacun, jamais en silence
   A.cahiers.concat(A.resumes).forEach(d => avis.push(...d.avis));
@@ -35543,6 +35577,14 @@ function dessinerApercuControle(E, A, R, o) {
   const retenues = [...new Map(A.cahiers.concat(A.resumes).flatMap(d => d.retenues).map(x => [x.cle, x])).values()].map(x => LIBELLES_RETENUES_IMPORT[x.cle] + ' : ' + x.libelle).concat(remis.length && E.zeros === null ? ['zéros remis'] : []);
   const alerte = htmlAlerteControlesDelaiLait(R.retenues.flatMap(g => Object.values(g.controles).filter(c => c.quantite !== null).map(c => ({ sheep: g.animal, controle: c.n, date: c.date }))));
   const enregistrable = (nb > 0 || resumes.length > 0) && !(R.aucune && !resumes.length), AV = R.aucune ? [] : R.aVerifier;
+  // deux laits pour une brebis : celui qui est gardé, et ce que devient l'autre ligne
+  const laitsGardes = (x, a) => { const g = R.retenues.find(y => y.animal === a); return g ? x.controles.filter(c => g.controles[c.n]).map(c => texteLaitsAVerifier([g.controles[c.n]])) : []; };
+  const texteReglee = (x, b) => {
+    if (!b) return echapperHtml(x.numero || 'Ligne ' + x.ligne) + ' : ' + (x.motif === 'double' ? 'ligne ' + x.ligne + ' (' + echapperHtml(texteLaitsAVerifier(x.controles)) + ') ' : '') + 'laissée de côté';
+    if (x.motif !== 'double') return echapperHtml(x.numero || 'Ligne ' + x.ligne) + ' : c\'est ' + echapperHtml(numeroAnimal(b));
+    const reste = AV.filter(y => y.motif === 'double' && y.numero === x.numero && y.controles.some(c => x.controles.some(k => k.n === c.n)));
+    return '<b>' + echapperHtml(numeroAnimal(b)) + ' : ' + echapperHtml(texteLaitsAVerifier(x.controles)) + ' gardé</b> (ligne ' + x.ligne + ').' + (reste.length ? ' ' + pl(reste.length, 'L\'autre ligne', 'Les autres lignes') + ' (' + reste.map(y => 'ligne ' + y.ligne + ', ' + echapperHtml(texteLaitsAVerifier(y.controles))).join(' ; ') + ') ' + pl(reste.length, 'reste', 'restent') + ' à vérifier.' : '');
+  };
   const libelle = nb ? 'Enregistrer ' + pl(nb, 'la brebis', 'les ' + nb + ' brebis') : 'Enregistrer le résumé';
   app.innerHTML = `<div class="card imp-carte" id="ic-apercu">
       <div class="imp-tete"><div><div class="imp-titre">${echapperHtml(titre)}</div><p class="imp-fichier">${echapperHtml(o.noms)}</p></div><button type="button" class="btn btn-secondary" id="ic-pasca">Ce n'est pas ça</button></div>
@@ -35558,8 +35600,8 @@ function dessinerApercuControle(E, A, R, o) {
       ${retenues.length ? `<p class="brd-note" id="ic-retenues">Comme la dernière fois : ${echapperHtml(retenues.join(' ; '))}. <button type="button" class="lien-charte" id="ic-changer">Changer</button></p>` : ''}
     </div>
     ${AV.length || R.reglees.length ? `<div class="card" id="ic-averifier"><div class="imp-titre2">${AV.length ? AV.length + pl(AV.length, ' ligne', ' lignes') + ' à vérifier, maintenant ou plus tard' : 'Tout est vérifié'}</div>
-      ${AV.length ? tableAVerifierHtml(AV.slice(0, E.toutAV || AV.length === 6 ? AV.length : 5).map(x => Object.assign({ id: x.cle, campagne }, x)), E.saisies) : ''}${AV.length > 6 && !E.toutAV ? `<button type="button" class="btn btn-secondary" id="ic-tout-av" style="margin-top:10px;width:auto;">Voir les ${AV.length - 5} autres</button>` : ''}
-      ${R.reglees.length ? `<div class="imp-reglees">${R.reglees.map(x => { const b = x.retire ? null : DB.brebis.find(y => y.id === x.fiche); return `<div>${echapperHtml(x.numero || 'Ligne ' + x.ligne)} : ${b ? 'c\'est ' + echapperHtml(numeroAnimal(b)) : 'laissée de côté'} <button type="button" class="lien-charte ic-defaire" data-cle="${echapperHtml(x.cle)}">Changer</button></div>`; }).join('')}</div>` : ''}</div>` : ''}
+      ${AV.length ? tableAVerifierHtml(AV.slice(0, E.toutAV || AV.length === 6 ? AV.length : 5).map(x => Object.assign({ id: x.cle, campagne }, x)), E.saisies, laitsGardes) : ''}${AV.length > 6 && !E.toutAV ? `<button type="button" class="btn btn-secondary" id="ic-tout-av" style="margin-top:10px;width:auto;">Voir les ${AV.length - 5} autres</button>` : ''}
+      ${R.reglees.length ? `<div class="imp-reglees">${R.reglees.map(x => { const b = x.retire ? null : DB.brebis.find(y => y.id === x.fiche); return `<div>${texteReglee(x, b)} <button type="button" class="lien-charte ic-defaire" data-cle="${echapperHtml(x.cle)}">Changer</button></div>`; }).join('')}</div>` : ''}</div>` : ''}
     ${impossibles.length ? `<div class="msg-charte alerte" id="ic-impossibles"><b>${pl(impossibles.length, 'Un lait et un code qui ne vont pas ensemble', impossibles.length + ' laits et codes qui ne vont pas ensemble')}</b><span>${echapperHtml(impossibles.join(' · '))}</span><span>Enregistré${pl(impossibles.length, '', 's')} tel${pl(impossibles.length, '', 's')} quel${pl(impossibles.length, '', 's')}.</span></div>` : ''}
     ${alerte}${carteCode10ImportHtml(code10ImportControle(R), E.code10, campagne)}`;
   o.brancher(); brancherCarteCode10(E.code10);
@@ -35567,7 +35609,7 @@ function dessinerApercuControle(E, A, R, o) {
   document.getElementById('ic-pasca').onclick = o.pasCa;
   clic('#ic-changer', () => { E.oublier = true; E.zeros = null; o.refaire(); });
   clic('.ic-controle', b => { const n = Number(b.dataset.n); if (E.decoches.has(n)) E.decoches.delete(n); else if (R.pris.length > 1) E.decoches.add(n); redessiner(); });
-  clic('.ic-deja', b => { E.remplacer = b.dataset.v; redessiner(); });
+  clic('.ic-deja', b => { E.remplacer = b.dataset.v; E.remplacerPour = JSON.stringify(diff); redessiner(); });
   clic('.ic-tout', () => { E.tout = true; redessiner(); });
   clic('#ic-tout-av', () => { E.toutAV = true; redessiner(); });
   clic('.ic-defaire', b => { delete E.choix[b.dataset.cle]; redessiner(); });
@@ -35576,7 +35618,10 @@ function dessinerApercuControle(E, A, R, o) {
       const x = AV.find(y => y.cle === id), animal = DB.brebis.find(b => b.id === ficheId); if (!x || !animal) { redessiner(); return; }
       const M = laitsTapesAVerifier(x, E.saisies[id], dire); if (!M) return;
       const g = R.retenues.find(y => y.animal === animal), autre = g && M.find(m => g.controles[m.n] && (g.controles[m.n].quantite !== m.quantite || (g.controles[m.n].anomalie || null) !== (m.anomalie || null)));
-      if (autre) { dire(id, numeroAnimal(animal) + ' a déjà un autre lait dans ce fichier, ligne ' + g.ligne + '.'); return; }
+      // l'autre lait de la même brebis est touché : c'est lui qui est gardé, la première ligne revient à vérifier
+      const avant = autre && x.motif === 'double' ? R.reglees.filter(y => y.motif === 'double' && y.fiche === ficheId && y.numero === x.numero && y.controles.some(c => M.some(m => m.n === c.n))) : [];
+      if (avant.length) avant.forEach(y => { delete E.choix[y.cle]; });
+      else if (autre) { dire(id, numeroAnimal(animal) + ' a déjà un autre lait dans ce fichier, ligne ' + g.ligne + '.'); return; }
       E.choix[id] = { fiche: ficheId, controles: M }; redessiner();
     },
     retirer: id => { E.choix[id] = { retire: true }; redessiner(); }
@@ -35621,9 +35666,9 @@ function ecrireImportControle(E, A, R, resumes) {
     if (A.cahiers.length && !R.aucune) noterLignesAVerifier(importId, 'fichier', campagne, A.cahiers.flatMap(d => d.lignes).map(e => ({ numero: String(e.onze || e.numero), ns: R.pris })), garder.map(({ cle, ...x }) => x));
     // réponses retenues pour ce genre de fichier
     A.cahiers.concat(A.resumes).forEach(d => {
-      const dites = Object.assign({}, E.dites[d.cle], E.zerosDits && E.zeros === 'oui' && d.zeros && d.zeros.perdus ? { zeros: 'oui' } : {}), cles = Object.keys(dites).filter(k => REPONSES_RETENUES_IMPORT.includes(k)), h = cleReponsesImport(d.signature);
+      const dites = Object.assign({}, E.dites[d.cle], E.zerosDits && E.zeros === 'oui' && d.zeros && d.zeros.perdus ? { zeros: 'oui' } : {}), cles = Object.keys(dites).filter(k => reponseRetenable(k, dites[k])), h = cleReponsesImport(d.signature);
       if (!cles.length && !(E.oublier && (DB.reponsesImports || {})[h])) return;
-      const tout = Object.assign({}, DB.reponsesImports), r = Object.assign({}, E.oublier ? {} : tout[h], Object.fromEntries(cles.map(k => [k, dites[k]])));
+      const tout = Object.assign({}, DB.reponsesImports), r = Object.assign({}, E.oublier ? {} : reponsesDuGenre(d.signature), Object.fromEntries(cles.map(k => [k, dites[k]])));
       delete tout[h]; if (Object.keys(r).length) tout[h] = r;
       DB.reponsesImports = Object.fromEntries(Object.entries(tout).slice(-40));
     });
@@ -39750,7 +39795,7 @@ const PARAMETRES_TABS = [
   { key: 'campagne', label: 'Campagne', aide: 'La campagne en cours et ses dates' },
   { key: 'regles', label: "Règles d'élevage", aide: "Les règles que l'appli applique, pour tous les appareils du compte : reproduction, mises bas, lait" },
   { key: 'listes', label: 'Listes', aide: "Les choix proposés dans les menus déroulants · on peut aussi en ajouter directement depuis chaque écran" },
-  { key: 'imports', label: 'Imports', aide: 'Fichiers Excel au modèle Ovilog · disponible sur PC uniquement' },
+  { key: 'imports', label: 'Imports', aide: 'Fichiers du technicien ou fichiers Excel au modèle Ovilog · disponible sur PC uniquement' },
   { key: 'sauvegarde', label: 'Synchro et sauvegarde', aide: "Votre compte, vos données, la version de l'application, l'aide et le contact" }
 ];
 let parametresRubrique = null;

@@ -45,7 +45,7 @@ eq(await questions(), ['Quel contrôle, et quelle date ?', 'Ce fichier a perdu l
 eq([await p.inputValue('.ic-date'), await coches()], ['2027-03-26', ['C1', 'Oui', '117', '0117']], 'la date au-dessus du tableau est déjà remplie ; 117 et 0117 proposés d\'après la mise bas');
 eq(await base(), avant, 'rien d\'écrit pendant les questions');
 await choisir('#ic-q-controle', 'C2'); await clic('#ic-continuer');
-eq(await titre(), 'Contrôle laitier n° 2 du 26/03/2027', 'aperçu');
+eq(await titre(), 'Contrôle laitier n° 2 du 26/03/2027 · campagne 2027', 'aperçu');
 eq(await pourquoi(), [['2140', '2 brebis possibles'], ['999', 'Inconnue dans Ovilog'], ['418', 'Plus de 5 000 mL à la traite'], ['556', 'Deux laits pour cette brebis'], ['556', 'Deux laits pour cette brebis'], ['—', 'Ligne sans n°']], 'à vérifier, avec la raison');
 check(/6 lignes à vérifier/.test(await texte('#ic-averifier')) && /601 : écrite deux fois avec le même lait, gardée une seule fois/.test(await texte('#ic-avis')) && /34 → 0034/.test(await texte('#ic-avis')), 'même lait deux fois : dit ; zéro remis : dit : ' + await texte('#ic-avis'));
 eq(await base(), avant, 'rien d\'écrit avant « Enregistrer »');
@@ -79,7 +79,7 @@ await troupeau(T0, { c1: { 418: 1000, 556: 1100, 601: 1200, 605: 1300 } });
 const corrige = csv([['N° brebis', 'C1 du 12/02/2027 traite (mL)', 'Code'], ['418', '1000', ''], ['556', '1150', ''], ['601', '', ''], ['605', '1300', '08'], ['3125', '900', '']]);
 await deposer(['corrige.csv', corrige]);
 const diff = async () => (await p.$$eval('.imp-diff tbody tr', l => l.map(t => [...t.cells].map(c => c.innerText.replace(/\s/g, ' '))))).sort((x, y) => x[0].localeCompare(y[0]));
-eq(await titre(), 'Contrôle laitier n° 1 du 12/02/2027', 'date lue dans le titre de la colonne : aucune question');
+eq(await titre(), 'Contrôle laitier n° 1 du 12/02/2027 · campagne 2027', 'date lue dans le titre de la colonne : aucune question');
 eq(await diff(), [['556', 'C1', '1 100 mL', '1 150 mL'], ['601', 'C1', '1 200 mL', 'rien'], ['605', 'C1', '1 300 mL', '1 300 mL · 08 · Mammite']], 'les différences, case vidée comprise');
 const avantCorrige = await base(); await clic('#ic-enregistrer');
 check(/« Remplacer » ou « Garder Ovilog »/.test(await texte('#ic-message')) && await base() === avantCorrige, 'sans réponse : rien d\'enregistré');
@@ -103,7 +103,7 @@ eq(await p.evaluate(() => [[...new Set(DB.brebis.flatMap(x => x.controleLaitier.
 // ---------- 5. Lait par jour refusé, fichiers qui n'ont rien à faire là ----------
 await troupeau(T36); const vierge = await base();
 await deposer(['jour.csv', F('21b').f[0]]); eq(await p.textContent('#ic-refus span'), 'Ce fichier donne le lait par jour. Demandez le lait à la traite au technicien, ou tapez le résumé.', 'lait par jour : message exact'); check(!(await est('#ic-enregistrer')) && await est('#ic-papier'), 'rien à enregistrer, bouton pour taper le résumé');
-await deposer(['jour.csv', F('21c').f[0]], ['resume.csv', F('21c').f[1]]); eq(await questions(), ['Le total ressemble au lait par jour, pas au lait de la traite. Ce lait, c\'est :'], 'le total du résumé parle : une question'); await clic('#ic-continuer'); check(await est('#ic-resume-seul'), 'avec un résumé : le résumé seul'); await clic('#ic-resume-seul'); eq(await titre(), 'Résumés n° 1 du 12/02/2027 · n° 2 du 26/03/2027 · n° 3 du 14/05/2027', 'résumé seul');
+await deposer(['jour.csv', F('21c').f[0]], ['resume.csv', F('21c').f[1]]); eq(await questions(), ['Le total ressemble au lait par jour, pas au lait de la traite. Ce lait, c\'est :'], 'le total du résumé parle : une question'); await clic('#ic-continuer'); check(await est('#ic-resume-seul'), 'avec un résumé : le résumé seul'); await clic('#ic-resume-seul'); eq(await titre(), 'Résumés n° 1 du 12/02/2027 · n° 2 du 26/03/2027 · n° 3 du 14/05/2027 · campagne 2027', 'résumé seul');
 await deposer(['21.csv', F('21').f[0]]); eq(await questions(), ['Quelles sont les dates des contrôles ?'], 'titres « traite » et « jour » : pas de question sur le lait');
 await deposer(['bilan.csv', F('26').f[0]]); check(/^C'est un Bilan brebis/.test(await titre()) && await est('#ic-ouvrir'), 'Bilan brebis : dit, et son écran');
 await deposer(['facture.csv', F('33').f[0]]); eq(await titre(), 'Ovilog ne reconnaît pas ce fichier', 'facture');

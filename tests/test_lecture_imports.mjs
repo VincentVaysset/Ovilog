@@ -56,7 +56,7 @@ const V = {
   '14a': r => identique(r[0], 'n° officiels', { cle: t => t[1], mb: true }), '14b': r => identique(r[0], 'n° officiels en nombres', { cle: t => t[1] }), 15: r => identique(r[0], 'EID', { cle: t => t[1], mb: true }),
   16: r => r.forEach(x => identique(x, 'séparateur', { mb: true, lact: true })), 17: r => r.forEach(x => identique(x, 'accents', { mb: true })), 18: r => identique(r[0], 'Feuil1', { mb: true, lact: true }),
   19: r => check(r[0].message === 'Ce fichier est un ancien format Excel (.xls). Enregistrez-le en .xlsx dans Excel, puis déposez-le de nouveau.' && !r[0].documents.length, 'xls : message : ' + r[0].message),
-  20: r => { identique(r[0], 'sans titres', { question: true }); check(Q(r[0].documents[0]).join() === 'colonnes' && /N° : 847, 963, 0117 · C1 : 1180, 1560, 1680/.test(cle(r[0], 'colonnes').choix[0].exemples), 'sans titres : à confirmer, avec des exemples'); },
+  20: r => { identique(r[0], 'sans titres', { question: true }); check(Q(r[0].documents[0]).join() === 'colonnes:controles' && /N° : 847, 963, 0117 · C1 : 1180, 1560, 1680/.test(cle(r[0], 'colonnes:controles').choix[0].exemples), 'sans titres : à confirmer, avec des exemples'); },
   21: r => identique(r[0], 'deux laits : les titres disent « traite » et « jour », aucune question', { mb: true }),
   '21b': r => check(/^Ce fichier donne le lait par jour\. Demandez le lait à la traite au technicien, ou tapez le résumé\.$/.test(r[0].documents[0].refus) && !r[0].documents[0].pret, 'lait par jour seul : refusé'),
   '21c': r => check(cle(r[0], 'lait:sorte').propose === 'jour' && !doc(r[0], 'cahier').pret, 'lait par jour caché : vu grâce au résumé'),

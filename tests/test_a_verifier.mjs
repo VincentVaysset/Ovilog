@@ -56,7 +56,7 @@ for (const v of ['home', 'parametres', 'controle-laitier']) eq(await pastille(v)
 await p.click('#pastille-a-verifier');
 eq(await lignes(), [['3059 ligne 4', 'C1 · 12/02/2027', '900 mL', 'Inconnue dans Ovilog'], ['2140 ligne 5', 'C1 · 12/02/2027', '1480 mL', '2 brebis possibles'], ['488 ligne 6', 'C1 · 12/02/2027', '1100 mL', 'À confirmer'],
   ['933 ligne 7', 'C1 · 12/02/2027', '700 mL', 'Cette brebis est au registre']], 'écran : une ligne par n° du fichier');
-eq(await p.$$eval('#av-table tr:nth-child(2) .av-choisir', l => l.map(b => b.textContent)), ['n°21140 · FR 000456 21140 · n° de travail 2140', 'n°21140 · FR 000012 21140 · n° de travail 2140 · achetée'], 'les brebis possibles, avec leurs 11 chiffres');
+eq(await p.$$eval('#av-table tr:nth-child(2) .av-choisir', l => l.map(b => b.textContent)), ['FR 000456 21140', 'FR 000012 21140 · achetée'], 'les brebis possibles, avec leurs 11 chiffres');
 
 // ---------- 2. Régler : deux brebis au même n°, Annuler exact, n° tapé ----------
 let avant = await etat();

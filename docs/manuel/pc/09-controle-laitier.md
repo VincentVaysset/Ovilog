@@ -20,19 +20,23 @@ Où : PC
 - « Importer » (bouton vert, ici ou dans Paramètres › Imports) : déposez le fichier du technicien, Excel ou CSV, sans l'ouvrir dans
   Excel avant. S'il y a deux fichiers (les brebis et le résumé), déposez-les ensemble.
   - Un doute ? Ovilog pose ses questions sur une seule page, avec sa réponse déjà cochée. Regardez, puis « C'est bon, continuer ».
-    Il retient vos réponses pour ce genre de fichier ; « Changer » les redemande.
+    Pour ce genre de fichier, il retient où sont les colonnes, l'unité du lait et les zéros ; « Changer » les redemande. Il ne retient
+    jamais le n° ni la date du contrôle : il les demande à chaque fichier qui ne les dit pas.
+  - Quel contrôle ? Touchez son n°. Les contrôles prévus dans Paramètres sont montrés ; « Autre » donne les suivants.
   - Vous voyez ensuite ce qui sera enregistré. Rien n'est écrit avant « Enregistrer … ». Mauvais fichier : « Annuler ».
   - « Ce n'est pas ça » : Ovilog redemande où sont le n°, le lait et les dates.
   - Le fichier a perdu le 0 du début des n° (0034 devenu 34) : une question pour tout le fichier. Entre 117 et 0117, Ovilog propose
     la brebis d'après la mise bas et l'ordre des lignes ; c'est vous qui dites.
-  - Chiffres déjà dans Ovilog et différents (fichier corrigé) : « Remplacer » ou « Garder Ovilog », une fois pour tout.
+  - Chiffres déjà dans Ovilog et différents (fichier corrigé) : « Remplacer » ou « Garder Ovilog », une fois pour tout. Tant que
+    vous n'avez pas choisi, rien n'est enregistré.
   - Le fichier donne le lait par jour : Ovilog ne l'enregistre pas. Demandez le lait à la traite, ou touchez « Taper le résumé ».
   - « Je n'ai que le papier » : recopiez le n°, la date, le nombre d'antenaises et d'adultes et leurs litres. Ovilog calcule le total,
     à comparer avec la feuille. Le lait de chaque brebis pourra venir plus tard, avec un fichier.
 - « À vérifier » : les lignes du fichier qu'Ovilog n'a pas su ranger. La pastille ambre "4 à vérifier" n'apparaît que s'il y en a, ici, à
   l'Accueil et dans Paramètres › Imports. Réglez-les quand vous avez le temps : touchez la bonne brebis, ou tapez son n° puis
   « Valider ». « Pas chez moi » retire la ligne. Lait mal écrit, ou plus de 5 000 mL à la traite : retapez-le, puis « Enregistrer ». Même brebis sur deux
-  lignes avec deux laits : choisissez la bonne ligne, retirez l'autre. Si la brebis a déjà un autre
+  lignes avec deux laits : touchez « Garder … » sur le bon lait. L'autre ligne reste à vérifier : « Retirer la ligne », ou tapez le n° de
+  la bonne brebis. Si la brebis a déjà un autre
   lait pour ce contrôle, Ovilog demande : « Remplacer » ou « Garder Ovilog ». « Annuler » remet tout comme avant. Le même fichier importé deux fois ne
   crée pas de double, et une ligne reste dans sa campagne.
 - Une combinaison impossible (01 à 05 sans lait ; 07, 09 ou 10 avec du lait) est importée telle quelle et signalée en ambre
