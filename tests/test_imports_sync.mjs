@@ -1,13 +1,14 @@
 /* « À vérifier » et « Annuler le dernier import » avec la synchro (lot B du chantier Imports, 29/12/2026) : faux backend local, comptes jetables, jeu synthétique.
    1. deux ordinateurs : les lignes à vérifier arrivent sur l'autre ; chacun, coupé du réseau, règle la sienne : rien de perdu ni en double.
    2. annuler sur le premier après des saisies faites sur le second (valeur corrigée, animal créé puis soigné) : gardées ; le second suit l'annulation.
-   3. appareil resté sur la version d'avant (commit dfd5cae lu dans l'historique git ; SAUTÉ sinon) : il n'efface pas les lignes à vérifier.
+   3. appareil resté sur la version d'avant (commit dfd5cae lu dans l'historique git ; SAUTÉ sinon) : il n'efface pas les lignes à vérifier ;
+      mis à jour ensuite, il n'efface pas non plus les réglages du compte qu'il ne connaissait pas.
    4. déconnexion : ni ligne ni annulation d'un compte ne passent à un autre. */
 import { deposerImport, enFichier } from './lib/porte_import.mjs';
 import { demarrerHarnais } from './lib/harnais_sync.mjs';
 import { LIB_DIR } from './lib/config.mjs';
 import { execFileSync, spawn } from 'child_process';
-import { mkdtempSync, writeFileSync, readdirSync, symlinkSync, readFileSync } from 'fs';
+import { mkdtempSync, writeFileSync, readdirSync, symlinkSync, unlinkSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 const h = await demarrerHarnais();
@@ -81,15 +82,24 @@ else {
   const bundle = readFileSync(LIB_DIR + '/fake_firebase_bundle.mjs', 'utf8').replace('__FAKE_FIREBASE_PORT__', String(h.port)), ctx = await h.browser.newContext(), page = await ctx.newPage();
   await page.route('**/vendor/firebase.bundle.js', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: bundle }));
   const vieux = { ctx, page, erreurs: [], dialogues: [] }; page.on('pageerror', e => vieux.erreurs.push(e.message)); page.on('dialog', d => d.accept());
-  await page.goto('http://localhost:' + port + '/index.html?sans-tri-export', { waitUntil: 'load' }); await page.waitForTimeout(300); h.appareils.push(vieux);
+  await page.goto('http://localhost:' + port + '/index.html?sans-tri-export', { waitUntil: 'load' }); await page.waitForTimeout(300); h.appareils.push(vieux); await page.evaluate(() => localStorage.setItem('__fakePersister', '1'));
   await h.connecter(vieux, m, MDP); await h.attendre(vieux, () => (DB.brebis || []).length === 5, { label: 'version d\'avant : compte lu', timeout: 30000 });
   await page.evaluate(() => { const f = DB.brebis.find(b => b.id === 'b1'); f.notes = (f.notes || []).concat([{ date: '2027-03-19', texte: 'Note de la version d\'avant' }]); DB.exploitation.nom = 'Nom changé'; saveData(DB); });
   await h.attendre(pc1, () => DB.exploitation.nom === 'Nom changé', { label: 'réglage de la version d\'avant reçu', timeout: 30000 });
   await h.attendre(pc1, () => DB.brebis.find(b => b.id === 'b1').notes.length === 1, { label: 'note de la version d\'avant reçue', timeout: 30000 }); await h.attendreCalme(uid, 2500);
   eq(Object.values((await h.fiches(uid, 'aVerifier')).docs).map(x => x.numero), ['3059'], '3. la version d\'avant n\'efface pas la ligne à vérifier'); eq(await pc2.page.evaluate(() => DB.aVerifier.length), 1, '3. toujours là sur le PC 2');
   for (const d of [pc1, pc2]) eq(await d.page.evaluate(() => DB.reponsesImports), { 'genre-a': { zeros: 'oui' } }, '3. réponses d\'import gardées, même après un réglage changé sur la version d\'avant');
+  // puis cet appareil est MIS À JOUR : les réglages qu'il ne connaissait pas ne sont pas effacés du compte (défaut trouvé le 30/12/2026)
+  const majour = async quoi => { const p2 = await ctx.newPage(); await p2.addInitScript(() => { window.__fakeReseau = {}; }); await p2.route('**/vendor/firebase.bundle.js', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: bundle })); await p2.goto('http://localhost:' + port + '/index.html?sans-tri-export', { waitUntil: 'load' }); vieux.page = p2;
+    await h.attendre(vieux, () => window.OvilogSync.getState().loggedIn && DB.brebis.length === 5, { label: quoi + ' : ouverte', timeout: 30000 }); await h.attendreCalme(uid, 3000);
+    for (const d of [vieux, pc1, pc2]) eq(await d.page.evaluate(() => DB.reponsesImports), { 'genre-a': { zeros: 'oui' } }, '3. ' + quoi + ' : réglages du compte gardés partout'); };
+  await vieux.page.close(); unlinkSync(path.join(dossier, 'index.html')); symlinkSync(path.join(www, 'index.html'), path.join(dossier, 'index.html'));
+  await majour('appareil mis à jour');
+  // même chose pour un réglage de demain : l'état gardé dit quels réglages la version connaissait
+  await vieux.page.evaluate(u => { const k = 'ovilog_sync_last_synced_' + u, e = JSON.parse(localStorage.getItem(k)); if (!Array.isArray(e.champsMeta) || !e.champsMeta.includes('reponsesImports')) throw new Error('champsMeta absent'); e.champsMeta = e.champsMeta.filter(x => x !== 'reponsesImports'); delete DB.reponsesImports; ecrireStockageVerifie(DB); localStorage.setItem(k, JSON.stringify(e)); }, uid);
+  await vieux.page.close(); await majour('réglage inconnu de la version d\'avant');
   check(!vieux.erreurs.length, '3. aucune erreur : ' + vieux.erreurs.join(' | ')); try { serv.kill(); } catch (e) { /* ignoré */ }
-  console.log('OK 3 : appareil resté sur la version d\'avant : lignes à vérifier intactes.');
+  console.log('OK 3 : appareil resté sur la version d\'avant : lignes à vérifier et réglages intacts, même une fois mis à jour.');
 }
 
 // ---------- 4. Déconnexion ----------
