@@ -24,6 +24,14 @@ Onglets : « Exploitation », « Campagne », « Règles d'élevage », « Liste
 
 - « J'ai reçu un document du technicien » : déposez le fichier tel que vous l'avez reçu, Excel, CSV ou PDF. Ovilog trouve ce que c'est et ouvre
   le bon écran. Pas de fichier : « Je n'ai que le papier ».
+- Bilan brebis, cellules, inséminations, généalogie passent aussi par là. Ovilog pose ses questions sur une page, montre ce qu'il a lu, puis vous
+  touchez « Enregistrer … ». Une réponse marquée « proposé » n'est jamais cochée : à vous de la toucher.
+  - Bilan brebis : la campagne est demandée seulement si le fichier ne la dit pas. S'il manque des brebis par rapport au nombre écrit dans le
+    document, rien n'est importé.
+  - Cellules : dites le jour, et si ce sont des « Cellules » ou des « Milliers ». C'est demandé à chaque fois.
+  - Inséminations : créez d'abord le lot IA. Il faut la liste des brebis et celle des béliers, dans un fichier ou dans deux.
+  - Généalogie : les parents vides des animaux déjà là sont remplis. Pour ceux qu'Ovilog ne connaît pas, il demande si vous les avez achetés.
+  - Déjà dans Ovilog et différent : une seule question, « Remplacer » ou « Garder Ovilog », avec la liste.
 - « Je démarre avec mon troupeau » (la première campagne seulement) : « Biper mes brebis au téléphone », « J'ai un fichier » ou « Coller ou
   taper les n° ». Ces animaux comptent présents depuis le début de la campagne.
 - « J'ai acheté des animaux » : « J'ai le fichier du vendeur », « Les biper au téléphone » ou « Coller ou taper les n° ». La date d'achat est

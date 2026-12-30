@@ -119,6 +119,19 @@ eq(await page.evaluate(() => { const x = lactationBrebisCampagne(DB.brebis[1].ei
 await page.evaluate(() => document.querySelectorAll('.sheet-overlay,.modal-overlay').forEach(x => x.remove()));
 console.log('OK 2 lecture par position, zéros de tête significatifs, aperçu (absentes des deux côtés, hors classe, différences), écriture, remplacement sur case cochée.');
 
+// ===== 2 bis. par la porte commune (lot E, 30/12/2026) : PDF déposé dans « J'ai reçu un document du technicien » ; mêmes contrôles bloquants, une question Remplacer | Garder
+const porte = async buf => { await page.evaluate(() => { document.querySelectorAll('.sheet-overlay,.modal-overlay,.sup-snack').forEach(x => x.remove()); parametresTab = 'imports'; render('parametres'); }); await page.setInputFiles('#pi-fichier', { name: 'Bilan_brebis_test.pdf', mimeType: 'application/pdf', buffer: buf }); await page.waitForFunction(() => currentView === 'import-document' || document.querySelector('#pi-message .msg-charte'), null, { timeout: 20000 }); await page.waitForTimeout(100); };
+await jeu(); await porte(fabriquer(9, true));
+const p1 = await page.evaluate(() => [document.getElementById('id-refus').textContent, !!document.getElementById('id-enregistrer'), DB.bilanLactation.length]);
+check(/8 brebis lues sur 9 annoncées/.test(p1[0]) && /pages 1 et 2/.test(p1[0]) && /demandez un export direct/.test(p1[0]) && !p1[1] && p1[2] === 1, 'porte commune, PDF incomplet : rien d\'importé : ' + JSON.stringify(p1));
+await jeu(); await porte(fabriquer(8));
+const p3b = await page.evaluate(() => [document.querySelector('#app .imp-titre').textContent, document.getElementById('id-avis').innerText, [...document.querySelectorAll('.rt-fichier .rt-n')].map(e => e.textContent), document.querySelectorAll('#id-deja tbody tr').length]);
+check(p3b[0] === 'Bilan brebis · campagne 2026' && /sans mise bas/.test(p3b[1]) && /900 \(5\)/.test(p3b[1]) && /700/.test(p3b[1]), 'porte commune : aperçu : ' + JSON.stringify(p3b)); eq([p3b[2], p3b[3]], [['9999'], 1], 'porte commune : 9999 à retrouver, 583 différente');
+await page.waitForTimeout(850); await page.click('.id-deja[data-v=ovilog]'); await page.waitForTimeout(850); await page.click('#id-enregistrer'); await page.waitForTimeout(200);
+eq(await page.evaluate(() => ['581', '583', '0117', '117', '582', '808', '900'].map(n => { const x = lactationBrebisCampagne(DB.brebis.find(b => b.numeroCourtTravailSieol === n).eid, 2025); return n + ':' + x.classe + ':' + x.lactation; })), r2.v, 'porte commune : mêmes valeurs que l\'écran d\'avant');
+await page.evaluate(() => document.querySelectorAll('.sheet-overlay,.modal-overlay,.sup-snack').forEach(x => x.remove()));
+console.log('OK 2 bis PDF par la porte commune : incomplet refusé, mêmes valeurs écrites que l\'écran d\'avant.');
+
 // ===== 3. la fiche lit le Bilan importé
 await page.evaluate(() => render('detail', 'b1'));
 await page.click('.fbp-onglet[data-onglet="carriere"]'); await page.waitForTimeout(150);

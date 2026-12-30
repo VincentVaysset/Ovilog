@@ -62,11 +62,21 @@ eq([await vue(), await questions(), await cochees()], ['import-animaux', ['Ce so
 await clic('#ia-continuer');
 eq(await p.textContent('#app .imp-titre'), '3 agnelles · achat', '3 agnelles');
 eq(await p.inputValue('#ia-date'), '2026-12-30', 'date d\'achat du jour'); check(!(await est('#ia-vendeur')), 'vendeur : seulement avec la notification');
-check(/Pas encore gardés : la date de naissance, la race et le code IA du père/.test(await texte('#ia-avis')), 'ce qui n\'est pas repris est dit');
+check(/le père \(avec son code IA\) et la mère\. Pas gardées : la date de naissance et la race\./.test(await texte('#ia-avis')), 'ce qui n\'est pas repris est dit');
 await p.fill('#ia-date', '2026-12-12'); await clic('#ia-enregistrer');
 eq(await p.evaluate(() => DB.agnelles.map(a => [a.eid, a.origine, a.dateEntree, onzeChiffres(a.pere), onzeChiffres(a.mere), motifEntree(a.mouvements[0], a), a.mouvements[0].date])),
   [['250000078971011', 'achetée', '2026-12-12', '00099940518', '00078920015', 'Achat', '2026-12-12'], ['250000078971012', 'achetée', '2026-12-12', '00099940518', '00078930121', 'Achat', '2026-12-12'], ['250000078971013', 'achetée', '2026-12-12', '00099940518', '00078940033', 'Achat', '2026-12-12']], 'agnelles achetées, parents repris');
 eq(await vue(), 'agnelles-inventaire', 'retour sur la liste des agnelles');
+eq(await p.evaluate(() => [DB.agnelles[0].pereIa.pereCourt, DB.agnelles[0].pereIa.pereNumero, /Père \(IA\)/.test(genealogieNaissanceHtml(DB.agnelles[0], null, null, null))]), ['40518', '00099940518', true], 'code IA du père gardé et montré');
+// généalogie d'animaux déjà là : fiches complétées, rien de créé ; mélangée ou avec notre indicatif : la question
+const GEN = l => [GENEALOGIE[0]].concat(l.map(n => ['FR' + n, '', '010', '08/11/2023', 'FR00099940518', '40518', 'FR00045680020', '820', '000456', '']));
+await depart(false, [['00045641018', '418'], ['00045641020', '420', { pere: '00099911111' }]]); let av = await base(); await technicien(fichier('g.xlsx', GEN(['00045641018', '00045641020'])));
+eq([await p.textContent('#app .imp-titre'), await p.textContent('#ia-enregistrer')], ['Généalogie', 'Compléter les 2 fiches'], 'toutes connues : complétées, sans question'); check(/déjà un autre père/.test(await texte('#ia-avis')), 'autre père : gardé, dit'); await clic('#ia-enregistrer');
+eq(await p.evaluate(() => DB.brebis.map(b => [onzeChiffres(b.pere), b.mere && onzeChiffres(b.mere), b.pereIa ? b.pereIa.pereCourt : null])), [['00099940518', '00045680020', '40518'], ['00099911111', '00045680020', null]], 'père, mère, code IA complétés');
+await p.click('.sup-snack button'); await p.waitForTimeout(200); eq(await base(), av, 'Annuler : exact');
+await p.evaluate(() => { document.querySelectorAll('.modal-overlay, .sup-snack, .sheet-overlay').forEach(x => x.remove()); parametresTab = 'imports'; render('parametres'); });
+await technicien(fichier('g.xlsx', GEN(['00045641018', '00045641077']))); eq([await questions(), await cochees()], [['1 animal n\'est pas dans Ovilog. Vous l\'avez acheté ?', 'Et ce sont :'], ['Des agnelles']], 'inconnu avec notre indicatif : demandé, rien de coché');
+await p.click('.ia-choix[data-v="completer"]'); await clic('#ia-continuer'); check(/1 n° du fichier n'est pas dans Ovilog, laissé de côté/.test(await texte('#ia-avis')), 'non : laissé de côté, dit'); eq(await p.evaluate(() => DB.agnelles.length + DB.brebis.length), 2, 'rien de créé');
 // date d'achat future : une question ; vidée : demandée
 await depart(false); await deposer('achat', 'belier', fichier('b.csv', 'N° officiel;N° de travail\r\n00099910001;B1\r\n00099910002;\r\n'));
 if (await est('#ia-questions')) await clic('#ia-continuer');
@@ -115,7 +125,7 @@ eq(await p.evaluate(() => [DB.brebis.length, DB.beliers.length, DB.agnelles.leng
 
 // ---------- 7. Le document du technicien ouvre le bon écran, le fichier déjà pris ----------
 await depart(false, [['00045680047', '847']]);
-for (const [nom, lignes, v] of [['cahier', CAHIER, 'import-controle-laitier'], ['cellules', CELLULES, 'import-cellules']]) { await p.evaluate(() => { parametresTab = 'imports'; render('parametres'); }); await technicien(fichier(nom + '.xlsx', lignes)); eq(await vue(), v, nom + ' : bon écran'); }
+for (const [nom, lignes, v] of [['cahier', CAHIER, 'import-controle-laitier'], ['cellules', CELLULES, 'import-document']]) { await p.evaluate(() => { parametresTab = 'imports'; render('parametres'); }); await technicien(fichier(nom + '.xlsx', lignes)); eq(await vue(), v, nom + ' : bon écran'); }
 await p.evaluate(() => { parametresTab = 'imports'; render('parametres'); });
 await technicien({ name: 'x.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('pas un classeur') }); check(await est('#pi-message .msg-charte') || await vue() !== 'parametres', 'fichier illisible : dit');
 await deposer('achat', null, fichier('cahier.xlsx', CAHIER)); check((await texte()).includes('C\'est un contrôle laitier') && await est('#ia-ouvrir'), 'contrôle laitier déposé comme achat : dit'); await clic('#ia-ouvrir'); await p.waitForTimeout(200); eq(await vue(), 'import-controle-laitier', 'et ouvert');
